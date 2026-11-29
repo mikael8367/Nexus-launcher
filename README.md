@@ -6,7 +6,9 @@ Protótipo nativo Java para Android, em paisagem, com navegação inferior (Iní
 
 - A interface integra o `CatalogClient` e os modelos presentes em `br.com.nexuslauncher.data`: consulta o manifesto do Minecraft e oferece consultas de builds Fabric, Quilt e Forge. NeoForge não tem endpoint verificado configurado. A conectividade foi apenas testada por resposta HTTP no ambiente de desenvolvimento, não dentro do app.
 - O botão **Jogar** é deliberadamente informativo: autenticação Microsoft/Mojang e runtime/motor de execução não estão implementados; ele não inicia Minecraft.
-- Não há implementação de download/instalação. Compatibilidade e suporte a loaders/dispositivos não foram validados e não são anunciados como prontos.
+- Há uma base de downloads de bibliotecas com verificação de integridade, uma rotina de preparação de perfil Fabric e geração de referência ao instalador Forge. Essas rotinas ainda não estão integradas à interface nem realizam instalação completa; não foram compiladas ou testadas no Android.
+- O inventário registra como pendentes Java 8/17/21 ARM64, LWJGL 2/3, GLFW, OpenAL, GL4ES, Zink, Caciocavallo e bibliotecas nativas. Nenhum desses componentes está incluído ou operacional. Versões que exigem outros runtimes também precisam de avaliação.
+- Compatibilidade e suporte a loaders/dispositivos não foram validados e não são anunciados como prontos.
 - Nenhum APK foi gerado.
 
 ## Construir e testar
