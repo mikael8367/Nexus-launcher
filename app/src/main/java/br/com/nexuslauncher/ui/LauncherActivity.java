@@ -169,7 +169,8 @@ public final class LauncherActivity extends Activity {
         else drawSettings();
         if (animate && animations) {
             content.setAlpha(0f);
-            content.setTranslationY(dp(8));content.animate().alpha(1f).translationY(0).setDuration(220)
+            content.setTranslationY(dp(8));
+            content.animate().alpha(1f).translationY(0).setDuration(220)
                     .setInterpolator(new DecelerateInterpolator()).start();
         } else {
             content.setAlpha(1f);
@@ -207,7 +208,8 @@ public final class LauncherActivity extends Activity {
         LinearLayout heroCopy = new LinearLayout(this);
         heroCopy.setOrientation(LinearLayout.VERTICAL);
         heroCopy.setGravity(Gravity.BOTTOM);
-        heroCopy.setPadding(dp(17), dp(13), dp(17), dp(13));TextView eyebrow = text("NEXUS LAUNCHER", 9, ACCENT, true);
+        heroCopy.setPadding(dp(17), dp(13), dp(17), dp(13));
+        TextView eyebrow = text("NEXUS LAUNCHER", 9, ACCENT, true);
         heroCopy.addView(eyebrow, matchWrap());
         TextView headline = text("UM NOVO MUNDO\nCOMEÇA AQUI", 20, WHITE, true);
         headline.setLineSpacing(0f, 0.94f);
@@ -232,7 +234,7 @@ public final class LauncherActivity extends Activity {
         LinearLayout current = newSurface();
         current.setGravity(Gravity.CENTER_VERTICAL);
         current.setPadding(dp(13), dp(4), dp(10), dp(4));
-        TextView currentLabel = text("CONFIGURAÇÃO ATUAL",9, MUTED, true);
+        TextView currentLabel = text("CONFIGURAÇÃO ATUAL", 9, MUTED, true);
         currentLabel.setSingleLine(true);
         current.addView(currentLabel, matchWrap());
         TextView gameVersion = text(valueOr(selectedGameVersion, "Versão não selecionada"), 14, WHITE, true);
@@ -512,7 +514,8 @@ public final class LauncherActivity extends Activity {
         });
     }
 
-    private void updateVisibleStatus() {if (page == 1 || page == 2 || page == 0) {
+    private void updateVisibleStatus() {
+        if (page == 1 || page == 2 || page == 0) {
             final int visiblePage = page;
             int oldScroll = 0;
             if (content != null && content.getChildCount() > 0
@@ -546,7 +549,8 @@ public final class LauncherActivity extends Activity {
         }
         List<VersionEntry> valid = new ArrayList<>();
         List<String> labels = new ArrayList<>();
-        for (VersionEntry v : versions) {if (v == null || safeText(v.id).isEmpty()) continue;
+        for (VersionEntry v : versions) {
+            if (v == null || safeText(v.id).isEmpty()) continue;
             valid.add(v);
             String type = safeText(v.type);
             labels.add(v.id + (type.isEmpty() ? "" : "  ·  " + type));
