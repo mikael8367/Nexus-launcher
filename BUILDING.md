@@ -13,7 +13,7 @@ O Wrapper JAR é o artefato oficial da versão 8.9. Seu SHA-256 foi conferido co
 Linux/macOS:
 
 ```sh
-./gradlew --no-daemon :app:compileDebugJavaWithJavac
+sh ./gradlew --no-daemon :app:compileDebugJavaWithJavac
 ```
 
 Windows:
