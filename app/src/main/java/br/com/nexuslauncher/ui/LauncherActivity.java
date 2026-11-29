@@ -2,6 +2,7 @@ package br.com.nexuslauncher.ui;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.Intent;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.LinearGradient;
@@ -91,6 +92,18 @@ public final class LauncherActivity extends Activity {
         buildShell();
         showPage(page, false);
         refreshCatalog();
+        accountSignInUi.handleMicrosoftCallback(getIntent());
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (accountSignInUi != null) accountSignInUi.handleMicrosoftCallback(intent);
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        if (accountSignInUi != null) accountSignInUi.onHostResumed();
     }
 
     private void readPreferences() {
