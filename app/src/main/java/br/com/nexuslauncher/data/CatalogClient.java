@@ -17,6 +17,7 @@ import java.nio.charset.Charset;
 import java.nio.charset.CharsetDecoder;
 import java.nio.charset.CodingErrorAction;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -43,6 +44,8 @@ public final class CatalogClient {
     private static final String QUILT_META = "https://meta.quiltmc.org/v3/versions/loader/";
     private static final String FORGE_META =
             "https://maven.minecraftforge.net/net/minecraftforge/forge/maven-metadata.xml";
+    private static final String NEOFORGE_META =
+            "https://maven.neoforged.net/releases/net/neoforged/neoforge/maven-metadata.xml";
     private static final int CONNECT_TIMEOUT_MS = 10000;
     private static final int READ_TIMEOUT_MS = 15000;
     private static final int MAX_MANIFEST_BYTES = 8 * 1024 * 1024;
@@ -56,7 +59,10 @@ public final class CatalogClient {
 
     /** Returns the official Mojang Java Edition version catalog in manifest order. */
     public static List<VersionEntry> versions() throws IOException {
-        String json = getHttpsText(MOJANG_MANIFEST, MAX_MANIFEST_BYTES);
+        return parseManifestJson(getHttpsText(MOJANG_MANIFEST, MAX_MANIFEST_BYTES));
+    }
+
+    static List<VersionEntry> parseManifestJson(String json) throws IOException {
         try {
             JSONObject root = new JSONObject(json);
             JSONArray entries = root.optJSONArray("versions");
@@ -85,8 +91,22 @@ public final class CatalogClient {
     }
 
     /**
-     * Returns loader builds supported for {@code gameVersion}. Supports Fabric, Quilt and
-     * Forge through their official public HTTPS metadata endpoints.
+     * Stable IDs for loaders with configured official version catalogs. Callers should use
+     * {@link #loaders(String, String)} for game-version-specific builds.
+     */
+    public static List<String> loaderIds() {
+        List<String> ids = new ArrayList<String>(4);
+        ids.add("fabric");
+        ids.add("quilt");
+        ids.add("forge");
+        ids.add("neoforge");
+        return Collections.unmodifiableList(ids);
+    }
+
+    /**
+     * Returns every catalog build supported for {@code gameVersion}. Fabric and Quilt use
+     * their game-version-specific APIs; Forge and NeoForge use official Maven metadata.
+     * Results are not paginated or truncated; oversized/malformed responses fail closed.
      */
     public static List<LoaderEntry> loaders(String gameVersion, String loader) throws IOException {
         String safeGameVersion = validateGameVersion(gameVersion);
@@ -95,22 +115,25 @@ public final class CatalogClient {
         }
         String normalizedLoader = loader.trim().toLowerCase(Locale.US);
         if ("fabric".equals(normalizedLoader)) {
-            return jsonLoaderVersions(FABRIC_META + encodePathSegment(safeGameVersion), normalizedLoader);
+            return jsonLoaderVersions(FABRIC_META + encodePathSegment(safeGameVersion), normalizedLoader, safeGameVersion);
         } else if ("quilt".equals(normalizedLoader)) {
-            return jsonLoaderVersions(QUILT_META + encodePathSegment(safeGameVersion), normalizedLoader);
+            return jsonLoaderVersions(QUILT_META + encodePathSegment(safeGameVersion), normalizedLoader, safeGameVersion);
         } else if ("forge".equals(normalizedLoader)) {
             return forgeVersions(safeGameVersion);
         } else if ("neoforge".equals(normalizedLoader)) {
-            throw new IOException("No verified public NeoForge version-list API is configured; "
-                    + "versions are not fabricated");
+            return neoForgeVersions(safeGameVersion);
         }
         throw new IOException("Unsupported loader '" + loader
-                + "'; supported loaders: fabric, quilt, forge (NeoForge catalog unavailable)");
+                + "'; supported loaders: fabric, quilt, forge, neoforge");
     }
 
-    private static List<LoaderEntry> jsonLoaderVersions(String address, String loaderName)
-            throws IOException {
-        String json = getHttpsText(address, MAX_LOADER_BYTES);
+    private static List<LoaderEntry> jsonLoaderVersions(String address, String loaderName,
+            String gameVersion) throws IOException {
+        return parseJsonLoaderVersions(getHttpsText(address, MAX_LOADER_BYTES), loaderName, gameVersion);
+    }
+
+    static List<LoaderEntry> parseJsonLoaderVersions(String json, String loaderName,
+            String gameVersion) throws IOException {
         try {
             JSONArray entries = new JSONArray(json);
             if (entries.length() > MAX_ENTRIES) {
@@ -130,7 +153,7 @@ public final class CatalogClient {
                 }
                 String version = requiredString(loaderObject, "version", loaderName + " loader entry " + i);
                 if (seen.add(version)) {
-                    result.add(new LoaderEntry(version));
+                    result.add(new LoaderEntry(loaderName, gameVersion, version));
                 }
             }
             return result;
@@ -141,6 +164,24 @@ public final class CatalogClient {
 
     private static List<LoaderEntry> forgeVersions(String gameVersion) throws IOException {
         String xml = getHttpsText(FORGE_META, MAX_FORGE_METADATA_BYTES);
+        return parseMavenVersions(xml, gameVersion, "forge", gameVersion + "-");
+    }
+
+    private static List<LoaderEntry> neoForgeVersions(String gameVersion) throws IOException {
+        final String prefix;
+        try {
+            prefix = neoForgePrefix(gameVersion);
+        } catch (IOException unsupportedGameVersion) {
+            // Snapshots and unknown naming schemes have no verified coordinate mapping.
+            return Collections.emptyList();
+        }
+        String xml = getHttpsText(NEOFORGE_META, MAX_FORGE_METADATA_BYTES);
+        return parseMavenVersions(xml, gameVersion, "neoforge", prefix);
+    }
+
+    /** Package-private so official Maven compatibility filtering can be covered by self-tests. */
+    static List<LoaderEntry> parseMavenVersions(String xml, String gameVersion, String loaderId,
+            String prefix) throws IOException {
         final Document document;
         try {
             DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
@@ -153,24 +194,25 @@ public final class CatalogClient {
             DocumentBuilder builder = factory.newDocumentBuilder();
             document = builder.parse(new InputSource(new StringReader(xml)));
         } catch (ParserConfigurationException e) {
-            throw new IOException("Secure XML parser is unavailable for official Forge metadata", e);
+            throw new IOException("Secure XML parser is unavailable for official " + loaderId
+                    + " metadata", e);
         } catch (SAXException e) {
-            throw new IOException("Could not parse official Forge Maven metadata XML", e);
+            throw new IOException("Could not parse official " + loaderId + " Maven metadata XML", e);
         } catch (RuntimeException e) {
-            throw new IOException("Secure XML parser is unavailable for official Forge metadata", e);
+            throw new IOException("Secure XML parser is unavailable for official " + loaderId
+                    + " metadata", e);
         }
 
         Element root = document.getDocumentElement();
         if (root == null || !"metadata".equals(root.getTagName())) {
-            throw new IOException("Official Forge Maven metadata has an unexpected root element");
+            throw new IOException("Official " + loaderId + " Maven metadata has an unexpected root element");
         }
         Element versioning = directChild(root, "versioning");
         Element versions = directChild(versioning, "versions");
         if (versions == null) {
-            throw new IOException("Official Forge Maven metadata is missing its versions list");
+            throw new IOException("Official " + loaderId + " Maven metadata is missing its versions list");
         }
 
-        String prefix = gameVersion + "-";
         List<LoaderEntry> result = new ArrayList<LoaderEntry>();
         Set<String> seen = new HashSet<String>();
         NodeList children = versions.getChildNodes();
@@ -181,24 +223,50 @@ public final class CatalogClient {
                 continue;
             }
             if (!(node instanceof Element) || !"version".equals(((Element) node).getTagName())) {
-                throw new IOException("Unexpected element in official Forge versions metadata");
+                throw new IOException("Unexpected element in official " + loaderId
+                        + " versions metadata");
             }
             versionCount++;
             if (versionCount > MAX_ENTRIES) {
-                throw new IOException("Official Forge metadata contains too many versions");
+                throw new IOException("Official " + loaderId + " metadata contains too many versions");
             }
             String coordinateVersion = node.getTextContent().trim();
             if (coordinateVersion.startsWith(prefix)) {
-                String version = coordinateVersion.substring(prefix.length());
+                String version = "neoforge".equals(loaderId)
+                        ? coordinateVersion : coordinateVersion.substring(prefix.length());
                 if (version.length() == 0 || !version.matches("[A-Za-z0-9._+-]+")) {
-                    throw new IOException("Invalid Forge version coordinate in official metadata");
+                    throw new IOException("Invalid " + loaderId + " version coordinate in official metadata");
                 }
                 if (seen.add(version)) {
-                    result.add(new LoaderEntry(version));
+                    result.add(new LoaderEntry(loaderId, gameVersion, version));
                 }
             }
         }
         return result;
+    }
+
+    /**
+     * NeoForge Maven coordinates use 20.4.x for Minecraft 1.20.4, 21.0.x for 1.21, and
+     * 26.1.2.x for a year-based 26.1.2 game version. A matching official coordinate is
+     * still required before a build is returned.
+     */
+    static String neoForgePrefix(String gameVersion) throws IOException {
+        String value = validateGameVersion(gameVersion);
+        if (value.startsWith("1.")) {
+            String[] parts = value.split("\\.");
+            if ((parts.length == 2 || parts.length == 3) && "1".equals(parts[0])
+                    && isNumeric(parts[1]) && (parts.length == 2 || isNumeric(parts[2]))) {
+                return parts[1] + "." + (parts.length == 3 ? parts[2] : "0") + ".";
+            }
+        }
+        if (value.matches("[0-9]{2,}\\.[0-9]+(?:\\.[0-9]+)?")) {
+            return value + ".";
+        }
+        throw new IOException("Minecraft version has no verified NeoForge coordinate mapping");
+    }
+
+    private static boolean isNumeric(String value) {
+        return value.matches("[0-9]+");
     }
 
     private static Element directChild(Element parent, String name) {
