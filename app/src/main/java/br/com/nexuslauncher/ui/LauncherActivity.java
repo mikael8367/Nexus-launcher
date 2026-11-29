@@ -12,19 +12,24 @@ import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.InputFilter;
 import android.text.TextUtils;
 import android.view.Gravity;
+import android.view.inputmethod.EditorInfo;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.animation.DecelerateInterpolator;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.text.InputType;
 import android.widget.ScrollView;
 import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import br.com.nexuslauncher.accounts.OfflineAccountStore;
 import br.com.nexuslauncher.data.CatalogClient;
 import br.com.nexuslauncher.data.LoaderEntry;
 import br.com.nexuslauncher.data.VersionEntry;
@@ -53,7 +58,8 @@ public final class LauncherActivity extends Activity {
     private ExecutorService worker;
     private LinearLayout root, content, nav;
     private TextView statusText, pageTitle;
-    private final TextView[] navItems = new TextView[4];
+    private final TextView[] navItems = new TextView[5];
+    private OfflineAccountStore offlineAccounts;
     private List<VersionEntry> versions = new ArrayList<>();
     private List<LoaderEntry> loaderVersions = new ArrayList<>();
     private String selectedGameVersion = "";
@@ -75,8 +81,9 @@ public final class LauncherActivity extends Activity {
             t.setDaemon(true);
             return t;
         });
+        offlineAccounts = new OfflineAccountStore(this);
         readPreferences();
-        if (state != null) page = Math.max(0, Math.min(3, state.getInt("page", 0)));
+        if (state != null) page = Math.max(0, Math.min(4, state.getInt("page", 0)));
         buildShell();
         showPage(page, false);
         refreshCatalog();
@@ -133,8 +140,8 @@ public final class LauncherActivity extends Activity {
         nav.setGravity(Gravity.CENTER);
         nav.setPadding(dp(4), dp(3), dp(4), dp(3));
         nav.setBackground(round(CARD, 18));
-        String[] names = {"⌂\nInício", "▤\nVersões", "◇\nMod loaders", "⚙\nConfig."};
-        String[] descriptions = {"Início", "Versões", "Mod loaders", "Configurações"};
+        String[] names = {"⌂\nInício", "▤\nVersões", "◇\nMod loaders", "●\nContas", "⚙\nConfig."};
+        String[] descriptions = {"Início", "Versões", "Mod loaders", "Contas", "Configurações"};
         for (int i = 0; i < names.length; i++) {
             final int target = i;
             TextView item = text(names[i], 10, MUTED, true);
@@ -154,7 +161,7 @@ public final class LauncherActivity extends Activity {
         target = Math.max(0, Math.min(navItems.length - 1, target));
         page = target;
         renderGeneration++;
-        String[] titles = {"Início", "Versões", "Mod loaders", "Configurações"};
+        String[] titles = {"Início", "Versões", "Mod loaders", "Contas", "Configurações"};
         pageTitle.setText(titles[target].toUpperCase(java.util.Locale.ROOT));
         for (int i = 0; i < navItems.length; i++) {
             navItems[i].setTextColor(i == target ? WHITE : MUTED);
@@ -166,6 +173,7 @@ public final class LauncherActivity extends Activity {
         if (target == 0) drawHome();
         else if (target == 1) drawVersions();
         else if (target == 2) drawLoaders();
+        else if (target == 3) drawAccounts();
         else drawSettings();
         if (animate && animations) {
             content.setAlpha(0f);
@@ -357,6 +365,122 @@ public final class LauncherActivity extends Activity {
         LinearLayout note = card(col);
         addText(note, "Compatibilidade ainda não validada", 14, WHITE, true);
         addText(note, "O catálogo consulta builds de Fabric, Quilt e Forge. NeoForge ainda não está integrado; listar uma versão não instala nem executa o loader.", 12, MUTED, false);
+    }
+
+    private void drawAccounts() {
+        ScrollView scroll = pageScroll();
+        LinearLayout col = column(scroll);
+
+        LinearLayout methods = card(col);
+        addText(methods, "CONTAS", 18, WHITE, true);
+        addText(methods, "Escolha um tipo de perfil. Login online ainda não está implementado.", 12, MUTED, false);
+        addSpacer(methods, 7);
+        Button microsoft = quietButton("Microsoft  ·  não implementado");
+        microsoft.setEnabled(false);
+        microsoft.setContentDescription("Microsoft: login indisponível, nenhum estado de conta será criado.");
+        methods.addView(microsoft, matchWrap());
+        Button ely = quietButton("Ely.by  ·  não implementado");
+        ely.setEnabled(false);
+        ely.setContentDescription("Ely.by: login indisponível, nenhum estado de conta será criado.");
+        methods.addView(ely, margin(matchWrap(), 0, 5, 0, 0));
+
+        LinearLayout offline = card(col);
+        addText(offline, "OFFLINE", 16, WHITE, true);
+        addText(offline, "Perfil local salvo neste aparelho. Não autentica, não conecta a servidores e não inicia o jogo.", 12, MUTED, false);
+        OfflineAccountStore.Profile selected = offlineAccounts.getSelectedProfile();
+        addSpacer(offline, 6);
+        addText(offline, "Selecionado: " + (selected == null ? "nenhum perfil" : selected.name), 14, ACCENT, true);
+        Button create = actionButton("Criar perfil Offline");
+        create.setOnClickListener(v -> editOfflineProfile(null));
+        offline.addView(create, margin(matchWrap(), 0, 7, 0, 0));
+
+        List<OfflineAccountStore.Profile> profiles = offlineAccounts.getProfiles();
+        if (profiles.isEmpty()) {
+            addText(offline, "Ainda não há perfis salvos.", 11, MUTED, false);
+        } else {
+            addSpacer(offline, 8);
+            addText(offline, "PERFIS SALVOS", 10, MUTED, true);
+            for (OfflineAccountStore.Profile profile : profiles) {
+                boolean isSelected = selected != null && selected.id.equals(profile.id);
+                LinearLayout row = new LinearLayout(this);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setPadding(dp(9), dp(5), dp(4), dp(5));
+                row.setBackground(round(Color.rgb(31, 35, 43), 12));
+                TextView name = text(profile.name + (isSelected ? "  ·  ATIVO" : ""), 13, WHITE, true);
+                name.setSingleLine(true);
+                name.setEllipsize(TextUtils.TruncateAt.END);
+                row.addView(name, new LinearLayout.LayoutParams(0, dp(42), 1));
+                Button select = quietButton(isSelected ? "Ativo" : "Selecionar");
+                select.setEnabled(!isSelected);
+                select.setTextSize(11);
+                select.setMinHeight(dp(38));
+                select.setOnClickListener(v -> {
+                    if (offlineAccounts.selectProfile(profile.id)) showPage(3, false);
+                    else toast("Não foi possível salvar a seleção do perfil.");
+                });
+                row.addView(select, new LinearLayout.LayoutParams(-2, dp(40)));
+                Button edit = quietButton("Editar");
+                edit.setTextSize(11);
+                edit.setMinHeight(dp(38));
+                edit.setOnClickListener(v -> editOfflineProfile(profile.id));
+                LinearLayout.LayoutParams editParams = new LinearLayout.LayoutParams(-2, dp(40));
+                editParams.setMargins(dp(4), 0, 0, 0);
+                row.addView(edit, editParams);
+                offline.addView(row, margin(matchWrap(), 0, 5, 0, 0));
+                addText(offline, "UUID offline local: " + profile.getOfflineUuid(), 9, MUTED, false);
+            }
+        }
+        addText(offline, "Nome permitido: 3–16 caracteres ASCII (A–Z, a–z, 0–9 e _).", 11, MUTED, false);
+    }
+
+    private void editOfflineProfile(String profileId) {
+        OfflineAccountStore.Profile existing = null;
+        if (profileId != null) {
+            for (OfflineAccountStore.Profile profile : offlineAccounts.getProfiles()) {
+                if (profile.id.equals(profileId)) { existing = profile; break; }
+            }
+            if (existing == null) { toast("Perfil não encontrado."); showPage(3, false); return; }
+        }
+        final String existingId = existing == null ? null : existing.id;
+        EditText input = new EditText(this);
+        input.setSingleLine(true);
+        input.setHint("Nome do jogador");
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        input.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(16)});
+        input.setText(existing == null ? "" : existing.name);
+        input.setSelection(input.length());
+        input.setPadding(dp(12), dp(8), dp(12), dp(8));
+        LinearLayout holder = new LinearLayout(this);
+        holder.setPadding(dp(20), dp(4), dp(20), 0);
+        holder.addView(input, matchWrap());
+
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(existingId == null ? "Novo perfil Offline" : "Editar perfil Offline")
+                .setMessage("Somente nome de jogador; sem senha ou token.")
+                .setView(holder)
+                .setPositiveButton("Salvar", null)
+                .setNegativeButton("Cancelar", null)
+                .create();
+        dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String name = input.getText().toString();
+            try {
+                if (existingId == null) offlineAccounts.createProfile(name);
+                else offlineAccounts.renameProfile(existingId, name);
+                dialog.dismiss();
+                showPage(3, false);
+            } catch (IllegalArgumentException error) {
+                input.setError(error.getMessage());
+            } catch (IllegalStateException error) {
+                toast(error.getMessage() == null ? "Falha ao salvar o perfil local." : error.getMessage());
+            }
+        }));
+        dialog.show();
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setSoftInputMode(
+                    android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        }
     }
 
     private void drawSettings() {
