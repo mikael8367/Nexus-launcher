@@ -112,7 +112,23 @@ public final class LibraryDownloader {
             Transfer transfer = streamToTemporary(source, temporary, expectedSize, maxBytes,
                     sha1Expected, sha256Expected, token);
             checkCancelled(token);
-            publishWithoutReplacement(temporary, target);
+            try {
+                publishWithoutReplacement(temporary, target);
+            } catch (IOException publicationFailure) {
+                // Another installer may have atomically published the same destination while
+                // this download was in flight. Reuse it only after the usual manifest checks;
+                // never overwrite it or treat mere existence as proof of correctness.
+                if (!target.exists()) {
+                    throw publicationFailure;
+                }
+                try {
+                    return verifyExisting(target, expectedSize, maxBytes, sha1Expected,
+                            sha256Expected, token);
+                } catch (IOException verificationFailure) {
+                    verificationFailure.addSuppressed(publicationFailure);
+                    throw verificationFailure;
+                }
+            }
             return new DownloadResult(target, transfer.bytes, transfer.sha1, transfer.sha256,
                     false);
         } catch (IOException e) {
