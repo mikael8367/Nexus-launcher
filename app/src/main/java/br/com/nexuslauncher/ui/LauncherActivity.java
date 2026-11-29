@@ -2,17 +2,23 @@ package br.com.nexuslauncher.ui;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.LinearGradient;
+import android.graphics.Paint;
+import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.animation.DecelerateInterpolator;
 import android.widget.Button;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.Switch;
@@ -33,14 +39,15 @@ import java.util.concurrent.Executors;
 /** Interface inicial do Nexus Launcher; ainda não executa nem instala o jogo. */
 public final class LauncherActivity extends Activity {
     private static final String PREFS = "nexus_launcher_preferences";
-    // IDs correspond only to loaders currently listed by CatalogClient.
-    private static final String[] LOADER_IDS = {"fabric", "quilt"};
-    private static final String[] LOADER_LABELS = {"Fabric", "Quilt"};
-    private static final int BG = Color.rgb(16, 17, 27);
-    private static final int CARD = Color.rgb(29, 31, 47);
-    private static final int MUTED = Color.rgb(164, 168, 190);
-    private static final int WHITE = Color.rgb(245, 246, 255);
-    private static final int PURPLE = Color.rgb(124, 92, 255);
+    // Keep this list aligned with the loaders actually exposed by CatalogClient.
+    private static final String[] LOADER_IDS = {"fabric", "quilt", "forge"};
+    private static final String[] LOADER_LABELS = {"Fabric", "Quilt", "Forge"};
+    private static final int BG = Color.rgb(12, 14, 19);
+    private static final int CARD = Color.rgb(24, 27, 34);
+    private static final int MUTED = Color.rgb(157, 166, 178);
+    private static final int WHITE = Color.rgb(242, 246, 250);
+    private static final int ACCENT = Color.rgb(137, 213, 246);
+    private static final int INK = Color.rgb(13, 27, 38);
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private ExecutorService worker;
@@ -59,6 +66,7 @@ public final class LauncherActivity extends Activity {
     private boolean keepAwake = false;
     private boolean loadingVersions = false;
     private boolean loadingLoaderVersions = false;
+    private int renderGeneration = 0;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -76,9 +84,11 @@ public final class LauncherActivity extends Activity {
 
     private void readPreferences() {
         android.content.SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
-        selectedGameVersion = p.getString("game_version", "");
+        // Be defensive about malformed or legacy preference values; null here would
+        // otherwise crash rendering and loader-catalog lookups on startup.
+        selectedGameVersion = safeText(p.getString("game_version", ""));
         selectedLoader = normalizeLoader(p.getString("loader", "fabric"));
-        selectedLoaderVersion = p.getString("loader_version", "");
+        selectedLoaderVersion = safeText(p.getString("loader_version", ""));
         animations = p.getBoolean("animations", true);
         keepAwake = p.getBoolean("keep_awake", false);
         applyKeepAwake();
@@ -103,16 +113,16 @@ public final class LauncherActivity extends Activity {
         root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(BG);
-        root.setPadding(dp(22), dp(12), dp(22), dp(8));
+        root.setPadding(dp(16), dp(7), dp(16), dp(5));
         setContentView(root);
 
         LinearLayout header = new LinearLayout(this);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        TextView brand = text("NEXUS  /  JAVA EDITION", 12, PURPLE, true);
+        TextView brand = text("NEXUS  /  JAVA EDITION", 12, ACCENT, true);
         header.addView(brand, new LinearLayout.LayoutParams(0, dp(24), 1));
-        pageTitle = text("Início", 15, WHITE, true);
+        pageTitle = text("INÍCIO", 11, MUTED, true);
         header.addView(pageTitle);
-        root.addView(header, new LinearLayout.LayoutParams(-1, dp(34)));
+        root.addView(header, new LinearLayout.LayoutParams(-1, dp(30)));
 
         content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
@@ -121,29 +131,37 @@ public final class LauncherActivity extends Activity {
         nav = new LinearLayout(this);
         nav.setOrientation(LinearLayout.HORIZONTAL);
         nav.setGravity(Gravity.CENTER);
-        nav.setPadding(dp(5), dp(5), dp(5), dp(4));
-        nav.setBackground(round(CARD, 22));
-        String[] names = {"⌂  Início", "▤  Versões", "◇  Mod loaders", "⚙  Configurações"};
+        nav.setPadding(dp(4), dp(3), dp(4), dp(3));
+        nav.setBackground(round(CARD, 18));
+        String[] names = {"⌂\nInício", "▤\nVersões", "◇\nMod loaders", "⚙\nConfig."};
+        String[] descriptions = {"Início", "Versões", "Mod loaders", "Configurações"};
         for (int i = 0; i < names.length; i++) {
             final int target = i;
-            TextView item = text(names[i], 11, MUTED, true);
+            TextView item = text(names[i], 10, MUTED, true);
             item.setGravity(Gravity.CENTER);
-            item.setPadding(dp(5), 0, dp(5), 0);
+            item.setLineSpacing(0f, 0.92f);
+            item.setPadding(dp(2), 0, dp(2), 0);
+            item.setContentDescription(descriptions[i]);
+            item.setMinHeight(dp(48));
             item.setOnClickListener(v -> showPage(target, true));
             navItems[i] = item;
-            nav.addView(item, new LinearLayout.LayoutParams(0, dp(43), 1));
+            nav.addView(item, new LinearLayout.LayoutParams(0, dp(48), 1));
         }
-        root.addView(nav, new LinearLayout.LayoutParams(-1, dp(53)));
+        root.addView(nav, new LinearLayout.LayoutParams(-1, dp(54)));
     }
 
     private void showPage(int target, boolean animate) {
+        target = Math.max(0, Math.min(navItems.length - 1, target));
         page = target;
+        renderGeneration++;
         String[] titles = {"Início", "Versões", "Mod loaders", "Configurações"};
-        pageTitle.setText(titles[target]);
+        pageTitle.setText(titles[target].toUpperCase(java.util.Locale.ROOT));
         for (int i = 0; i < navItems.length; i++) {
             navItems[i].setTextColor(i == target ? WHITE : MUTED);
-            navItems[i].setBackground(i == target ? round(PURPLE, 16) : null);
+            navItems[i].setSelected(i == target);
+            navItems[i].setBackground(i == target ? round(Color.rgb(42, 63, 75), 14) : null);
         }
+        content.animate().cancel();
         content.removeAllViews();
         if (target == 0) drawHome();
         else if (target == 1) drawVersions();
@@ -151,8 +169,7 @@ public final class LauncherActivity extends Activity {
         else drawSettings();
         if (animate && animations) {
             content.setAlpha(0f);
-            content.setTranslationY(dp(8));
-            content.animate().alpha(1f).translationY(0).setDuration(220)
+            content.setTranslationY(dp(8));content.animate().alpha(1f).translationY(0).setDuration(220)
                     .setInterpolator(new DecelerateInterpolator()).start();
         } else {
             content.setAlpha(1f);
@@ -179,34 +196,110 @@ public final class LauncherActivity extends Activity {
     private void drawHome() {
         ScrollView s = pageScroll();
         LinearLayout col = column(s);
-        LinearLayout hero = card(col);
-        hero.setBackground(roundGradient(new int[]{Color.rgb(49, 43, 91), Color.rgb(31, 34, 58)}, 22));
-        addText(hero, "Seu próximo mundo começa aqui", 23, WHITE, true);
-        addText(hero, "Uma base para organizar versões e loaders do Minecraft Java no Android.", 13, MUTED, false);
-        addSpacer(hero, 13);
-        addChip(hero, "PROTÓTIPO  •  NÃO EXECUTA O JOGO");
-        addSpacer(col, 4);
-        LinearLayout selections = card(col);
-        addText(selections, "CONFIGURAÇÃO ATUAL", 11, MUTED, true);
-        addSpacer(selections, 8);
-        Button versionButton = actionButton("Versão: " + valueOr(selectedGameVersion, "não selecionada"));
-        versionButton.setOnClickListener(v -> showPage(1, true));
-        selections.addView(versionButton, matchWrap());
-        Button loaderButton = actionButton("Loader: " + selectedLoaderLabel() + displayLoaderVersion());
-        loaderButton.setOnClickListener(v -> showPage(2, true));
-        selections.addView(loaderButton, margin(matchWrap(), 0, 8, 0, 0));
-        addSpacer(col, 4);
-        LinearLayout info = card(col);
-        addText(info, "STATUS DO CATÁLOGO", 11, MUTED, true);
-        statusText = text(catalogMessage, 13, WHITE, false);
-        statusText.setPadding(0, dp(8), 0, 0);
-        info.addView(statusText);
-        addSpacer(info, 4);
-        addText(info, "Nenhum download ou suporte a runtime está disponível nesta etapa.", 12, MUTED, false);
-        addSpacer(col, 4);
-        Button play = actionButton("▶   Jogar");
+
+        FrameLayout hero = new FrameLayout(this);
+        hero.setBackground(round(Color.rgb(20, 34, 42), 20));
+        hero.setClipToOutline(true);
+        PixelBanner artwork = new PixelBanner(this);
+        artwork.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        hero.addView(artwork, new FrameLayout.LayoutParams(-1, -1));
+
+        LinearLayout heroCopy = new LinearLayout(this);
+        heroCopy.setOrientation(LinearLayout.VERTICAL);
+        heroCopy.setGravity(Gravity.BOTTOM);
+        heroCopy.setPadding(dp(17), dp(13), dp(17), dp(13));TextView eyebrow = text("NEXUS LAUNCHER", 9, ACCENT, true);
+        heroCopy.addView(eyebrow, matchWrap());
+        TextView headline = text("UM NOVO MUNDO\nCOMEÇA AQUI", 20, WHITE, true);
+        headline.setLineSpacing(0f, 0.94f);
+        heroCopy.addView(headline, matchWrap());
+        TextView tagline = text("Organize sua experiência Java no Android", 11, Color.rgb(215, 225, 232), false);
+        heroCopy.addView(tagline, matchWrap());
+        FrameLayout.LayoutParams copyParams = new FrameLayout.LayoutParams(-1, -1, Gravity.BOTTOM | Gravity.START);
+        hero.addView(heroCopy, copyParams);
+
+        TextView prototype = text("PRÉVIA  ·  SEM EXECUÇÃO", 9, WHITE, true);
+        prototype.setPadding(dp(10), dp(7), dp(10), dp(7));
+        prototype.setBackground(round(Color.rgb(28, 42, 49), 16));
+        FrameLayout.LayoutParams badgeParams = new FrameLayout.LayoutParams(-2, -2, Gravity.RIGHT | Gravity.TOP);
+        badgeParams.setMargins(0, dp(10), dp(10), 0);
+        hero.addView(prototype, badgeParams);
+        col.addView(hero, margin(new LinearLayout.LayoutParams(-1, dp(108)), 0, 0, 0, 7));
+
+        LinearLayout playRow = new LinearLayout(this);
+        playRow.setOrientation(LinearLayout.HORIZONTAL);
+        playRow.setGravity(Gravity.CENTER_VERTICAL);
+
+        LinearLayout current = newSurface();
+        current.setGravity(Gravity.CENTER_VERTICAL);
+        current.setPadding(dp(13), dp(4), dp(10), dp(4));
+        TextView currentLabel = text("CONFIGURAÇÃO ATUAL",9, MUTED, true);
+        currentLabel.setSingleLine(true);
+        current.addView(currentLabel, matchWrap());
+        TextView gameVersion = text(valueOr(selectedGameVersion, "Versão não selecionada"), 14, WHITE, true);
+        gameVersion.setSingleLine(true);
+        gameVersion.setEllipsize(TextUtils.TruncateAt.END);
+        current.addView(gameVersion, matchWrap());
+        TextView loaderSummary = text(selectedLoaderLabel() + displayLoaderVersion(), 10, MUTED, false);
+        loaderSummary.setSingleLine(true);
+        loaderSummary.setEllipsize(TextUtils.TruncateAt.END);
+        current.addView(loaderSummary, matchWrap());
+        statusText = text("Catálogo · " + catalogMessage, 9, MUTED, false);
+        statusText.setSingleLine(true);
+        statusText.setEllipsize(TextUtils.TruncateAt.END);
+        current.addView(statusText, matchWrap());
+        playRow.addView(current, new LinearLayout.LayoutParams(0, dp(74), 1.12f));
+
+        LinearLayout playColumn = new LinearLayout(this);
+        playColumn.setOrientation(LinearLayout.VERTICAL);
+        playColumn.setGravity(Gravity.CENTER);
+        Button play = makeButton("▶   JOGAR", ACCENT, INK);
+        play.setTextSize(16);
+        play.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        play.setMinHeight(dp(54));
+        play.setContentDescription("Jogar. Não disponível: o protótipo não inicia o Minecraft.");
         play.setOnClickListener(v -> showNotImplemented());
-        col.addView(play, margin(matchWrap(), 0, 0, 0, 12));
+        playColumn.addView(play, new LinearLayout.LayoutParams(-1, dp(54)));
+        TextView playNote = text("AINDA NÃO DISPONÍVEL", 8, MUTED, true);
+        playNote.setGravity(Gravity.CENTER);
+        playColumn.addView(playNote, new LinearLayout.LayoutParams(-1, dp(16)));
+        LinearLayout.LayoutParams playParams = new LinearLayout.LayoutParams(0, dp(74), 0.88f);
+        playParams.setMargins(dp(7), 0, 0, 0);
+        playRow.addView(playColumn, playParams);
+        col.addView(playRow, margin(matchWrap(), 0, 0, 0, 7));
+
+        LinearLayout quickRow = new LinearLayout(this);
+        quickRow.setOrientation(LinearLayout.HORIZONTAL);
+        quickRow.addView(quickTile("▤", "VERSÕES", "Catálogo do jogo", 1), new LinearLayout.LayoutParams(0, dp(76), 1));
+        quickRow.addView(quickTile("◇", "MOD LOADERS", "Fabric e Quilt", 2), margin(new LinearLayout.LayoutParams(0, dp(76), 1), 7, 0, 0, 0));
+        col.addView(quickRow, matchWrap());
+    }
+
+    private View quickTile(String symbol, String title, String detail, int targetPage) {
+        LinearLayout tile = newSurface();
+        tile.setOrientation(LinearLayout.HORIZONTAL);
+        tile.setGravity(Gravity.CENTER_VERTICAL);
+        tile.setPadding(dp(10), dp(8), dp(7), dp(8));
+        tile.setFocusable(true);
+        tile.setClickable(true);
+        tile.setContentDescription(title + ". " + detail);
+        TextView icon = text(symbol, 21, ACCENT, true);
+        icon.setGravity(Gravity.CENTER);
+        icon.setBackground(round(Color.rgb(34, 45, 53), 12));
+        tile.addView(icon, new LinearLayout.LayoutParams(dp(38), dp(42)));
+        LinearLayout labels = new LinearLayout(this);
+        labels.setOrientation(LinearLayout.VERTICAL);
+        labels.setPadding(dp(9), 0, 0, 0);
+        TextView heading = text(title, 11, WHITE, true);
+        heading.setSingleLine(true);
+        heading.setEllipsize(TextUtils.TruncateAt.END);
+        labels.addView(heading, matchWrap());
+        TextView sub = text(detail, 9, MUTED, false);
+        sub.setMaxLines(2);
+        sub.setEllipsize(TextUtils.TruncateAt.END);
+        labels.addView(sub, matchWrap());
+        tile.addView(labels, new LinearLayout.LayoutParams(0, -2, 1));
+        tile.setOnClickListener(v -> showPage(targetPage, true));
+        return tile;
     }
 
     private void drawVersions() {
@@ -261,7 +354,7 @@ public final class LauncherActivity extends Activity {
         addSpacer(col, 4);
         LinearLayout note = card(col);
         addText(note, "Compatibilidade ainda não validada", 14, WHITE, true);
-        addText(note, "Este catálogo lista builds de Fabric e Quilt. Forge/NeoForge ainda não têm integração aqui; listar uma versão não instala nem executa o loader.", 12, MUTED, false);
+        addText(note, "O catálogo consulta builds de Fabric, Quilt e Forge. NeoForge ainda não está integrado; listar uma versão não instala nem executa o loader.", 12, MUTED, false);
     }
 
     private void drawSettings() {
@@ -308,8 +401,11 @@ public final class LauncherActivity extends Activity {
                     if (isFinishing() || isDestroyed()) return;
                     versions = safe;
                     loadingVersions = false;
-                    if (selectedGameVersion.isEmpty() && !versions.isEmpty() && versions.get(0) != null)
-                        selectedGameVersion = safeText(versions.get(0).id);
+                    if (!containsGameVersion(versions, selectedGameVersion)) {
+                        selectedGameVersion = firstGameVersion(versions);
+                        selectedLoaderVersion = "";
+                        loaderVersions.clear();
+                    }
                     catalogMessage = versions.isEmpty() ? "Catálogo respondeu sem versões." : "" + versions.size() + " versões carregadas.";
                     savePreferences();
                     updateVisibleStatus();
@@ -368,6 +464,21 @@ public final class LauncherActivity extends Activity {
         });
     }
 
+    private boolean containsGameVersion(List<VersionEntry> entries, String value) {
+        if (value == null || value.isEmpty()) return false;
+        for (VersionEntry entry : entries)
+            if (entry != null && safeText(entry.id).equals(value)) return true;
+        return false;
+    }
+
+    private String firstGameVersion(List<VersionEntry> entries) {
+        for (VersionEntry entry : entries) {
+            String id = entry == null ? "" : safeText(entry.id);
+            if (!id.isEmpty()) return id;
+        }
+        return "";
+    }
+
     private boolean containsLoaderVersion(List<LoaderEntry> entries, String value) {
         for (LoaderEntry entry : entries)
             if (entry != null && safeText(entry.version).equals(value)) return true;
@@ -401,8 +512,7 @@ public final class LauncherActivity extends Activity {
         });
     }
 
-    private void updateVisibleStatus() {
-        if (page == 1 || page == 2 || page == 0) {
+    private void updateVisibleStatus() {if (page == 1 || page == 2 || page == 0) {
             final int visiblePage = page;
             int oldScroll = 0;
             if (content != null && content.getChildCount() > 0
@@ -411,9 +521,11 @@ public final class LauncherActivity extends Activity {
             }
             final int savedScroll = oldScroll;
             showPage(visiblePage, false);
+            final int expectedGeneration = renderGeneration;
             if (savedScroll > 0) {
                 content.post(() -> {
-                    if (page == visiblePage && content.getChildCount() > 0
+                    if (page == visiblePage && renderGeneration == expectedGeneration
+                            && content.getChildCount() > 0
                             && content.getChildAt(0) instanceof ScrollView) {
                         ((ScrollView) content.getChildAt(0)).scrollTo(0, savedScroll);
                     }
@@ -423,7 +535,7 @@ public final class LauncherActivity extends Activity {
     }
 
     private String loaderMessage() {
-        if (selectedGameVersion.isEmpty()) return "Selecione uma versão do Minecraft primeiro.";
+        if (selectedGameVersion == null || selectedGameVersion.isEmpty()) return "Selecione uma versão do Minecraft primeiro.";
         return loaderCatalogMessage;
     }
 
@@ -434,8 +546,7 @@ public final class LauncherActivity extends Activity {
         }
         List<VersionEntry> valid = new ArrayList<>();
         List<String> labels = new ArrayList<>();
-        for (VersionEntry v : versions) {
-            if (v == null || safeText(v.id).isEmpty()) continue;
+        for (VersionEntry v : versions) {if (v == null || safeText(v.id).isEmpty()) continue;
             valid.add(v);
             String type = safeText(v.type);
             labels.add(v.id + (type.isEmpty() ? "" : "  ·  " + type));
@@ -443,7 +554,7 @@ public final class LauncherActivity extends Activity {
         if (labels.isEmpty()) { toast("O catálogo não trouxe versões válidas."); return; }
         new AlertDialog.Builder(this).setTitle("Escolher versão")
                 .setItems(labels.toArray(new String[0]), (dialog, which) -> {
-                    selectedGameVersion = valid.get(which).id;
+                    selectedGameVersion = safeText(valid.get(which).id);
                     selectedLoaderVersion = "";
                     loaderVersions.clear();
                     loaderCatalogMessage = "Consultando catálogo…";
@@ -468,7 +579,7 @@ public final class LauncherActivity extends Activity {
         if (labels.isEmpty()) { toast("O catálogo não trouxe versões válidas."); return; }
         new AlertDialog.Builder(this).setTitle("Escolher " + selectedLoader)
                 .setItems(labels.toArray(new String[0]), (dialog, which) -> {
-                    selectedLoaderVersion = valid.get(which).version;
+                    selectedLoaderVersion = safeText(valid.get(which).version);
                     savePreferences();
                     showPage(page, false);
                 }).setNegativeButton("Cancelar", null).show();
@@ -492,17 +603,21 @@ public final class LauncherActivity extends Activity {
         return LOADER_LABELS[0];
     }
     private String displayLoaderVersion() {
-        return selectedLoaderVersion.isEmpty() ? "" : " · " + selectedLoaderVersion;
+        return selectedLoaderVersion == null || selectedLoaderVersion.isEmpty() ? "" : " · " + selectedLoaderVersion;
     }
     private String valueOr(String value, String fallback) { return value == null || value.trim().isEmpty() ? fallback : value; }
     private String safeText(String value) { return value == null ? "" : value.trim(); }
     private void toast(String value) { Toast.makeText(this, value, Toast.LENGTH_SHORT).show(); }
 
-    private LinearLayout card(ViewGroup parent) {
+    private LinearLayout newSurface() {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackground(round(CARD, 17));
+        return box;
+    }
+    private LinearLayout card(ViewGroup parent) {
+        LinearLayout box = newSurface();
         box.setPadding(dp(16), dp(13), dp(16), dp(13));
-        box.setBackground(round(CARD, 20));
         parent.addView(box, margin(matchWrap(), 0, 0, 0, 10));
         return box;
     }
@@ -520,18 +635,12 @@ public final class LauncherActivity extends Activity {
         t.setPadding(0, dp(3), 0, dp(3));
         parent.addView(t, matchWrap());
     }
-    private void addChip(LinearLayout parent, String label) {
-        TextView chip = text(label, 10, Color.rgb(220, 211, 255), true);
-        chip.setPadding(dp(11), dp(7), dp(11), dp(7));
-        chip.setBackground(round(Color.rgb(71, 59, 128), 16));
-        parent.addView(chip, wrapWrap());
-    }
     private void addSpacer(LinearLayout parent, int height) {
         View spacer = new View(this);
         parent.addView(spacer, new LinearLayout.LayoutParams(1, dp(height)));
     }
-    private Button actionButton(String label) { return makeButton(label, PURPLE, WHITE); }
-    private Button quietButton(String label) { return makeButton(label, Color.rgb(43, 45, 64), WHITE); }
+    private Button actionButton(String label) { return makeButton(label, ACCENT, INK); }
+    private Button quietButton(String label) { return makeButton(label, Color.rgb(43, 47, 55), WHITE); }
     private Button makeButton(String label, int background, int foreground) {
         Button b = new Button(this);
         b.setText(label);
@@ -543,14 +652,67 @@ public final class LauncherActivity extends Activity {
         b.setBackground(round(background, 14));
         return b;
     }
+    /** Original low-cost block landscape, drawn locally rather than using third-party artwork. */
+    private final class PixelBanner extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        PixelBanner(android.content.Context context) {
+            super(context);
+            setWillNotDraw(false);
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            float w = getWidth();
+            float h = getHeight();
+            if (w <= 0 || h <= 0) return;
+            paint.setShader(new LinearGradient(0, 0, w, h,
+                    new int[]{Color.rgb(35, 82, 92), Color.rgb(31, 75, 82), Color.rgb(20, 38, 48)},
+                    null, Shader.TileMode.CLAMP));
+            canvas.drawRect(0, 0, w, h, paint);
+            paint.setShader(null);
+
+            // Soft block clouds and a distant, abstract skyline.
+            block(canvas, .08f, .15f, .17f, .24f, 0x778DE3E7);
+            block(canvas, .15f, .10f, .24f, .19f, 0x668DE3E7);
+            block(canvas, .58f, .18f, .67f, .26f, 0x558DE3E7);
+            block(canvas, .64f, .13f, .73f, .21f, 0x558DE3E7);
+            block(canvas, .49f, .36f, .55f, .67f, 0xFF315766);
+            block(canvas, .55f, .29f, .61f, .67f, 0xFF3B6972);
+            block(canvas, .61f, .42f, .68f, .67f, 0xFF294E5B);
+            block(canvas, .69f, .33f, .75f, .68f, 0xFF37616B);
+            block(canvas, .76f, .40f, .81f, .68f, 0xFF284956);
+            block(canvas, .84f, .27f, .90f, .68f, 0xFF3A626A);
+            block(canvas, .91f, .37f, .97f, .68f, 0xFF2B505D);
+
+            // Layered block hills and a few geometric trees.
+            block(canvas, 0, .63f, .32f, .82f, 0xFF346D54);
+            block(canvas, .28f, .55f, .62f, .80f, 0xFF397653);
+            block(canvas, .61f, .62f, 1, .83f, 0xFF2F654B);
+            block(canvas, 0, .76f, 1, 1, 0xFF23473C);
+            block(canvas, .07f, .57f, .12f, .73f, 0xFF654A36);
+            block(canvas, .03f, .47f, .16f, .59f, 0xFF398254);
+            block(canvas, .80f, .54f, .85f, .72f, 0xFF69513A);
+            block(canvas, .76f, .43f, .89f, .57f, 0xFF3E8958);
+            block(canvas, .91f, .59f, .95f, .73f, 0xFF654A36);
+            block(canvas, .88f, .48f, .98f, .61f, 0xFF397B51);
+
+            // Left-side vignette keeps the original headline legible.
+            paint.setShader(new LinearGradient(0, 0, w * .77f, 0,
+                    new int[]{0xD90A1118, 0x9C0A1118, 0x000A1118}, null, Shader.TileMode.CLAMP));
+            canvas.drawRect(0, 0, w, h, paint);
+            paint.setShader(null);
+        }
+
+        private void block(Canvas canvas, float left, float top, float right, float bottom, int color) {
+            paint.setColor(color);
+            canvas.drawRect(left * getWidth(), top * getHeight(), right * getWidth(), bottom * getHeight(), paint);
+        }
+    }
+
     private GradientDrawable round(int color, int radius) {
         GradientDrawable d = new GradientDrawable();
         d.setColor(color);
-        d.setCornerRadius(dp(radius));
-        return d;
-    }
-    private GradientDrawable roundGradient(int[] colors, int radius) {
-        GradientDrawable d = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, colors);
         d.setCornerRadius(dp(radius));
         return d;
     }
