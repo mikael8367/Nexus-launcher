@@ -6,16 +6,17 @@ A aba **Contas** permite criar, selecionar e editar vários perfis Offline locai
 
 ## Estado honesto
 
-- A interface integra o `CatalogClient` e os modelos presentes em `br.com.nexuslauncher.data`: consulta o manifesto do Minecraft e oferece consultas de builds Fabric, Quilt e Forge. NeoForge não tem endpoint verificado configurado. A conectividade foi apenas testada por resposta HTTP no ambiente de desenvolvimento, não dentro do app.
-- O botão **Jogar** é deliberadamente informativo: os fluxos Microsoft e Ely.by são experimentais e ainda não foram validados com autenticação real, e o runtime/motor de execução não existe; o perfil Offline é apenas local. O botão não inicia Minecraft.
-- Há uma base de downloads de bibliotecas com verificação de integridade, uma rotina de preparação de perfil Fabric e geração de referência ao instalador Forge. Essas rotinas ainda não estão integradas à interface nem realizam instalação completa; não foram compiladas ou testadas no Android.
-- O inventário registra como pendentes Java 8/17/21 ARM64, LWJGL 2/3, GLFW, OpenAL, GL4ES, Zink, Caciocavallo e bibliotecas nativas. Nenhum desses componentes está incluído ou operacional. Versões que exigem outros runtimes também precisam de avaliação.
-- Compatibilidade e suporte a loaders/dispositivos não foram validados e não são anunciados como prontos.
+- A interface integra o `CatalogClient` e os modelos em `br.com.nexuslauncher.data`: consulta o manifesto do Minecraft e oferece builds de Fabric, Quilt e Forge. NeoForge não está integrado; conectividade e resultados ainda precisam de validação dentro do app.
+- A aba **Versões** e a tela **Início** têm a ação explícita **Preparar versão selecionada**. Só versões do tipo `release` presentes no catálogo são aceitas. Após confirmação clara, `VanillaInstaller` baixa dados oficiais vanilla (manifesto/JSON, cliente, bibliotecas compatíveis com suas regras e recursos), para o armazenamento privado do app, usando verificações e limites implementados pelo próprio instalador. Há progresso por etapa, erros e cancelamento; a atividade bloqueia instalações concorrentes e cancela o trabalho ao ser destruída. Não se estima tamanho antes de iniciar, então o aviso informa que pode chegar a vários GB.
+- A preparação é **somente download de dados**, não instalação executável: o instalador omite bibliotecas nativas desktop para Android e não baixa/configura runtime Java ARM64, LWJGL, GLFW/OpenAL, renderer/bridge Android ou autenticação. Perfis offline não mudam essa limitação. Nenhuma versão ou loader está validado para jogar.
+- O botão **Jogar** continua sem ação de lançamento e não baixa arquivos. Informa explicitamente que runtime Java ARM64, ponte de execução Android e renderizador compatível não estão configurados; os fluxos Microsoft/Ely.by também seguem sem validação real.
+- A integração visual com `VanillaInstaller`, o comportamento de cancelamento/progresso e a compilação ainda não foram validados em Android/dispositivo. Não há teste afirmado como executado.
+- O inventário pendente inclui Java 8/17/21 ARM64, LWJGL 2/3, GLFW, OpenAL, GL4ES, Zink, Caciocavallo e bibliotecas nativas. Nenhum desses componentes está incluído ou operacional. Compatibilidade de versões, memória, armazenamento e dispositivos precisa ser avaliada.
 - Nenhum APK foi gerado.
 
 ## Construir e testar
 
-Com Android Studio/SDK instalado, abrir a pasta do projeto e sincronizar Gradle; compilar com `./gradlew assembleDebug` quando houver Gradle Wrapper, ou pelo Android Studio. O SDK Android 35 e o plugin Android Gradle 8.7.3 são declarados no projeto. Instalar em um emulador/dispositivo Android e verificar: orientação paisagem; cinco abas inferiores; criação, edição, seleção e persistência de perfis Offline; carregamento/erro do catálogo; preferências; avisos de login indisponível e do botão Jogar.
+Com Android Studio/SDK instalado, abrir a pasta do projeto e sincronizar Gradle; compilar com `./gradlew assembleDebug` quando houver Gradle Wrapper, ou pelo Android Studio. O SDK Android 35 e o plugin Android Gradle 8.7.3 são declarados no projeto. Instalar em emulador/dispositivo e verificar: orientação paisagem; cinco abas; perfis Offline; catálogo; preferências; aviso de confirmação antes de qualquer download; download de uma release, progresso, erro, cancelamento e prevenção de tarefas duplicadas; e que **Jogar** nunca tenta iniciar o jogo. Testar também pouca conexão, armazenamento insuficiente, saída/recriação da Activity e retomada após cancelamento.
 
 O módulo `data` e suas assinaturas estão presentes, mas a compilação e a execução ainda precisam ser validadas. Este repositório não inclui Gradle Wrapper, runtime ou credenciais; o projeto evita dependências externas além do plugin Android Gradle declarado.
 
@@ -24,5 +25,5 @@ O módulo `data` e suas assinaturas estão presentes, mas a compilação e a exe
 1. Integrar e validar o cliente de catálogo e seus modelos, incluindo versões indisponíveis/erros e cobertura de testes.
 2. Definir autenticação legítima e segura e política de armazenamento de tokens.
 3. Projetar runtime Java compatível com Android e validar dispositivos, memória, controles e desempenho antes de prometer execução.
-4. Implementar downloads com verificação de integridade, instalação segura, cancelamento e recuperação de falhas; obter permissões necessárias somente quando justificadas.
+4. Validar em Android o fluxo de download vanilla já conectado; depois ampliar instalação segura/cancelável para loaders e recuperação de falhas, sem pedir permissões desnecessárias.
 5. Fazer testes em dispositivos reais e em cada versão/loader efetivamente suportado.
