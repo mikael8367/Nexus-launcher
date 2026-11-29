@@ -13,6 +13,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.text.InputFilter;
 import android.text.TextUtils;
 import android.view.Gravity;
@@ -36,8 +37,12 @@ import br.com.nexuslauncher.accounts.ui.AccountSignInUi;
 import br.com.nexuslauncher.data.CatalogClient;
 import br.com.nexuslauncher.data.LoaderEntry;
 import br.com.nexuslauncher.data.VersionEntry;
+import br.com.nexuslauncher.game.install.VanillaInstaller;
 
+import java.io.File;
 import java.io.IOException;
+import java.lang.ref.WeakReference;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -56,11 +61,39 @@ public final class LauncherActivity extends Activity {
     private static final int WHITE = Color.rgb(242, 246, 250);
     private static final int ACCENT = Color.rgb(137, 213, 246);
     private static final int INK = Color.rgb(13, 27, 38);
+    private static final Object INSTALL_LOCK = new Object();
+    private static Object activeVanillaInstallToken;
+    private static VanillaInstaller.InstallTask activeVanillaInstallTask;
 
     private final Handler main = new Handler(Looper.getMainLooper());
+    private Object observedInstallToken;
+    private final Runnable globalInstallPoll = new Runnable() {
+        @Override public void run() {
+            if (isFinishing() || isDestroyed() || observedInstallToken == null) return;
+            boolean stillActive;
+            synchronized (INSTALL_LOCK) {
+                stillActive = activeVanillaInstallToken == observedInstallToken;
+                if (stillActive) installTask = activeVanillaInstallTask;
+            }
+            if (stillActive) {
+                main.postDelayed(this, 500L);
+            } else {
+                observedInstallToken = null;
+                installTask = null;
+                installInProgress = false;
+                installMessage = "A preparação anterior terminou durante a troca de tela. Se foi interrompida, tente novamente.";
+                updateInstallControls();
+            }
+        }
+    };
     private ExecutorService worker;
     private LinearLayout root, content, nav;
-    private TextView statusText, pageTitle;
+    private TextView statusText, pageTitle, installStatusView;
+    private Button prepareVersionButton, cancelInstallButton;
+    private VanillaInstaller.InstallTask installTask;
+    private String installMessage = "Nenhuma preparação iniciada.";
+    private boolean installInProgress = false;
+    private int installGeneration = 0;
     private final TextView[] navItems = new TextView[5];
     private OfflineAccountStore offlineAccounts;
     private AccountSignInUi accountSignInUi;
@@ -88,6 +121,7 @@ public final class LauncherActivity extends Activity {
         offlineAccounts = new OfflineAccountStore(this);
         accountSignInUi = new AccountSignInUi(this);
         readPreferences();
+        adoptActiveVanillaInstall();
         if (state != null) page = Math.max(0, Math.min(4, state.getInt("page", 0)));
         buildShell();
         showPage(page, false);
@@ -187,6 +221,9 @@ public final class LauncherActivity extends Activity {
         }
         content.animate().cancel();
         content.removeAllViews();
+        installStatusView = null;
+        prepareVersionButton = null;
+        cancelInstallButton = null;
         if (target == 0) drawHome();
         else if (target == 1) drawVersions();
         else if (target == 2) drawLoaders();
@@ -293,6 +330,7 @@ public final class LauncherActivity extends Activity {
         playParams.setMargins(dp(7), 0, 0, 0);
         playRow.addView(playColumn, playParams);
         col.addView(playRow, margin(matchWrap(), 0, 0, 0, 7));
+        addInstallControls(col, false);
 
         LinearLayout quickRow = new LinearLayout(this);
         quickRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -346,10 +384,30 @@ public final class LauncherActivity extends Activity {
         Button retry = quietButton("Atualizar lista");
         retry.setOnClickListener(v -> refreshCatalog());
         box.addView(retry, margin(matchWrap(), 0, 8, 0, 0));
+        addInstallControls(col, true);
         addSpacer(col, 4);
         LinearLayout note = card(col);
         addText(note, "Sobre esta etapa", 14, WHITE, true);
         addText(note, "A seleção não baixa arquivos nem garante compatibilidade. O resultado depende do cliente de catálogo integrado.", 12, MUTED, false);
+    }
+
+    private void addInstallControls(LinearLayout parent, boolean detailed) {
+        LinearLayout box = card(parent);
+        addText(box, "PREPARAR VANILLA", detailed ? 14 : 12, WHITE, true);
+        if (detailed) addText(box,
+                "Baixa arquivos oficiais da versão selecionada. Pode consumir vários GB de dados e armazenamento. Não instala loaders e não torna o jogo executável.",
+                11, MUTED, false);
+        prepareVersionButton = actionButton("Preparar versão selecionada");
+        prepareVersionButton.setOnClickListener(v -> confirmPrepareVanilla());
+        box.addView(prepareVersionButton, margin(matchWrap(), 0, 6, 0, 0));
+        installStatusView = text(installMessage, 11, MUTED, false);
+        installStatusView.setMaxLines(3);
+        installStatusView.setEllipsize(TextUtils.TruncateAt.END);
+        box.addView(installStatusView, margin(matchWrap(), 0, 4, 0, 0));
+        cancelInstallButton = quietButton("Cancelar download");
+        cancelInstallButton.setOnClickListener(v -> cancelVanillaInstall());
+        box.addView(cancelInstallButton, margin(matchWrap(), 0, 4, 0, 0));
+        updateInstallControls();
     }
 
     private void drawLoaders() {
@@ -764,9 +822,230 @@ public final class LauncherActivity extends Activity {
                 }).setNegativeButton("Cancelar", null).show();
     }
 
+    private void adoptActiveVanillaInstall() {
+        synchronized (INSTALL_LOCK) {
+            if (activeVanillaInstallToken == null) return;
+            observedInstallToken = activeVanillaInstallToken;
+            installTask = activeVanillaInstallTask;
+            installInProgress = true;
+            installMessage = "Uma preparação já está em andamento; aguardando o progresso…";
+        }
+        main.postDelayed(globalInstallPoll, 500L);
+    }
+
+    private static void releaseGlobalInstall(Object token) {
+        synchronized (INSTALL_LOCK) {
+            if (activeVanillaInstallToken == token) {
+                activeVanillaInstallToken = null;
+                activeVanillaInstallTask = null;
+            }
+        }
+    }
+
+    private boolean isSelectedReleaseSupported() {
+        if (selectedGameVersion == null || selectedGameVersion.isEmpty()) return false;
+        for (VersionEntry entry : versions) {
+            if (entry != null && selectedGameVersion.equals(safeText(entry.id)))
+                return "release".equalsIgnoreCase(safeText(entry.type));
+        }
+        return false;
+    }
+
+    private void confirmPrepareVanilla() {
+        if (installInProgress) {
+            toast("Já existe uma preparação em andamento.");
+            return;
+        }
+        if (!isSelectedReleaseSupported()) {
+            toast("Selecione uma versão estável (release) carregada no catálogo.");
+            return;
+        }
+        final String versionId = selectedGameVersion;
+        new AlertDialog.Builder(this).setTitle("Preparar Minecraft " + versionId + "?")
+                .setMessage("Isso inicia agora o download de arquivos oficiais do Minecraft Java. O tamanho pode chegar a vários GB e consumir dados móveis e armazenamento. Esta etapa não baixa runtime Java ARM64, não configura renderizador/ponte Android, não instala loaders e não permite jogar. Continuar?")
+                .setNegativeButton("Agora não", null)
+                .setPositiveButton("Continuar e baixar", (dialog, which) -> startVanillaInstall(versionId))
+                .show();
+    }
+
+    private void startVanillaInstall(String versionId) {
+        if (installInProgress || !versionId.equals(selectedGameVersion) || !isSelectedReleaseSupported()) {
+            toast("A seleção mudou ou não é compatível. Confira a versão novamente.");
+            return;
+        }
+        final Object globalToken = new Object();
+        synchronized (INSTALL_LOCK) {
+            if (activeVanillaInstallToken != null) {
+                installInProgress = true;
+                observedInstallToken = activeVanillaInstallToken;
+                installTask = activeVanillaInstallTask;
+                installMessage = "Outra preparação ainda está encerrando; aguarde antes de iniciar outra.";
+                updateInstallControls();
+                main.postDelayed(globalInstallPoll, 500L);
+                return;
+            }
+            activeVanillaInstallToken = globalToken;
+            activeVanillaInstallTask = null;
+        }
+        installInProgress = true;
+        installMessage = "Iniciando preparação de " + versionId + "…";
+        final int generation = ++installGeneration;
+        updateInstallControls();
+        final VanillaInstaller installer;
+        try {
+            installer = new VanillaInstaller(new File(getFilesDir(), "minecraft"));
+        } catch (IOException | RuntimeException error) {
+            releaseGlobalInstall(globalToken);
+            installInProgress = false;
+            installMessage = "Não foi possível preparar o diretório privado: " + shortError(error);
+            updateInstallControls();
+            return;
+        }
+
+        try {
+            VanillaInstaller.InstallTask task = installer.installAsync(versionId,
+                    new VanillaInstallListener(this, main, generation, globalToken));
+            installTask = task;
+            synchronized (INSTALL_LOCK) {
+                if (activeVanillaInstallToken == globalToken) activeVanillaInstallTask = task;
+            }
+        } catch (RuntimeException error) {
+            releaseGlobalInstall(globalToken);
+            installTask = null;
+            installInProgress = false;
+            installMessage = "Não foi possível iniciar o download: " + shortError(error);
+            updateInstallControls();
+        }
+    }
+
+    /** Static listener plus a weak Activity reference prevents the worker retaining a destroyed screen. */
+    private static final class VanillaInstallListener implements VanillaInstaller.Listener {
+        private final WeakReference<LauncherActivity> activityRef;
+        private final Handler handler;
+        private final int generation;
+        private final Object globalToken;
+        private final AtomicLong lastProgressAt = new AtomicLong(0L);
+
+        VanillaInstallListener(LauncherActivity activity, Handler handler, int generation, Object token) {
+            this.activityRef = new WeakReference<>(activity);
+            this.handler = handler;
+            this.generation = generation;
+            this.globalToken = token;
+        }
+
+        @Override public void onProgress(VanillaInstaller.Progress progress) {
+            long now = SystemClock.uptimeMillis();
+            long previous = lastProgressAt.get();
+            if (now - previous < 250L && progress.stage != VanillaInstaller.Stage.COMPLETE) return;
+            if (!lastProgressAt.compareAndSet(previous, now)) return;
+            final String message = progressMessage(progress);
+            handler.post(() -> {
+                LauncherActivity activity = activityRef.get();
+                if (activity != null) activity.onVanillaProgress(generation, message);
+            });
+        }
+
+        @Override public void onSuccess(VanillaInstaller.InstallResult result) {
+            releaseGlobalInstall(globalToken);
+            handler.post(() -> {
+                LauncherActivity activity = activityRef.get();
+                if (activity != null) activity.onVanillaSuccess(generation, result);
+            });
+        }
+
+        @Override public void onFailure(IOException error, boolean cancelled) {
+            releaseGlobalInstall(globalToken);
+            final String detail = cancelled ? "Cancelamento concluído." : "Falha: " + shortError(error);
+            handler.post(() -> {
+                LauncherActivity activity = activityRef.get();
+                if (activity != null) activity.onVanillaFailure(generation, detail);
+            });
+        }
+    }
+
+    private static String progressMessage(VanillaInstaller.Progress progress) {
+        String stage;
+        switch (progress.stage) {
+            case MANIFEST: stage = "Consultando manifesto oficial"; break;
+            case VERSION_JSON: stage = "Baixando metadados"; break;
+            case CLIENT: stage = "Baixando cliente"; break;
+            case LIBRARIES: stage = "Baixando bibliotecas"; break;
+            case ASSET_INDEX: stage = "Baixando índice de recursos"; break;
+            case ASSETS: stage = "Baixando recursos"; break;
+            default: stage = "Finalizando"; break;
+        }
+        if (progress.total > 0 && (progress.stage == VanillaInstaller.Stage.CLIENT
+                || progress.stage == VanillaInstaller.Stage.ASSET_INDEX))
+            return stage + " · " + formatBytes(progress.completed) + " / " + formatBytes(progress.total);
+        if (progress.total >= 0 && (progress.stage == VanillaInstaller.Stage.LIBRARIES
+                || progress.stage == VanillaInstaller.Stage.ASSETS))
+            return stage + " · " + progress.completed + " / " + progress.total;
+        return stage + "…";
+    }
+
+    private static String formatBytes(long bytes) {
+        if (bytes < 1024L) return bytes + " B";
+        if (bytes < 1024L * 1024L) return String.format(java.util.Locale.ROOT, "%.1f KiB", bytes / 1024.0);
+        if (bytes < 1024L * 1024L * 1024L) return String.format(java.util.Locale.ROOT, "%.1f MiB", bytes / (1024.0 * 1024.0));
+        return String.format(java.util.Locale.ROOT, "%.2f GiB", bytes / (1024.0 * 1024.0 * 1024.0));
+    }
+
+    private void onVanillaProgress(int generation, String message) {
+        if (!isCurrentInstall(generation)) return;
+        installMessage = message;
+        updateInstallControls();
+    }
+
+    private void onVanillaSuccess(int generation, VanillaInstaller.InstallResult result) {
+        if (!isCurrentInstall(generation)) return;
+        installTask = null;
+        installInProgress = false;
+        installMessage = "Arquivos de " + result.versionId + " preparados (" + result.libraryPaths.size()
+                + " bibliotecas, " + result.assetObjectCount + " recursos). Ainda não executável: runtime Java ARM64 e integração Android/renderização ausentes.";
+        if (!result.unsupportedNativeLibraries.isEmpty())
+            installMessage += " Bibliotecas nativas desktop foram omitidas.";
+        updateInstallControls();
+    }
+
+    private void onVanillaFailure(int generation, String message) {
+        if (!isCurrentInstall(generation)) return;
+        installTask = null;
+        installInProgress = false;
+        installMessage = message;
+        updateInstallControls();
+    }
+
+    private boolean isCurrentInstall(int generation) {
+        return generation == installGeneration && !isFinishing() && !isDestroyed();
+    }
+
+    private void cancelVanillaInstall() {
+        if (!installInProgress || installTask == null) return;
+        installMessage = "Cancelamento solicitado; aguardando a interrupção segura…";
+        installTask.cancel();
+        updateInstallControls();
+    }
+
+    private void updateInstallControls() {
+        if (installStatusView != null) installStatusView.setText(installMessage);
+        if (prepareVersionButton != null) {
+            prepareVersionButton.setEnabled(!installInProgress && isSelectedReleaseSupported());
+            prepareVersionButton.setAlpha(prepareVersionButton.isEnabled() ? 1f : 0.55f);
+        }
+        if (cancelInstallButton != null)
+            cancelInstallButton.setVisibility(installInProgress ? View.VISIBLE : View.GONE);
+    }
+
+    private static String shortError(Exception error) {
+        String detail = error == null ? null : error.getMessage();
+        if (detail == null || detail.trim().isEmpty()) detail = error == null ? "erro desconhecido" : error.getClass().getSimpleName();
+        detail = detail.replace('\n', ' ').replace('\r', ' ').trim();
+        return detail.length() > 180 ? detail.substring(0, 177) + "…" : detail;
+    }
+
     private void showNotImplemented() {
         new AlertDialog.Builder(this).setTitle("Ainda não é possível jogar")
-                .setMessage("Este protótipo ainda não implementa login nem o runtime/motor Java necessário para iniciar o Minecraft. Nenhum jogo será iniciado ou baixado.")
+                .setMessage("A preparação de arquivos vanilla não inicia o jogo. Este app ainda não inclui runtime Java ARM64, ponte de execução Android nem renderizador compatível configurado; o login também não está validado. Nenhum jogo será iniciado ou baixado ao tocar em Jogar.")
                 .setPositiveButton("Entendi", null).show();
     }
 
@@ -909,6 +1188,9 @@ public final class LauncherActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        installGeneration++;
+        main.removeCallbacks(globalInstallPoll);
+        if (installTask != null && installInProgress) installTask.cancel();
         if (accountSignInUi != null) accountSignInUi.close();
         if (worker != null) worker.shutdownNow();
         main.removeCallbacksAndMessages(null);
