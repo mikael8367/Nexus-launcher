@@ -2,7 +2,7 @@
 
 Protótipo nativo Java para Android, em paisagem, com navegação inferior (Início, Versões, Mod loaders, Contas e Configurações), preferências locais persistentes e uma primeira integração com o contrato do catálogo.
 
-A aba **Contas** permite criar, selecionar e editar vários perfis Offline locais. Os nomes aceitos seguem o formato de jogador do Minecraft (3–16 caracteres ASCII: letras, números e `_`); o app deriva o UUID offline convencional do nome e salva os perfis em preferências privadas. Microsoft e Ely.by aparecem como opções, mas a autenticação de ambas ainda não está implementada. Perfil Offline não autentica nem permite afirmar que o jogo ou servidores funcionarão. Também é possível cadastrar localmente nomes e URLs HTTPS de servidores personalizados; isso não implementa autenticação Yggdrasil nem integração Authlib e não testa a compatibilidade do servidor. MCP não é um protocolo de autenticação configurado neste projeto.
+A aba **Contas** permite criar, selecionar e editar vários perfis Offline locais. Os nomes aceitos seguem o formato de jogador do Minecraft (3–16 caracteres ASCII: letras, números e `_`); o app deriva o UUID offline convencional do nome e salva os perfis em preferências privadas. Microsoft e Ely.by aparecem como opções, mas a autenticação de ambas ainda não está implementada. Perfil Offline não autentica nem permite afirmar que o jogo ou servidores funcionarão. Existe uma base de armazenamento local de nomes e URLs HTTPS de servidores personalizados, mas a interface de cadastro ainda não foi publicada; isso não implementa autenticação Yggdrasil nem integração Authlib e não testa a compatibilidade do servidor. MCP não é um protocolo de autenticação configurado neste projeto.
 
 ## Estado honesto
 
