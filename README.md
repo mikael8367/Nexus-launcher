@@ -1,11 +1,13 @@
 # Nexus Launcher — base Android
 
-Protótipo nativo Java para Android, em paisagem, com navegação inferior (Início, Versões, Mod loaders e Configurações), preferências locais persistentes e uma primeira integração com o contrato do catálogo.
+Protótipo nativo Java para Android, em paisagem, com navegação inferior (Início, Versões, Mod loaders, Contas e Configurações), preferências locais persistentes e uma primeira integração com o contrato do catálogo.
+
+A aba **Contas** permite criar, selecionar e editar vários perfis Offline locais. Os nomes aceitos seguem o formato de jogador do Minecraft (3–16 caracteres ASCII: letras, números e `_`); o app deriva o UUID offline convencional do nome e salva os perfis em preferências privadas. Microsoft e Ely.by aparecem como opções, mas a autenticação de ambas ainda não está implementada. Perfil Offline não autentica nem permite afirmar que o jogo ou servidores funcionarão.
 
 ## Estado honesto
 
 - A interface integra o `CatalogClient` e os modelos presentes em `br.com.nexuslauncher.data`: consulta o manifesto do Minecraft e oferece consultas de builds Fabric, Quilt e Forge. NeoForge não tem endpoint verificado configurado. A conectividade foi apenas testada por resposta HTTP no ambiente de desenvolvimento, não dentro do app.
-- O botão **Jogar** é deliberadamente informativo: autenticação Microsoft/Mojang e runtime/motor de execução não estão implementados; ele não inicia Minecraft.
+- O botão **Jogar** é deliberadamente informativo: Microsoft e Ely.by não têm autenticação implementada, e o runtime/motor de execução não existe; o perfil Offline é apenas local. O botão não inicia Minecraft.
 - Há uma base de downloads de bibliotecas com verificação de integridade, uma rotina de preparação de perfil Fabric e geração de referência ao instalador Forge. Essas rotinas ainda não estão integradas à interface nem realizam instalação completa; não foram compiladas ou testadas no Android.
 - O inventário registra como pendentes Java 8/17/21 ARM64, LWJGL 2/3, GLFW, OpenAL, GL4ES, Zink, Caciocavallo e bibliotecas nativas. Nenhum desses componentes está incluído ou operacional. Versões que exigem outros runtimes também precisam de avaliação.
 - Compatibilidade e suporte a loaders/dispositivos não foram validados e não são anunciados como prontos.
@@ -13,7 +15,7 @@ Protótipo nativo Java para Android, em paisagem, com navegação inferior (Iní
 
 ## Construir e testar
 
-Com Android Studio/SDK instalado, abrir a pasta do projeto e sincronizar Gradle; compilar com `./gradlew assembleDebug` quando houver Gradle Wrapper, ou pelo Android Studio. O SDK Android 35 e o plugin Android Gradle 8.7.3 são declarados no projeto. Instalar em um emulador/dispositivo Android e verificar: orientação paisagem; quatro abas inferiores; carregamento/erro do catálogo; seleção persistida após fechar e reabrir; preferências; aviso do botão Jogar.
+Com Android Studio/SDK instalado, abrir a pasta do projeto e sincronizar Gradle; compilar com `./gradlew assembleDebug` quando houver Gradle Wrapper, ou pelo Android Studio. O SDK Android 35 e o plugin Android Gradle 8.7.3 são declarados no projeto. Instalar em um emulador/dispositivo Android e verificar: orientação paisagem; cinco abas inferiores; criação, edição, seleção e persistência de perfis Offline; carregamento/erro do catálogo; preferências; avisos de login indisponível e do botão Jogar.
 
 O módulo `data` e suas assinaturas estão presentes, mas a compilação e a execução ainda precisam ser validadas. Este repositório não inclui Gradle Wrapper, runtime ou credenciais; o projeto evita dependências externas além do plugin Android Gradle declarado.
 
