@@ -1,0 +1,5 @@
+<resources>
+    <!-- Public OAuth values only. Keep blank until an Entra Android registration exists. -->
+    <string name="microsoft_public_client_id" translatable="false"></string>
+    <string name="microsoft_redirect_uri" translatable="false"></string>
+</resources>
