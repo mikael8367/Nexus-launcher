@@ -30,6 +30,8 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import br.com.nexuslauncher.accounts.OfflineAccountStore;
+import br.com.nexuslauncher.accounts.CustomAuthServers;
+import br.com.nexuslauncher.accounts.ui.AccountSignInUi;
 import br.com.nexuslauncher.data.CatalogClient;
 import br.com.nexuslauncher.data.LoaderEntry;
 import br.com.nexuslauncher.data.VersionEntry;
@@ -60,6 +62,7 @@ public final class LauncherActivity extends Activity {
     private TextView statusText, pageTitle;
     private final TextView[] navItems = new TextView[5];
     private OfflineAccountStore offlineAccounts;
+    private AccountSignInUi accountSignInUi;
     private List<VersionEntry> versions = new ArrayList<>();
     private List<LoaderEntry> loaderVersions = new ArrayList<>();
     private String selectedGameVersion = "";
@@ -82,6 +85,7 @@ public final class LauncherActivity extends Activity {
             return t;
         });
         offlineAccounts = new OfflineAccountStore(this);
+        accountSignInUi = new AccountSignInUi(this);
         readPreferences();
         if (state != null) page = Math.max(0, Math.min(4, state.getInt("page", 0)));
         buildShell();
@@ -371,18 +375,21 @@ public final class LauncherActivity extends Activity {
         ScrollView scroll = pageScroll();
         LinearLayout col = column(scroll);
 
-        LinearLayout methods = card(col);
-        addText(methods, "CONTAS", 18, WHITE, true);
-        addText(methods, "Escolha um tipo de perfil. Login online ainda não está implementado.", 12, MUTED, false);
-        addSpacer(methods, 7);
-        Button microsoft = quietButton("Microsoft  ·  não implementado");
-        microsoft.setEnabled(false);
-        microsoft.setContentDescription("Microsoft: login indisponível, nenhum estado de conta será criado.");
-        methods.addView(microsoft, matchWrap());
-        Button ely = quietButton("Ely.by  ·  não implementado");
-        ely.setEnabled(false);
-        ely.setContentDescription("Ely.by: login indisponível, nenhum estado de conta será criado.");
-        methods.addView(ely, margin(matchWrap(), 0, 5, 0, 0));
+        if (accountSignInUi != null) col.addView(accountSignInUi.createView(col), margin(matchWrap(), 0, 0, 0, 10));
+
+        LinearLayout custom = card(col);
+        addText(custom, "SERVIDORES PERSONALIZADOS", 16, WHITE, true);
+        addText(custom, "Cadastre endereços HTTPS para Auth Server/Yggdrasil. A autenticação e integração Authlib ainda não estão implementadas.", 12, MUTED, false);
+        Button addServer = quietButton("Adicionar servidor");
+        addServer.setOnClickListener(v -> addCustomAuthServer());
+        custom.addView(addServer, margin(matchWrap(), 0, 7, 0, 0));
+        try {
+            org.json.JSONArray servers = new CustomAuthServers(this).list();
+            for (int i = 0; i < servers.length(); i++) {
+                org.json.JSONObject server = servers.optJSONObject(i);
+                if (server != null) addText(custom, server.optString("name") + " — " + server.optString("url"), 12, WHITE, false);
+            }
+        } catch (IllegalStateException error) { addText(custom, "Não foi possível ler os servidores salvos.", 12, MUTED, false); }
 
         LinearLayout offline = card(col);
         addText(offline, "OFFLINE", 16, WHITE, true);
@@ -432,6 +439,37 @@ public final class LauncherActivity extends Activity {
             }
         }
         addText(offline, "Nome permitido: 3–16 caracteres ASCII (A–Z, a–z, 0–9 e _).", 11, MUTED, false);
+    }
+
+    private void addCustomAuthServer() {
+        LinearLayout fields = new LinearLayout(this);
+        fields.setOrientation(LinearLayout.VERTICAL);
+        fields.setPadding(dp(20), dp(4), dp(20), 0);
+        EditText name = new EditText(this);
+        name.setSingleLine(true);
+        name.setHint("Nome do servidor");
+        name.setFilters(new InputFilter[]{new InputFilter.LengthFilter(80)});
+        fields.addView(name, matchWrap());
+        EditText url = new EditText(this);
+        url.setSingleLine(true);
+        url.setHint("https://servidor.exemplo");
+        url.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        url.setFilters(new InputFilter[]{new InputFilter.LengthFilter(2048)});
+        fields.addView(url, matchWrap());
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("Adicionar servidor de autenticação")
+                .setMessage("Somente cadastro local. Não coloque senhas nem tokens na URL; login ainda não disponível.")
+                .setView(fields).setPositiveButton("Salvar", null).setNegativeButton("Cancelar", null).create();
+        dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            try {
+                new CustomAuthServers(this).add(name.getText().toString(), url.getText().toString());
+                dialog.dismiss();
+                showPage(3, false);
+            } catch (IllegalArgumentException error) { toast(error.getMessage()); }
+              catch (IllegalStateException error) { toast("Não foi possível salvar o servidor."); }
+        }));
+        dialog.show();
+        if (dialog.getWindow() != null) dialog.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
     }
 
     private void editOfflineProfile(String profileId) {
@@ -858,6 +896,7 @@ public final class LauncherActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        if (accountSignInUi != null) accountSignInUi.close();
         if (worker != null) worker.shutdownNow();
         main.removeCallbacksAndMessages(null);
         super.onDestroy();
