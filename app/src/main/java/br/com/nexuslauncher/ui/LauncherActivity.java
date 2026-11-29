@@ -38,6 +38,8 @@ import br.com.nexuslauncher.data.CatalogClient;
 import br.com.nexuslauncher.data.LoaderEntry;
 import br.com.nexuslauncher.data.VersionEntry;
 import br.com.nexuslauncher.game.install.VanillaInstaller;
+import br.com.nexuslauncher.game.runtime.RuntimeManager;
+import br.com.nexuslauncher.game.runtime.RuntimeRegistry;
 
 import java.io.File;
 import java.io.IOException;
@@ -46,6 +48,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -53,8 +56,8 @@ import java.util.concurrent.Executors;
 public final class LauncherActivity extends Activity {
     private static final String PREFS = "nexus_launcher_preferences";
     // Keep this list aligned with the loaders actually exposed by CatalogClient.
-    private static final String[] LOADER_IDS = {"fabric", "quilt", "forge"};
-    private static final String[] LOADER_LABELS = {"Fabric", "Quilt", "Forge"};
+    private static final String[] LOADER_IDS = {"fabric", "quilt", "forge", "neoforge"};
+    private static final String[] LOADER_LABELS = {"Fabric", "Quilt", "Forge", "NeoForge"};
     private static final int BG = Color.rgb(12, 14, 19);
     private static final int CARD = Color.rgb(24, 27, 34);
     private static final int MUTED = Color.rgb(157, 166, 178);
@@ -64,6 +67,10 @@ public final class LauncherActivity extends Activity {
     private static final Object INSTALL_LOCK = new Object();
     private static Object activeVanillaInstallToken;
     private static VanillaInstaller.InstallTask activeVanillaInstallTask;
+    private static final Executor MAIN_EXECUTOR = new Executor() {
+        private final Handler handler = new Handler(Looper.getMainLooper());
+        @Override public void execute(Runnable command) { handler.post(command); }
+    };
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private Object observedInstallToken;
@@ -91,6 +98,15 @@ public final class LauncherActivity extends Activity {
     private TextView statusText, pageTitle, installStatusView;
     private Button prepareVersionButton, cancelInstallButton;
     private VanillaInstaller.InstallTask installTask;
+    private RuntimeManager runtimeManager;
+    private RuntimeManager.Operation runtimeScanOperation;
+    private final List<RuntimeRegistry.Entry> runtimeEntries = new ArrayList<>();
+    private Button runtimeScanButton;
+    private TextView runtimeDiagnosticView;
+    private String runtimeScanMessage = "Toque em Atualizar diagnóstico para procurar runtimes locais.";
+    private boolean runtimeScanInProgress;
+    private boolean runtimeScanComplete;
+    private int runtimeScanGeneration;
     private String installMessage = "Nenhuma preparação iniciada.";
     private boolean installInProgress = false;
     private int installGeneration = 0;
@@ -224,6 +240,8 @@ public final class LauncherActivity extends Activity {
         installStatusView = null;
         prepareVersionButton = null;
         cancelInstallButton = null;
+        runtimeScanButton = null;
+        runtimeDiagnosticView = null;
         if (target == 0) drawHome();
         else if (target == 1) drawVersions();
         else if (target == 2) drawLoaders();
@@ -439,7 +457,7 @@ public final class LauncherActivity extends Activity {
         addSpacer(col, 4);
         LinearLayout note = card(col);
         addText(note, "Compatibilidade ainda não validada", 14, WHITE, true);
-        addText(note, "O catálogo consulta builds de Fabric, Quilt e Forge. NeoForge ainda não está integrado; listar uma versão não instala nem executa o loader.", 12, MUTED, false);
+        addText(note, "O catálogo consulta builds de Fabric, Quilt, Forge e NeoForge. Listar uma versão não instala nem executa o loader.", 12, MUTED, false);
     }
 
     private void drawAccounts() {
@@ -617,10 +635,146 @@ public final class LauncherActivity extends Activity {
             savePreferences();
         });
         box.addView(awake, margin(matchWrap(), 0, 5, 0, 0));
+        addRuntimeDiagnostics(col);
         addSpacer(col, 4);
         LinearLayout about = card(col);
         addText(about, "Nexus Launcher · 0.1.0", 14, WHITE, true);
-        addText(about, "Interface experimental. Login, runtime Java, instalação e downloads ainda não implementados.", 12, MUTED, false);
+        addText(about, "Interface experimental. Login, instalação de runtimes e execução do jogo ainda não implementados.", 12, MUTED, false);
+    }
+
+    private void addRuntimeDiagnostics(LinearLayout parent) {
+        LinearLayout box = card(parent);
+        addText(box, "DIAGNÓSTICO DE RUNTIMES", 15, WHITE, true);
+        addText(box, "Somente descoberta local. Nenhum arquivo será baixado ou executado.", 11, MUTED, false);
+        runtimeScanButton = quietButton(runtimeScanInProgress ? "Verificando runtimes…" : "Atualizar diagnóstico");
+        runtimeScanButton.setEnabled(!runtimeScanInProgress);
+        runtimeScanButton.setOnClickListener(v -> refreshRuntimeDiagnostics());
+        box.addView(runtimeScanButton, margin(matchWrap(), 0, 6, 0, 0));
+        runtimeDiagnosticView = text(runtimeDiagnostics(), 11, MUTED, false);
+        runtimeDiagnosticView.setMaxLines(32);
+        runtimeDiagnosticView.setEllipsize(TextUtils.TruncateAt.END);
+        box.addView(runtimeDiagnosticView, margin(matchWrap(), 0, 5, 0, 0));
+    }
+
+    private void refreshRuntimeDiagnostics() {
+        if (runtimeScanInProgress || isFinishing() || isDestroyed()) return;
+        try {
+            if (runtimeManager == null)
+                runtimeManager = new RuntimeManager(new File(getFilesDir(), "runtimes"));
+        } catch (IOException | RuntimeException error) {
+            runtimeScanComplete = false;
+            runtimeScanMessage = "Não foi possível abrir o registro local: " + shortError(error);
+            updateRuntimeControls();
+            return;
+        }
+        runtimeScanInProgress = true;
+        runtimeScanMessage = "Procurando Java 8, 17 e 21 no armazenamento privado…";
+        final int generation = ++runtimeScanGeneration;
+        final RuntimeManager manager = runtimeManager;
+        updateRuntimeControls();
+        try {
+            runtimeScanOperation = manager.refreshAsync(MAIN_EXECUTOR,
+                    new RuntimeRefreshCallback(this, manager, generation));
+        } catch (RuntimeException error) {
+            runtimeScanInProgress = false;
+            runtimeScanComplete = false;
+            runtimeScanOperation = null;
+            runtimeScanMessage = "A varredura não pôde ser iniciada: " + shortError(error);
+            updateRuntimeControls();
+        }
+    }
+
+    private void onRuntimeRefreshComplete(RuntimeManager manager, int generation,
+            List<RuntimeRegistry.Entry> result, Exception error) {
+        if (isFinishing() || isDestroyed() || manager != runtimeManager
+                || generation != runtimeScanGeneration) return;
+        runtimeScanOperation = null;
+        runtimeScanInProgress = false;
+        if (error != null) {
+            runtimeScanComplete = false;
+            runtimeScanMessage = "A varredura falhou: " + shortError(error);
+        } else {
+            runtimeEntries.clear();
+            if (result != null) runtimeEntries.addAll(result);
+            runtimeScanComplete = true;
+            runtimeScanMessage = "Varredura local concluída; descoberta não autentica instalação.";
+        }
+        updateRuntimeControls();
+    }
+
+    private void updateRuntimeControls() {
+        if (runtimeScanButton != null) {
+            runtimeScanButton.setEnabled(!runtimeScanInProgress);
+            runtimeScanButton.setText(runtimeScanInProgress ? "Verificando runtimes…" : "Atualizar diagnóstico");
+        }
+        if (runtimeDiagnosticView != null) runtimeDiagnosticView.setText(runtimeDiagnostics());
+    }
+
+    private String runtimeDiagnostics() {
+        if (!runtimeScanComplete) {
+            return runtimeScanMessage + "\n\nJava 8, 17 e 21: sem diagnóstico confirmado.\n"
+                    + "Execução bloqueada: este app não inicia uma JVM Android nem possui integração JNI/processo.";
+        }
+        StringBuilder text = new StringBuilder(runtimeScanMessage);
+        int[] majors = {8, 17, 21};
+        for (int major : majors) {
+            List<RuntimeRegistry.Entry> matching = new ArrayList<>();
+            for (RuntimeRegistry.Entry entry : runtimeEntries)
+                if (entry != null && entry.javaMajor == major) matching.add(entry);
+            text.append("\n\nJava ").append(major).append(": ");
+            if (matching.isEmpty()) {
+                text.append("não encontrado. Motivo: não há runtime local identificável desta versão; nenhuma origem e SHA-256 confiáveis estão configurados para instalá-lo.");
+                continue;
+            }
+            int shown = Math.min(3, matching.size());
+            for (int i = 0; i < shown; i++) {
+                RuntimeRegistry.Entry entry = matching.get(i);
+                text.append("\n• ").append(entry.id).append(" — ");
+                if (entry.validatedForUse && entry.deviceCompatible) text.append("validado nesta sessão");
+                else text.append("não autorizado para uso");
+                if (!entry.deviceCompatible) text.append("; incompatível com API/ABI informada");
+                if (!entry.problems.isEmpty()) {
+                    text.append(". Motivo: ");
+                    for (int p = 0; p < entry.problems.size(); p++) {
+                        if (p > 0) text.append("; ");
+                        text.append(entry.problems.get(p));
+                    }
+                }
+            }
+            if (matching.size() > shown) text.append("\n… e mais ").append(matching.size() - shown).append(" entrada(s).");
+        }
+        int unknown = 0;
+        for (RuntimeRegistry.Entry entry : runtimeEntries)
+            if (entry != null && entry.javaMajor != 8 && entry.javaMajor != 17 && entry.javaMajor != 21) unknown++;
+        if (unknown > 0) {
+            text.append("\n\nEntradas inválidas ou de versão não suportada: ").append(unknown).append(".");
+            int shown = 0;
+            for (RuntimeRegistry.Entry entry : runtimeEntries) {
+                if (entry == null || entry.javaMajor == 8 || entry.javaMajor == 17 || entry.javaMajor == 21 || shown >= 3) continue;
+                text.append("\n• ").append(entry.id).append(" — ");
+                text.append(entry.problems.isEmpty() ? "versão Java não identificada ou não suportada" : entry.problems.get(0));
+                shown++;
+            }
+        }
+        text.append("\n\nJOGAR: bloqueado. A descoberta nunca autoriza execução; este app não inicia a JVM nem implementa o adaptador Android necessário.");
+        return text.toString();
+    }
+
+    private static final class RuntimeRefreshCallback implements RuntimeManager.Callback<List<RuntimeRegistry.Entry>> {
+        private final WeakReference<LauncherActivity> activityRef;
+        private final RuntimeManager manager;
+        private final int generation;
+
+        RuntimeRefreshCallback(LauncherActivity activity, RuntimeManager manager, int generation) {
+            this.activityRef = new WeakReference<>(activity);
+            this.manager = manager;
+            this.generation = generation;
+        }
+
+        @Override public void onComplete(List<RuntimeRegistry.Entry> result, Exception error) {
+            LauncherActivity activity = activityRef.get();
+            if (activity != null) activity.onRuntimeRefreshComplete(manager, generation, result, error);
+        }
     }
 
     private void refreshCatalog() {
@@ -1189,6 +1343,13 @@ public final class LauncherActivity extends Activity {
 
     @Override protected void onDestroy() {
         installGeneration++;
+        runtimeScanGeneration++;
+        if (runtimeScanOperation != null) runtimeScanOperation.cancel();
+        runtimeScanOperation = null;
+        if (runtimeManager != null) {
+            runtimeManager.close();
+            runtimeManager = null;
+        }
         main.removeCallbacks(globalInstallPoll);
         if (installTask != null && installInProgress) installTask.cancel();
         if (accountSignInUi != null) accountSignInUi.close();
