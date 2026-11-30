@@ -1,5 +1,6 @@
 package br.com.nexuslauncher.runtime;
 
+import br.com.nexuslauncher.game.runtime.RuntimeDependencyManifest;
 import br.com.nexuslauncher.game.runtime.RuntimeRegistry;
 import br.com.nexuslauncher.game.runtime.VerifiedRuntimeInstaller;
 
@@ -22,6 +23,7 @@ public final class RegisteredJliLaunchGateHostSelfTest {
         testJavaLayouts(17, "lib/libjli.so");
         testJavaLayouts(21, "lib/libjli.so");
         testMissingJliBlocksGate();
+        testManifestIsMandatoryAndMismatchRevokes();
         testWrongDigestAndInvalidArgumentsFailClosed();
         System.out.println("RegisteredJliLaunchGateHostSelfTest: PASS (" + assertions + " assertions)");
     }
@@ -51,8 +53,9 @@ public final class RegisteredJliLaunchGateHostSelfTest {
             RuntimeRegistry registry = new RuntimeRegistry(root, 35, true);
             registry.registerVerified(installResult(id, home, major));
             String trustedJliDigest = sha256(jli);
+            RuntimeDependencyManifest manifest = runtimeManifest(home, id, major, null);
             RegisteredJliLaunchGate.LaunchSpec spec = RegisteredJliLaunchGate.prepare(registry,
-                    id, major, trustedJliDigest, new String[] {java.getCanonicalPath(), "Main"});
+                    id, major, trustedJliDigest, new String[] {java.getCanonicalPath(), "Main"}, manifest);
             check(spec.home.equals(home.getCanonicalFile()), "Java " + major + " home selected");
             check(spec.libJli.equals(jli.getCanonicalFile()),
                     "Java " + major + " layout hands off the discovered libjli path");
@@ -72,13 +75,51 @@ public final class RegisteredJliLaunchGateHostSelfTest {
             write(new File(home, "lib/server/libjvm.so"), elf(3, 183));
             RuntimeRegistry registry = new RuntimeRegistry(root, 35, true);
             registry.registerVerified(installResult(id, home, 17));
+            final RuntimeDependencyManifest manifest = runtimeManifest(home, id, 17, null);
             expectFailure(new Action() { @Override public void run() throws Exception {
                 RegisteredJliLaunchGate.prepare(registry, id, 17, repeat('b', 64),
-                        new String[] {java.getCanonicalPath()});
+                        new String[] {java.getCanonicalPath()}, manifest);
             }}, "missing libjli must block before service handoff");
             expectFailure(new Action() { @Override public void run() throws Exception {
                 registry.select(id, 17);
             }}, "failed preflight must revoke session authorization");
+        } finally { deleteTree(root); }
+    }
+
+    private static void testManifestIsMandatoryAndMismatchRevokes() throws Exception {
+        File root = temp("manifest-gate");
+        try {
+            final String id = "java-17-manifest";
+            File home = new File(root, id);
+            mkdirs(new File(home, "bin")); mkdirs(new File(home, "lib/server"));
+            File jli = new File(home, "lib/libjli.so");
+            mkdirs(jli.getParentFile());
+            write(new File(home, "release"), "JAVA_VERSION=\"17.0.10\"\n".getBytes("UTF-8"));
+            File java = new File(home, "bin/java");
+            write(java, elf(2, 183)); java.setExecutable(true, false);
+            write(new File(home, "lib/server/libjvm.so"), elf(3, 183));
+            write(jli, elf(3, 183));
+
+            final RuntimeRegistry missingManifestRegistry = new RuntimeRegistry(root, 35, true);
+            missingManifestRegistry.registerVerified(installResult(id, home, 17));
+            final String jliDigest = sha256(jli);
+            expectFailure(new Action() { @Override public void run() throws Exception {
+                RegisteredJliLaunchGate.prepare(missingManifestRegistry, id, 17, jliDigest,
+                        new String[] {java.getCanonicalPath()});
+            }}, "legacy gate call without inventory manifest is denied");
+            check(missingManifestRegistry.select(id, 17) != null,
+                    "missing manifest does not revoke registry authorization");
+
+            final RuntimeRegistry mismatchRegistry = new RuntimeRegistry(root, 35, true);
+            mismatchRegistry.registerVerified(installResult(id, home, 17));
+            final RuntimeDependencyManifest wrongManifest = runtimeManifest(home, id, 17, "lib/libjli.so");
+            expectFailure(new Action() { @Override public void run() throws Exception {
+                RegisteredJliLaunchGate.prepare(mismatchRegistry, id, 17, jliDigest,
+                        new String[] {java.getCanonicalPath()}, wrongManifest);
+            }}, "manifest hash mismatch blocks gate");
+            expectFailure(new Action() { @Override public void run() throws Exception {
+                mismatchRegistry.select(id, 17);
+            }}, "manifest mismatch revokes registry authorization");
         } finally { deleteTree(root); }
     }
 
@@ -98,23 +139,55 @@ public final class RegisteredJliLaunchGateHostSelfTest {
             RuntimeRegistry registry = new RuntimeRegistry(root, 35, true);
             registry.registerVerified(installResult(id, home, 17));
             final String actual = sha256(jli);
+            final RuntimeDependencyManifest manifest = runtimeManifest(home, id, 17, null);
             expectFailure(new Action() { @Override public void run() throws Exception {
                 RegisteredJliLaunchGate.prepare(registry, id, 17, ARCHIVE_SHA,
-                        new String[] {java.getCanonicalPath()});
+                        new String[] {java.getCanonicalPath()}, manifest);
             }}, "source archive hash must not stand in for libjli hash");
             expectFailure(new Action() { @Override public void run() throws Exception {
                 RegisteredJliLaunchGate.prepare(registry, id, 17, repeat('0', 64),
-                        new String[] {java.getCanonicalPath()});
+                        new String[] {java.getCanonicalPath()}, manifest);
             }}, "incorrect libjli hash rejected");
             expectFailure(new Action() { @Override public void run() throws Exception {
                 RegisteredJliLaunchGate.prepare(registry, id, 17, actual,
-                        new String[] {new File(home, "bin/other-java").getPath()});
+                        new String[] {new File(home, "bin/other-java").getPath()}, manifest);
             }}, "argv[0] outside selected runtime rejected");
             expectFailure(new Action() { @Override public void run() throws Exception {
                 RegisteredJliLaunchGate.prepare(registry, id, 17, actual,
-                        new String[] {java.getCanonicalPath(), "bad\u0000arg"});
+                        new String[] {java.getCanonicalPath(), "bad\u0000arg"}, manifest);
             }}, "NUL argument rejected before binding");
         } finally { deleteTree(root); }
+    }
+
+    private static RuntimeDependencyManifest runtimeManifest(File home, String id, int major,
+            String wrongHashPath) throws Exception {
+        StringBuilder text = new StringBuilder(RuntimeDependencyManifest.HEADER).append('\n')
+                .append("runtime\t").append(id).append('\t').append(major).append('\n')
+                .append("component\topenjdk\n");
+        appendManifestFiles(home.getCanonicalFile(), home.getCanonicalFile(), wrongHashPath, text);
+        return RuntimeDependencyManifest.parse(text.toString());
+    }
+
+    private static void appendManifestFiles(File root, File directory, String wrongHashPath,
+            StringBuilder text) throws Exception {
+        File[] children = directory.listFiles();
+        if (children == null) throw new IOException("Cannot list synthetic test runtime.");
+        java.util.Arrays.sort(children, new java.util.Comparator<File>() {
+            @Override public int compare(File left, File right) { return left.getName().compareTo(right.getName()); }
+        });
+        for (File child : children) {
+            if (child.isDirectory()) {
+                appendManifestFiles(root, child, wrongHashPath, text);
+            } else if (child.isFile()) {
+                String rootPrefix = root.getPath() + File.separator;
+                String relative = child.getCanonicalPath().substring(rootPrefix.length())
+                        .replace(File.separatorChar, '/');
+                String digest = relative.equals(wrongHashPath) ? repeat('0', 64) : sha256(child);
+                text.append("file\topenjdk\t").append(relative).append('\t').append(digest).append('\n');
+            } else {
+                throw new IOException("Unexpected synthetic test runtime entry.");
+            }
+        }
     }
 
     private static VerifiedRuntimeInstaller.InstallResult installResult(String id, File home, int major)
