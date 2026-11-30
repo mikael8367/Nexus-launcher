@@ -162,6 +162,17 @@ public final class RuntimeRegistry {
         return selected;
     }
 
+    /**
+     * Withdraws in-session authorization when a downstream static handoff check fails. This only
+     * changes the in-memory catalog; installed files are deliberately left untouched.
+     */
+    synchronized void revokeAfterPreflightFailure(String runtimeId) {
+        if (runtimeId == null) return;
+        entries.remove(runtimeId);
+        trustedFingerprints.remove(runtimeId);
+        trustedArchiveDigests.remove(runtimeId);
+    }
+
     private Validation validate(File home, int expectedMajor, boolean requireCompatible) throws IOException {
         List<String> problems = new ArrayList<String>();
         int major = -1;
