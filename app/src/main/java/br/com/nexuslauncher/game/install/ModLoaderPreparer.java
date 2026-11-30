@@ -16,6 +16,9 @@ import javax.net.ssl.HttpsURLConnection;
 public final class ModLoaderPreparer {
     private static final int CONNECT_MS=10000, READ_MS=20000, MAX_JSON=4*1024*1024, MAX_LIBS=4096;
     private static final long MAX_ARTIFACT=128L*1024*1024, MAX_TOTAL=1024L*1024*1024;
+    // Only tests may replace the connection source. Production always requires HTTPS.
+    interface TestConnectionFactory { java.net.HttpURLConnection open(URL url) throws IOException; }
+    private static volatile TestConnectionFactory testConnectionFactory;
     private static final Pattern TOKEN=Pattern.compile("[A-Za-z0-9][A-Za-z0-9._+-]{0,63}");
     private static final Pattern PART=Pattern.compile("[A-Za-z0-9_.+-]{1,128}");
     private static final Pattern HASH=Pattern.compile("[0-9a-fA-F]{40}|[0-9a-fA-F]{64}");
@@ -38,11 +41,9 @@ public final class ModLoaderPreparer {
         List<Library> libraries=libraries(profile);
         validateProfile(profile,loader,game,id,libraries);
         File dest=child(child(child(child(root,"nexus-prepared"),"modloaders"),loader.name().toLowerCase(Locale.US)),id);
-        File metaFile=saveNew(dest,"compatibility.json",metadata.getBytes("UTF-8"));
-        try {
-            File profileFile=saveNew(dest,"profile.json",profileText.getBytes("UTF-8"));
-            return new PreparedProfile(loader,game,loaderVersion,id,metaUrl,profileUrl,metaFile,profileFile,libraries);
-        } catch(IOException e) { metaFile.delete(); throw e; }
+        File metaFile=saveOrReuse(dest,"compatibility.json",metadata.getBytes("UTF-8"));
+        File profileFile=saveOrReuse(dest,"profile.json",profileText.getBytes("UTF-8"));
+        return new PreparedProfile(loader,game,loaderVersion,id,metaUrl,profileUrl,metaFile,profileFile,libraries);
     }
 
     /** Explicit separate step: downloads validated non-native artifacts into libraries/ only. */
@@ -53,17 +54,24 @@ public final class ModLoaderPreparer {
             if(l.size>MAX_ARTIFACT||l.size>MAX_TOTAL-declared)throw new IOException("Artifact size limits exceeded");
             declared+=l.size;
         }
-        ArrayList<File> files=new ArrayList<File>();
+        ArrayList<File> files=new ArrayList<File>(); ArrayList<Boolean> reused=new ArrayList<Boolean>();
         for(Library l:profile.libs) {
-            File target=resolve(root,l.path); mkdirsSafe(root,target.getParentFile());
-            if(target.exists())throw new IOException("Refusing to replace existing artifact: "+l.path);
+            File target=resolve(root,l.path); mkdirsSafe(root,target.getParentFile()); direct(target.getParentFile(),target);
+            if(target.exists()) {
+                if(!isRegularDirectFile(target)||l.hash==null||!matches(target,l.size,l.hash))
+                    throw new IOException("Existing artifact is not verifiably identical; refusing to replace: "+l.path);
+                reused.add(Boolean.TRUE);
+            } else reused.add(Boolean.FALSE);
             files.add(target);
         }
         long total=0; int verified=0;
         for(int i=0;i<profile.libs.size();i++) {
-            Downloaded result=download(profile.libs.get(i),files.get(i));
+            Library l=profile.libs.get(i); Downloaded result;
+            long remaining=MAX_TOTAL-total;
+            if(reused.get(i)) result=new Downloaded(files.get(i).length(),true);
+            else result=download(l,files.get(i),remaining);
+            if(result.bytes>MAX_TOTAL-total)throw new IOException("Artifact total size limit exceeded");
             total+=result.bytes; if(result.checksumVerified)verified++;
-            if(total>MAX_TOTAL)throw new IOException("Artifact total size limit exceeded");
         }
         return new ArtifactResult(files,total,verified);
     }
@@ -113,7 +121,7 @@ public final class ModLoaderPreparer {
     private static String repoUrl(String repo,String path)throws IOException {
         if(repo==null||repo.length()==0)repo="https://maven.fabricmc.net/";
         URL u=url(repo); String host=u.getHost().toLowerCase(Locale.US);
-        if(!artifactHost(host)||u.getQuery()!=null||u.getRef()!=null||u.getPort()!=-1&&u.getPort()!=443||u.getPath().contains("..")||u.getPath().contains("\\"))
+        if(!artifactHost(host)||u.getQuery()!=null||u.getRef()!=null||u.getPort()!=-1&&u.getPort()!=443||u.getPath().contains("..")||u.getPath().contains("\\")||u.getPath().contains("%"))
             throw new IOException("Non-whitelisted loader repository");
         if("maven.quiltmc.org".equals(host)&&!u.getPath().startsWith("/repository/"))throw new IOException("Quilt repository path is not allowed");
         String prefix=u.getPath().endsWith("/")?u.getPath():u.getPath()+"/";
@@ -123,7 +131,7 @@ public final class ModLoaderPreparer {
         URL u=url(value), e=url(expected); String host=u.getHost().toLowerCase(Locale.US);
         if(!artifactHost(host)||u.getQuery()!=null||u.getRef()!=null||u.getPort()!=-1&&u.getPort()!=443
                 ||!host.equals(e.getHost().toLowerCase(Locale.US))||!u.getPath().equals(e.getPath())
-                ||u.getPath().contains("..")||u.getPath().contains("\\"))throw new IOException("Artifact URL is not the exact whitelisted Maven path");
+                ||u.getPath().contains("..")||u.getPath().contains("\\")||u.getPath().contains("%"))throw new IOException("Artifact URL is not the exact whitelisted Maven path");
         if("maven.quiltmc.org".equals(host)&&!u.getPath().startsWith("/repository/"))throw new IOException("Quilt artifact path is not allowed");
         return u.toExternalForm();
     }
@@ -133,34 +141,137 @@ public final class ModLoaderPreparer {
     }
     private static boolean artifactHost(String h){return h.equals("maven.fabricmc.net")||h.equals("maven.quiltmc.org")||h.equals("libraries.minecraft.net");}
 
-    private static Downloaded download(Library l,File target)throws IOException {
+    private static Downloaded download(Library l,File target,long remainingTotal)throws IOException {
         direct(target.getParentFile(),target);
+        if(remainingTotal<0)throw new IOException("Artifact total size limit exceeded");
+        if(l.size>remainingTotal)throw new IOException("Artifact total size limit exceeded");
         if(target.exists())throw new IOException("Refusing to replace existing artifact: "+l.path);
-        File temp=File.createTempFile(".nexus-loader-",".part",target.getParentFile()); boolean reserved=false,ok=false;
-        HttpsURLConnection c=null; InputStream in=null; FileOutputStream out=null; long n=0;
-        MessageDigest md=l.hash==null?null:md(l.hash);
+        String key=hex(sha256(l.path.getBytes("UTF-8")));
+        File part=new File(target.getParentFile(),".nexus-loader-"+key+".part");
+        File state=new File(target.getParentFile(),".nexus-loader-"+key+".state");
+        direct(target.getParentFile(),part); direct(target.getParentFile(),state);
+        byte[] stateBytes=(l.url+"\n"+l.size+"\n"+(l.hash==null?"-":l.hash)+"\n").getBytes("UTF-8");
+        if(state.exists()) {
+            if(!isRegularDirectFile(state)||!Arrays.equals(readBounded(state,4096),stateBytes))
+                throw new IOException("Unrecognized resume state; refusing to alter it");
+        } else saveNew(target.getParentFile(),state.getName(),stateBytes);
+        if(part.exists()&&!isRegularDirectFile(part))throw new IOException("Unsafe partial artifact path");
+        long offset=part.exists()?part.length():0;
+        if(offset>MAX_ARTIFACT||offset>remainingTotal||l.size>=0&&offset>l.size)throw new IOException("Partial artifact exceeds declared size or total budget");
+        if(l.size>=0&&offset==l.size) {
+            if(l.hash!=null&&!matches(part,l.size,l.hash))throw new IOException("Resumed artifact checksum mismatch");
+            return publishPart(part,state,target,offset,l.hash!=null);
+        }
+        URL u=url(l.url); if(!artifactHost(u.getHost().toLowerCase(Locale.US)))throw new IOException("Artifact host is not allowed");
+        java.net.HttpURLConnection c=null; InputStream in=null; FileOutputStream out=null;
         try {
-            URL u=url(l.url); if(!artifactHost(u.getHost().toLowerCase(Locale.US)))throw new IOException("Artifact host is not allowed");
-            c=(HttpsURLConnection)u.openConnection(); c.setRequestMethod("GET"); c.setConnectTimeout(CONNECT_MS); c.setReadTimeout(READ_MS);
+            c=openArtifactConnection(u); c.setRequestMethod("GET"); c.setConnectTimeout(CONNECT_MS); c.setReadTimeout(READ_MS);
             c.setUseCaches(false); c.setInstanceFollowRedirects(false); c.setRequestProperty("User-Agent","NexusLauncher-loader-preparer/1.0");
-            if(c.getResponseCode()!=200)throw new IOException("Official artifact server did not return HTTP 200");
-            long length=c.getContentLength(); if(length>MAX_ARTIFACT||l.size>=0&&length>=0&&length!=l.size)throw new IOException("Artifact size does not match profile");
-            in=c.getInputStream(); out=new FileOutputStream(temp,false); byte[] b=new byte[32768]; int k;
-            while((k=in.read(b))!=-1){ n+=k; if(n>MAX_ARTIFACT||l.size>=0&&n>l.size)throw new IOException("Artifact exceeds size limit"); out.write(b,0,k); if(md!=null)md.update(b,0,k); }
+            if(offset>0)c.setRequestProperty("Range","bytes="+offset+"-");
+            int response=c.getResponseCode();
+            if(offset==0&&response!=200)throw new IOException("Official artifact server did not return HTTP 200");
+            if(offset>0&&response!=206)throw new IOException("Server did not honor safe artifact resume; partial file preserved");
+            long length=c.getContentLength(); long expectedSize=l.size;
+            if(offset>0) {
+                String range=c.getHeaderField("Content-Range");
+                if(l.size>=0) {
+                    String expected="bytes "+offset+"-"+(l.size-1)+"/"+l.size;
+                    if(!expected.equals(range))throw new IOException("Invalid Content-Range; partial file preserved");
+                } else expectedSize=rangeTotal(range,offset,length,remainingTotal);
+            } else if(expectedSize<0&&length>=0) expectedSize=length;
+            long expectedRemaining=expectedSize<0?-1:expectedSize-offset;
+            if(length>MAX_ARTIFACT||length>remainingTotal-offset||expectedRemaining>=0&&length>=0&&length!=expectedRemaining)
+                throw new IOException("Artifact response size does not match profile");
+            in=c.getInputStream(); out=new FileOutputStream(part,offset>0); byte[] b=new byte[32768]; int k; long received=0;
+            while((k=in.read(b))!=-1) {
+                if(k==0)continue;
+                received+=k; long resulting=offset+received;
+                if(resulting>MAX_ARTIFACT||resulting>remainingTotal||l.size>=0&&resulting>l.size)throw new IOException("Artifact exceeds size limit");
+                out.write(b,0,k);
+            }
             out.flush(); out.getFD().sync(); out.close(); out=null;
-            if(l.size>=0&&n!=l.size)throw new IOException("Artifact length differs from profile");
-            if(md!=null&&!hex(md.digest()).equals(l.hash))throw new IOException("Artifact checksum mismatch");
-            if(!target.createNewFile())throw new IOException("Refusing to replace existing artifact: "+l.path); reserved=true;
-            copy(temp,target); ok=true; return new Downloaded(n,md!=null);
+            long finalSize=part.length();
+            if(expectedSize>=0&&finalSize!=expectedSize)throw new IOException("Artifact length differs from profile; partial file preserved");
+            if(l.hash!=null&&!matches(part,l.size,l.hash))throw new IOException("Artifact checksum mismatch; partial file preserved");
+            return publishPart(part,state,target,finalSize,l.hash!=null);
         } finally {
             if(in!=null)try{in.close();}catch(IOException ignored){} if(out!=null)try{out.close();}catch(IOException ignored){}
-            if(c!=null)c.disconnect(); temp.delete(); if(reserved&&!ok)target.delete();
+            if(c!=null)c.disconnect();
         }
     }
-    private static void copy(File src,File dst)throws IOException {
-        InputStream in=new FileInputStream(src); FileOutputStream out=new FileOutputStream(dst,false);
-        try{byte[] b=new byte[32768];int n;while((n=in.read(b))!=-1)out.write(b,0,n);out.flush();out.getFD().sync();}
-        finally{try{in.close();}finally{out.close();}}
+    private static long rangeTotal(String value,long offset,long length,long remaining)throws IOException {
+        if(value==null||!value.startsWith("bytes "))throw new IOException("Invalid Content-Range; partial file preserved");
+        int dash=value.indexOf('-',6), slash=value.indexOf('/',dash+1);
+        if(dash<0||slash<0)throw new IOException("Invalid Content-Range; partial file preserved");
+        try {
+            long start=Long.parseLong(value.substring(6,dash)), end=Long.parseLong(value.substring(dash+1,slash));
+            long total=Long.parseLong(value.substring(slash+1));
+            if(start!=offset||end<start||end>=total||end!=total-1||total>MAX_ARTIFACT||total>remaining||length>=0&&length!=total-offset)
+                throw new IOException("Invalid Content-Range; partial file preserved");
+            return total;
+        } catch(NumberFormatException e) { throw new IOException("Invalid Content-Range; partial file preserved",e); }
+    }
+    private static java.net.HttpURLConnection openArtifactConnection(URL u)throws IOException {
+        TestConnectionFactory test=testConnectionFactory;
+        if(test!=null)return test.open(u);
+        java.net.URLConnection raw=u.openConnection();
+        if(!(raw instanceof HttpsURLConnection))throw new IOException("HTTPS artifact connection required");
+        return (HttpsURLConnection)raw;
+    }
+    private static Downloaded publishPart(File part,File state,File target,long size,boolean verified)throws IOException {
+        direct(target.getParentFile(),target); direct(target.getParentFile(),part);
+        if(target.exists())throw new IOException("Refusing to replace existing artifact: "+target.getName());
+        // A same-directory move publishes the complete file or leaves the resumable part in place.
+        moveNoReplace(part,target);
+        if(isRegularDirectFile(state))state.delete();
+        return new Downloaded(size,verified);
+    }
+    private static boolean matches(File f,long expectedSize,String hash)throws IOException {
+        if(!isRegularDirectFile(f)||hash==null)return false;
+        long size=f.length(); if(size>MAX_ARTIFACT||expectedSize>=0&&size!=expectedSize)return false;
+        MessageDigest digest=md(hash); InputStream in=new FileInputStream(f);
+        try { byte[] b=new byte[32768]; int n; while((n=in.read(b))!=-1)digest.update(b,0,n); }
+        finally { in.close(); }
+        return hex(digest.digest()).equals(hash);
+    }
+    private static boolean isRegularDirectFile(File f)throws IOException {
+        direct(f.getParentFile(),f);
+        return f.getCanonicalFile().equals(f.getAbsoluteFile())&&f.isFile();
+    }
+    private static byte[] readBounded(File f,int max)throws IOException {
+        if(f.length()>max)throw new IOException("Resume state exceeds limit");
+        ByteArrayOutputStream b=new ByteArrayOutputStream(); InputStream in=new FileInputStream(f);
+        try { byte[] data=new byte[1024]; int n; while((n=in.read(data))!=-1){if(b.size()>max-n)throw new IOException("Resume state exceeds limit");b.write(data,0,n);} }
+        finally { in.close(); }
+        return b.toByteArray();
+    }
+    private static byte[] sha256(byte[] bytes)throws IOException {try{return MessageDigest.getInstance("SHA-256").digest(bytes);}catch(Exception e){throw new IOException("SHA-256 unavailable",e);}}
+    private static void moveNoReplace(File source,File target)throws IOException {
+        try {
+            Class<?> os=Class.forName("android.system.Os");
+            os.getMethod("link",String.class,String.class).invoke(null,source.getAbsolutePath(),target.getAbsolutePath());
+            if(!source.delete())throw new IOException("Published file but could not remove temporary link");
+            return;
+        } catch(ClassNotFoundException e) {
+            moveWithJdkFiles(source,target); return;
+        } catch(NoSuchMethodException e) {
+            moveWithJdkFiles(source,target); return;
+        } catch(java.lang.reflect.InvocationTargetException e) {
+            throw new IOException("Atomic no-replace publish failed",e.getCause());
+        } catch(IllegalAccessException e) {
+            throw new IOException("Atomic no-replace publish unavailable",e);
+        }
+    }
+    private static void moveWithJdkFiles(File source,File target)throws IOException {
+        try {
+            Class<?> path=Class.forName("java.nio.file.Path"), option=Class.forName("java.nio.file.CopyOption");
+            Object from=File.class.getMethod("toPath").invoke(source),to=File.class.getMethod("toPath").invoke(target);
+            Object options=java.lang.reflect.Array.newInstance(option,0); Class<?> files=Class.forName("java.nio.file.Files");
+            files.getMethod("move",path,path,options.getClass()).invoke(null,from,to,options);
+        } catch(java.lang.reflect.InvocationTargetException e) {
+            Throwable cause=e.getCause(); if(cause instanceof IOException)throw(IOException)cause;
+            throw new IOException("No-replace move failed",cause);
+        } catch(Exception e) { throw new IOException("No-replace move unavailable",e); }
     }
     private static MessageDigest md(String hash)throws IOException {try{return MessageDigest.getInstance(hash.length()==64?"SHA-256":"SHA-1");}catch(Exception e){throw new IOException("Checksum algorithm unavailable",e);}}
     private static String hex(byte[] b){StringBuilder s=new StringBuilder();for(byte x:b)s.append(String.format(Locale.US,"%02x",x&255));return s.toString();}
@@ -174,8 +285,24 @@ public final class ModLoaderPreparer {
         if(!c.equals(new File(p,child.getName()).getAbsoluteFile()))throw new IOException("Symlink or escaped loader path refused");
     }
     private static File saveNew(File dir,String name,byte[] data)throws IOException {
-        File f=new File(dir,name);direct(dir,f);if(!f.createNewFile())throw new IOException("Refusing to replace existing metadata: "+name);
-        boolean ok=false;try{FileOutputStream out=new FileOutputStream(f,false);try{out.write(data);out.flush();out.getFD().sync();}finally{out.close();}ok=true;return f;}finally{if(!ok)f.delete();}
+        File f=new File(dir,name); direct(dir,f);
+        if(f.exists())throw new IOException("Refusing to replace existing file: "+name);
+        File temp=File.createTempFile(".nexus-"+name,".tmp",dir); boolean moved=false;
+        try {
+            FileOutputStream out=new FileOutputStream(temp,false);
+            try { out.write(data); out.flush(); out.getFD().sync(); } finally { out.close(); }
+            direct(dir,temp); direct(dir,f);
+            moveNoReplace(temp,f); moved=true; return f;
+        } finally { if(!moved&&temp.exists())temp.delete(); }
+    }
+    private static File saveOrReuse(File dir,String name,byte[] data)throws IOException {
+        File f=new File(dir,name); direct(dir,f);
+        if(f.exists()) {
+            if(!isRegularDirectFile(f)||!Arrays.equals(readBounded(f,MAX_JSON),data))
+                throw new IOException("Existing metadata differs; refusing to replace: "+name);
+            return f;
+        }
+        return saveNew(dir,name,data);
     }
     private static void mkdirsSafe(File root,File dir)throws IOException {
         File r=root.getCanonicalFile(),d=dir.getCanonicalFile();
@@ -196,7 +323,7 @@ public final class ModLoaderPreparer {
             c.setRequestProperty("Accept","application/json");c.setRequestProperty("User-Agent","NexusLauncher-loader-preparer/1.0");
             if(c.getResponseCode()!=200)throw new IOException("Official metadata server did not return HTTP 200");
             if(c.getContentLength()>limit)throw new IOException("Metadata exceeds configured size limit");
-            in=c.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream();byte[] b=new byte[8192];int n,total=0;
+            in=c.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream();byte[] b=new byte[8192];int n;long total=0;
             while((n=in.read(b))!=-1){total+=n;if(total>limit)throw new IOException("Metadata exceeds configured size limit");out.write(b,0,n);}return utf8(out.toByteArray());
         }finally{if(in!=null)try{in.close();}catch(IOException ignored){}if(c!=null)c.disconnect();}
     }
@@ -213,7 +340,12 @@ public final class ModLoaderPreparer {
     @SuppressWarnings("unchecked") private static Map<String,Object> cast(Object x){return (Map<String,Object>)x;}
     private static String str(Object x)throws IOException {if(!(x instanceof String)||((String)x).length()==0)throw new IOException("Missing required profile string");return (String)x;}
     private static String optional(Object x)throws IOException {if(x==null)return null;if(!(x instanceof String))throw new IOException("Invalid profile string");return (String)x;}
-    private static long number(Object x)throws IOException {if(x==null)return -1;if(!(x instanceof Number))throw new IOException("Invalid artifact size");long n=((Number)x).longValue();if(n<0)throw new IOException("Invalid artifact size");return n;}
+    private static long number(Object x)throws IOException {
+        if(x==null)return -1;
+        if(!(x instanceof Number))throw new IOException("Invalid artifact size");
+        if(x instanceof Double||x instanceof Float)throw new IOException("Artifact size must be an integer");
+        long n=((Number)x).longValue(); if(n<0)throw new IOException("Invalid artifact size"); return n;
+    }
     private static String digest(String sha256,String sha1)throws IOException {
         if(sha256!=null&&(!HASH.matcher(sha256).matches()||sha256.length()!=64))throw new IOException("Invalid official SHA-256 checksum");
         if(sha1!=null&&(!HASH.matcher(sha1).matches()||sha1.length()!=40))throw new IOException("Invalid official SHA-1 checksum");
@@ -250,6 +382,13 @@ public final class ModLoaderPreparer {
     static String mavenPathForTest(String s)throws IOException{return Maven.parse(s).path;}
     static String repositoryUrlForTest(String s,String p)throws IOException{return repoUrl(s,p);}
     static void validateTokenForTest(String s)throws IOException{token(s,"version");}
+    static void setTestConnectionFactory(TestConnectionFactory factory){testConnectionFactory=factory;}
+    static PreparedProfile singleArtifactProfileForTest(String url,String path,long size,String hash) {
+        ArrayList<Library> libs=new ArrayList<Library>(); libs.add(new Library("test:fixture:1",path,url,size,hash));
+        return new PreparedProfile(Loader.FABRIC,"test-game","test-loader","fixture","https://meta.fabricmc.net/","https://meta.fabricmc.net/",null,null,Collections.unmodifiableList(libs));
+    }
+    static File saveOrReuseForTest(File dir,String name,byte[] data)throws IOException{return saveOrReuse(dir,name,data);}
+    static boolean matchesForTest(File f,long size,String hash)throws IOException{return matches(f,size,hash);}
 
     /** Small bounded strict parser: no external JSON runtime is needed for standalone JDK 8 tests. */
     private static final class Json {
