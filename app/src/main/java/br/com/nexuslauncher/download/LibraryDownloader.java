@@ -351,11 +351,9 @@ public final class LibraryDownloader {
         } catch (ErrnoException e) {
             throw new IOException("Could not publish download without replacing an existing file", e);
         }
-        try {
-            Os.unlink(temporary.getAbsolutePath());
-        } catch (ErrnoException e) {
-            // The target is already published and verified; outer finally retries temp cleanup.
-        }
+        // File.delete() is available on the app's minimum API and removes only the temporary
+        // directory entry. If it fails, the caller's finally block retries and reports failure.
+        temporary.delete();
     }
 
     private static void validateArguments(URL source, long expectedSize, long maxBytes)
