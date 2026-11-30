@@ -10,21 +10,26 @@ import android.graphics.Paint;
 import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.StateListDrawable;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.text.Editable;
 import android.text.InputFilter;
+import android.text.TextWatcher;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.inputmethod.EditorInfo;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.animation.DecelerateInterpolator;
-import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.ArrayAdapter;
 import android.widget.LinearLayout;
+import android.widget.ListView;
 import android.text.InputType;
 import android.widget.ScrollView;
 import android.widget.Switch;
@@ -39,6 +44,7 @@ import br.com.nexuslauncher.data.CurseForgeApiClient;
 import br.com.nexuslauncher.data.CurseForgeApiKeyStore;
 import br.com.nexuslauncher.data.LoaderEntry;
 import br.com.nexuslauncher.data.VersionEntry;
+import br.com.nexuslauncher.data.VersionCatalogFilter;
 import br.com.nexuslauncher.game.install.VanillaInstaller;
 import br.com.nexuslauncher.game.install.ModLoaderPreparer;
 import br.com.nexuslauncher.game.install.ModLoaderInstallerDownloader;
@@ -62,6 +68,14 @@ public final class LauncherActivity extends Activity {
     // Keep this list aligned with the loaders actually exposed by CatalogClient.
     private static final String[] LOADER_IDS = {"fabric", "quilt", "forge", "neoforge"};
     private static final String[] LOADER_LABELS = {"Fabric", "Quilt", "Forge", "NeoForge"};
+    private static final VersionCatalogFilter.Category[] VERSION_FILTER_CATEGORIES = {
+            VersionCatalogFilter.Category.ALL, VersionCatalogFilter.Category.RELEASE,
+            VersionCatalogFilter.Category.SNAPSHOT, VersionCatalogFilter.Category.BETA,
+            VersionCatalogFilter.Category.ALPHA, VersionCatalogFilter.Category.OTHER
+    };
+    private static final String[] VERSION_FILTER_LABELS = {
+            "Todas", "Release", "Snapshot", "Beta", "Alpha", "Outras"
+    };
     private static final int BG = Color.rgb(12, 14, 19);
     private static final int CARD = Color.rgb(24, 27, 34);
     private static final int MUTED = Color.rgb(157, 166, 178);
@@ -121,14 +135,14 @@ public final class LauncherActivity extends Activity {
     private ExecutorService worker;
     private LinearLayout root, content, nav;
     private TextView statusText, pageTitle, installStatusView;
-    private Button prepareVersionButton, cancelInstallButton;
+    private NexusActionButton prepareVersionButton, cancelInstallButton;
     private VanillaInstaller.InstallTask installTask;
     private RuntimeManager runtimeManager;
     private RuntimeManager.Operation runtimeScanOperation;
     private final List<RuntimeRegistry.Entry> runtimeEntries = new ArrayList<>();
-    private Button runtimeScanButton;
+    private NexusActionButton runtimeScanButton;
     private TextView runtimeDiagnosticView;
-    private Button downloadLoaderButton;
+    private NexusActionButton downloadLoaderButton;
     private TextView loaderDownloadStatusView;
     private String runtimeScanMessage = "Toque em Atualizar diagnóstico para procurar runtimes locais.";
     private boolean runtimeScanInProgress;
@@ -143,6 +157,9 @@ public final class LauncherActivity extends Activity {
     private List<VersionEntry> versions = new ArrayList<>();
     private List<LoaderEntry> loaderVersions = new ArrayList<>();
     private String selectedGameVersion = "";
+    private VersionCatalogFilter.Category versionFilterCategory = VersionCatalogFilter.Category.ALL;
+    private String versionSearchQuery = "";
+    private Runnable versionPickerRefresh;
     private String selectedLoader = "fabric";
     private String selectedLoaderVersion = "";
     private String catalogMessage = "Catálogo aguardando carregamento";
@@ -382,7 +399,7 @@ public final class LauncherActivity extends Activity {
         LinearLayout playColumn = new LinearLayout(this);
         playColumn.setOrientation(LinearLayout.VERTICAL);
         playColumn.setGravity(Gravity.CENTER);
-        Button play = makeButton("▶   JOGAR", ACCENT, INK);
+        NexusActionButton play = makeButton("▶   JOGAR", ACCENT, INK);
         play.setTextSize(16);
         play.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         play.setMinHeight(dp(54));
@@ -440,14 +457,14 @@ public final class LauncherActivity extends Activity {
         addText(box, "VERSÕES DO JOGO", 18, WHITE, true);
         addText(box, "Escolha uma versão listada pelo catálogo. A seleção fica salva neste aparelho.", 12, MUTED, false);
         addSpacer(box, 12);
-        Button choose = actionButton("Selecionar versão");
+        NexusActionButton choose = actionButton("Selecionar versão");
         choose.setOnClickListener(v -> chooseGameVersion());
         box.addView(choose, matchWrap());
         addSpacer(box, 8);
         addText(box, "Selecionada: " + valueOr(selectedGameVersion, "nenhuma"), 13, WHITE, true);
         addSpacer(box, 6);
         addText(box, catalogMessage, 12, MUTED, false);
-        Button retry = quietButton("Atualizar lista");
+        NexusActionButton retry = quietButton("Atualizar lista");
         retry.setOnClickListener(v -> refreshCatalog());
         box.addView(retry, margin(matchWrap(), 0, 8, 0, 0));
         addInstallControls(col, true);
@@ -486,7 +503,7 @@ public final class LauncherActivity extends Activity {
         boolean downloadBusy = loaderDownloadInProgress;
         for (int i = 0; i < LOADER_LABELS.length; i++) {
             final int ix = i;
-            Button b = selectedLoader.equals(LOADER_IDS[i]) ? actionButton(LOADER_LABELS[i] + "  ✓") : quietButton(LOADER_LABELS[i]);
+            NexusActionButton b = selectedLoader.equals(LOADER_IDS[i]) ? actionButton(LOADER_LABELS[i] + "  ✓") : quietButton(LOADER_LABELS[i]);
             b.setEnabled(!downloadBusy);
             b.setOnClickListener(v -> {
                 if (loaderDownloadInProgress) { toast("Aguarde o download atual terminar."); return; }
@@ -501,7 +518,7 @@ public final class LauncherActivity extends Activity {
             box.addView(b, margin(matchWrap(), 0, 4, 0, 0));
         }
         addSpacer(box, 9);
-        Button pick = actionButton("Versão do loader: " + valueOr(selectedLoaderVersion, "não selecionada"));
+        NexusActionButton pick = actionButton("Versão do loader: " + valueOr(selectedLoaderVersion, "não selecionada"));
         pick.setEnabled(!downloadBusy);
         pick.setOnClickListener(v -> chooseLoaderVersion());
         box.addView(pick, matchWrap());
@@ -551,23 +568,23 @@ public final class LauncherActivity extends Activity {
         search.addView(selectedFilters, margin(matchWrap(), 0, 5, 0, 0));
         addText(search, "Filtro Modrinth: " + (selectedGameVersion.isEmpty() ? "selecione uma versão" : selectedGameVersion)
                 + " / " + selectedLoader + ". Os filtros não garantem que exista um arquivo compatível com ambos.", 10, MUTED, false);
-        Button modrinth = actionButton("Buscar no Modrinth");
+        NexusActionButton modrinth = actionButton("Buscar no Modrinth");
         modrinth.setOnClickListener(v -> searchModrinth());
         search.addView(modrinth, margin(matchWrap(), 0, 5, 0, 0));
-        Button curseforgeSearch = actionButton("Buscar no CurseForge");
+        NexusActionButton curseforgeSearch = actionButton("Buscar no CurseForge");
         curseforgeSearch.setOnClickListener(v -> searchCurseForge());
         search.addView(curseforgeSearch, margin(matchWrap(), 0, 5, 0, 0));
-        Button keyButton = quietButton("Configurar chave da API CurseForge");
+        NexusActionButton keyButton = quietButton("Configurar chave da API CurseForge");
         keyButton.setOnClickListener(v -> showCurseForgeKeyDialog());
         search.addView(keyButton, margin(matchWrap(), 0, 5, 0, 0));
-        Button removeKeyButton = quietButton("Remover chave salva");
+        NexusActionButton removeKeyButton = quietButton("Remover chave salva");
         removeKeyButton.setOnClickListener(v -> confirmRemoveCurseForgeKey());
         search.addView(removeKeyButton, margin(matchWrap(), 0, 5, 0, 0));
         modSearchInput.setOnEditorActionListener((view, actionId, event) -> {
             if (actionId == EditorInfo.IME_ACTION_SEARCH) { searchModrinth(); return true; }
             return false;
         });
-        Button website = quietButton("Abrir pesquisa do CurseForge no site ↗");
+        NexusActionButton website = quietButton("Abrir pesquisa do CurseForge no site ↗");
         website.setOnClickListener(v -> openCurseForgeSearch());
         search.addView(website, margin(matchWrap(), 0, 5, 0, 0));
         addText(search, "A busca consulta metadados, mas não baixa nem instala mods. Resultados abrem as páginas oficiais.", 10, MUTED, false);
@@ -778,6 +795,7 @@ public final class LauncherActivity extends Activity {
         keyInput.setHint("Cole sua chave oficial aqui");
         keyInput.setTextColor(WHITE);
         keyInput.setHintTextColor(MUTED);
+        styleInput(keyInput);
         keyInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD
                 | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         keyInput.setFilters(new InputFilter[]{new InputFilter.LengthFilter(4096)});
@@ -788,7 +806,9 @@ public final class LauncherActivity extends Activity {
                 .setNegativeButton("Cancelar", null)
                 .setPositiveButton("Salvar com segurança", null)
                 .create();
-        dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+        dialog.setOnShowListener(ignored -> {
+            styleDialog(dialog);
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             String supplied = keyInput.getText().toString();
             keyInput.setText("");
             final String validated;
@@ -798,7 +818,7 @@ public final class LauncherActivity extends Activity {
                 if (curseForgeKeyStore == null) throw new IOException("secure storage unavailable");
                 curseForgeKeyStore.save(validated);
             } catch (IOException | RuntimeException error) {
-                new AlertDialog.Builder(this)
+                showStyledDialog(new AlertDialog.Builder(this)
                         .setTitle("Armazenamento seguro indisponível")
                         .setMessage("A chave não foi salva. Você pode usá-la apenas nesta sessão; ela não será gravada e pode ser esquecida se o app for fechado ou a tela recriada.")
                         .setNegativeButton("Cancelar", null)
@@ -806,18 +826,19 @@ public final class LauncherActivity extends Activity {
                             curseForgeSessionKey = validated;
                             dialog.dismiss();
                             toast("Chave disponível só nesta sessão; não foi salva.");
-                        }).show();
+                        }).create());
                 return;
             }
             curseForgeSessionKey = null;
             toast("Chave salva no armazenamento seguro deste aparelho.");
             dialog.dismiss();
-        }));
+            });
+        });
         dialog.show();
     }
 
     private void confirmRemoveCurseForgeKey() {
-        new AlertDialog.Builder(this)
+        showStyledDialog(new AlertDialog.Builder(this)
                 .setTitle("Remover chave CurseForge?")
                 .setMessage("A chave criptografada e a chave correspondente do Android Keystore serão removidas deste aparelho.")
                 .setNegativeButton("Cancelar", null)
@@ -829,7 +850,7 @@ public final class LauncherActivity extends Activity {
                     } catch (IOException | RuntimeException error) {
                         toast("Não foi possível confirmar a remoção completa da chave.");
                     }
-                }).show();
+                }).create());
     }
 
     private void openCurseForgeSearch() {
@@ -871,7 +892,7 @@ public final class LauncherActivity extends Activity {
         LinearLayout custom = card(col);
         addText(custom, "SERVIDORES PERSONALIZADOS", 16, WHITE, true);
         addText(custom, "Cadastre endereços HTTPS para Auth Server/Yggdrasil. A autenticação e integração Authlib ainda não estão implementadas.", 12, MUTED, false);
-        Button addServer = quietButton("Adicionar servidor");
+        NexusActionButton addServer = quietButton("Adicionar servidor");
         addServer.setOnClickListener(v -> addCustomAuthServer());
         custom.addView(addServer, margin(matchWrap(), 0, 7, 0, 0));
         try {
@@ -888,7 +909,7 @@ public final class LauncherActivity extends Activity {
         OfflineAccountStore.Profile selected = offlineAccounts.getSelectedProfile();
         addSpacer(offline, 6);
         addText(offline, "Selecionado: " + (selected == null ? "nenhum perfil" : selected.name), 14, ACCENT, true);
-        Button create = actionButton("Criar perfil Offline");
+        NexusActionButton create = actionButton("Criar perfil Offline");
         create.setOnClickListener(v -> editOfflineProfile(null));
         offline.addView(create, margin(matchWrap(), 0, 7, 0, 0));
 
@@ -905,20 +926,26 @@ public final class LauncherActivity extends Activity {
                 row.setGravity(Gravity.CENTER_VERTICAL);
                 row.setPadding(dp(9), dp(5), dp(4), dp(5));
                 row.setBackground(round(Color.rgb(31, 35, 43), 12));
+                android.widget.ImageView head = new android.widget.ImageView(this);
+                head.setContentDescription("Ícone do perfil offline de " + profile.name);
+                accountSignInUi.showOfflineHead(head);
+                LinearLayout.LayoutParams headParams = new LinearLayout.LayoutParams(dp(36), dp(36));
+                headParams.rightMargin = dp(8);
+                row.addView(head, headParams);
                 TextView name = text(profile.name + (isSelected ? "  ·  ATIVO" : ""), 13, WHITE, true);
                 name.setSingleLine(true);
                 name.setEllipsize(TextUtils.TruncateAt.END);
                 row.addView(name, new LinearLayout.LayoutParams(0, dp(42), 1));
-                Button select = quietButton(isSelected ? "Ativo" : "Selecionar");
+                NexusActionButton select = quietButton(isSelected ? "Ativo" : "Selecionar");
                 select.setEnabled(!isSelected);
                 select.setTextSize(11);
-                select.setMinHeight(dp(38));
+                select.setMinHeight(dp(48));
                 select.setOnClickListener(v -> {
                     if (offlineAccounts.selectProfile(profile.id)) showPage(3, false);
                     else toast("Não foi possível salvar a seleção do perfil.");
                 });
                 row.addView(select, new LinearLayout.LayoutParams(-2, dp(40)));
-                Button edit = quietButton("Editar");
+                NexusActionButton edit = quietButton("Editar");
                 edit.setTextSize(11);
                 edit.setMinHeight(dp(38));
                 edit.setOnClickListener(v -> editOfflineProfile(profile.id));
@@ -939,11 +966,13 @@ public final class LauncherActivity extends Activity {
         EditText name = new EditText(this);
         name.setSingleLine(true);
         name.setHint("Nome do servidor");
+        styleInput(name);
         name.setFilters(new InputFilter[]{new InputFilter.LengthFilter(80)});
         fields.addView(name, matchWrap());
         EditText url = new EditText(this);
         url.setSingleLine(true);
         url.setHint("https://servidor.exemplo");
+        styleInput(url);
         url.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         url.setFilters(new InputFilter[]{new InputFilter.LengthFilter(2048)});
         fields.addView(url, matchWrap());
@@ -951,14 +980,17 @@ public final class LauncherActivity extends Activity {
                 .setTitle("Adicionar servidor de autenticação")
                 .setMessage("Somente cadastro local. Não coloque senhas nem tokens na URL; login ainda não disponível.")
                 .setView(fields).setPositiveButton("Salvar", null).setNegativeButton("Cancelar", null).create();
-        dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+        dialog.setOnShowListener(ignored -> {
+            styleDialog(dialog);
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             try {
                 new CustomAuthServers(this).add(name.getText().toString(), url.getText().toString());
                 dialog.dismiss();
                 showPage(3, false);
             } catch (IllegalArgumentException error) { toast(error.getMessage()); }
               catch (IllegalStateException error) { toast("Não foi possível salvar o servidor."); }
-        }));
+            });
+        });
         dialog.show();
         if (dialog.getWindow() != null) dialog.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
     }
@@ -976,6 +1008,7 @@ public final class LauncherActivity extends Activity {
         input.setSingleLine(true);
         input.setHint("Nome do jogador");
         input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        styleInput(input);
         input.setImeOptions(EditorInfo.IME_ACTION_DONE);
         input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(16)});
         input.setText(existing == null ? "" : existing.name);
@@ -992,7 +1025,9 @@ public final class LauncherActivity extends Activity {
                 .setPositiveButton("Salvar", null)
                 .setNegativeButton("Cancelar", null)
                 .create();
-        dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+        dialog.setOnShowListener(ignored -> {
+            styleDialog(dialog);
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             String name = input.getText().toString();
             try {
                 if (existingId == null) offlineAccounts.createProfile(name);
@@ -1004,7 +1039,8 @@ public final class LauncherActivity extends Activity {
             } catch (IllegalStateException error) {
                 toast(error.getMessage() == null ? "Falha ao salvar o perfil local." : error.getMessage());
             }
-        }));
+            });
+        });
         dialog.show();
         if (dialog.getWindow() != null) {
             dialog.getWindow().setSoftInputMode(
@@ -1199,6 +1235,7 @@ public final class LauncherActivity extends Activity {
                     }
                     catalogMessage = versions.isEmpty() ? "Catálogo respondeu sem versões." : "" + versions.size() + " versões carregadas.";
                     savePreferences();
+                    refreshOpenVersionPicker();
                     updateVisibleStatus();
                     refreshLoaderVersions();
                 });
@@ -1333,29 +1370,146 @@ public final class LauncherActivity extends Activity {
 
     private void chooseGameVersion() {
         if (loaderDownloadInProgress) { toast("Aguarde o download do loader terminar."); return; }
-        if (versions.isEmpty()) {
-            toast("Ainda não há versões carregadas. Tente atualizar a lista.");
-            return;
+
+        final List<VersionEntry> visibleVersions = new ArrayList<>();
+        final List<String> labels = new ArrayList<>();
+        LinearLayout picker = new LinearLayout(this);
+        picker.setOrientation(LinearLayout.VERTICAL);
+        picker.setPadding(dp(14), dp(2), dp(14), 0);
+
+        EditText search = new EditText(this);
+        search.setSingleLine(true);
+        search.setHint("Buscar ID, tipo ou data");
+        styleInput(search);
+        search.setInputType(InputType.TYPE_CLASS_TEXT);
+        search.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
+        search.setFilters(new InputFilter[]{new InputFilter.LengthFilter(100)});
+        search.setText(versionSearchQuery);
+        search.setSelection(search.length());
+        picker.addView(search, margin(matchWrap(), 0, 0, 0, 5));
+
+        final Runnable[] refreshHolder = new Runnable[1];
+        final NexusActionButton[] categoryButtons = new NexusActionButton[VERSION_FILTER_LABELS.length];
+        for (int rowIndex = 0; rowIndex < 2; rowIndex++) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            for (int column = 0; column < 3; column++) {
+                final int categoryIndex = rowIndex * 3 + column;
+                NexusActionButton button = quietButton(VERSION_FILTER_LABELS[categoryIndex]);
+                button.setTextSize(10);
+                button.setMinHeight(dp(42));
+                button.setPadding(dp(2), 0, dp(2), 0);
+                button.setSingleLine(true);
+                button.setOnClickListener(v -> {
+                    versionFilterCategory = VERSION_FILTER_CATEGORIES[categoryIndex];
+                    if (refreshHolder[0] != null) refreshHolder[0].run();
+                });
+                categoryButtons[categoryIndex] = button;
+                row.addView(button, margin(new LinearLayout.LayoutParams(0, dp(42), 1f), 2, 2, 2, 2));
+            }
+            picker.addView(row, matchWrap());
         }
-        List<VersionEntry> valid = new ArrayList<>();
-        List<String> labels = new ArrayList<>();
-        for (VersionEntry v : versions) {
-            if (v == null || safeText(v.id).isEmpty()) continue;
-            valid.add(v);
-            String type = safeText(v.type);
-            labels.add(v.id + (type.isEmpty() ? "" : "  ·  " + type));
+
+        TextView selectionStatus = text("", 10, MUTED, false);
+        selectionStatus.setMaxLines(2);
+        picker.addView(selectionStatus, margin(matchWrap(), 0, 4, 0, 3));
+
+        TextView empty = text("Nenhuma versão corresponde aos filtros", 12, MUTED, false);
+        empty.setGravity(Gravity.CENTER);
+        empty.setPadding(dp(8), dp(12), dp(8), dp(12));
+        picker.addView(empty, matchWrap());
+        ListView list = new ListView(this);
+        list.setBackgroundColor(CARD);
+        list.setDivider(round(Color.rgb(47, 53, 62), 1));
+        list.setDividerHeight(dp(1));
+        list.setCacheColorHint(CARD);
+        list.setEmptyView(empty);
+        picker.addView(list, new LinearLayout.LayoutParams(-1, dp(235)));
+
+        ArrayAdapter<String> adapter = new ArrayAdapter<String>(this,
+                android.R.layout.simple_list_item_1, labels) {
+            @Override public View getView(int position, View convertView, ViewGroup parent) {
+                TextView item = convertView instanceof TextView
+                        ? (TextView) convertView : text("", 13, WHITE, false);
+                item.setText(getItem(position));
+                item.setTextColor(WHITE);
+                item.setMinHeight(dp(48));
+                item.setPadding(dp(12), dp(7), dp(12), dp(7));
+                item.setBackground(round(Color.rgb(31, 35, 43), 10));
+                return item;
+            }
+        };
+        list.setAdapter(adapter);
+
+        final AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Escolher versão")
+                .setView(picker).setNegativeButton("Cancelar", null).create();
+        final Runnable refresh = () -> {
+            visibleVersions.clear();
+            visibleVersions.addAll(VersionCatalogFilter.filter(
+                    versions, versionFilterCategory, versionSearchQuery));
+            labels.clear();
+            for (VersionEntry version : visibleVersions) {
+                String type = safeText(version.type);
+                labels.add(version.id + (type.isEmpty() ? "" : "  ·  " + type));
+            }
+            adapter.notifyDataSetChanged();
+            updateVersionFilterButtons(categoryButtons);
+
+            if (safeText(selectedGameVersion).isEmpty()) {
+                selectionStatus.setText("Seleção atual: nenhuma");
+            } else if (VersionCatalogFilter.findById(versions, selectedGameVersion) == null) {
+                selectionStatus.setText("Seleção salva: " + selectedGameVersion
+                        + " (não encontrada no catálogo atual)");
+            } else {
+                boolean isVisible = false;
+                for (VersionEntry version : visibleVersions) {
+                    if (selectedGameVersion.equals(version.id)) { isVisible = true; break; }
+                }
+                selectionStatus.setText("Seleção atual: " + selectedGameVersion
+                        + (isVisible ? "" : " (oculta pelos filtros)"));
+            }
+        };
+        refreshHolder[0] = refresh;
+        search.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+                versionSearchQuery = s == null ? "" : s.toString();
+                refresh.run();
+            }
+            @Override public void afterTextChanged(Editable editable) { }
+        });
+        list.setOnItemClickListener((parent, view, position, id) -> {
+            if (position < 0 || position >= visibleVersions.size()) return;
+            VersionEntry chosen = visibleVersions.get(position);
+            selectedGameVersion = chosen.id;
+            selectedLoaderVersion = "";
+            loaderVersions.clear();
+            loaderCatalogMessage = "Consultando catálogo…";
+            savePreferences();
+            dialog.dismiss();
+            refreshLoaderVersions();
+            showPage(page, false);
+        });
+        versionPickerRefresh = refresh;
+        dialog.setOnDismissListener(ignored -> {
+            if (versionPickerRefresh == refresh) versionPickerRefresh = null;
+        });
+        refresh.run();
+        showStyledDialog(dialog);
+    }
+
+    private void updateVersionFilterButtons(NexusActionButton[] buttons) {
+        for (int i = 0; i < buttons.length; i++) {
+            boolean selected = VERSION_FILTER_CATEGORIES[i] == versionFilterCategory;
+            buttons[i].setBackground(buttonBackground(selected ? ACCENT : Color.rgb(43, 47, 55)));
+            buttons[i].setTextColor(selected ? INK : WHITE);
+            buttons[i].setSelected(selected);
+            buttons[i].setContentDescription(VERSION_FILTER_LABELS[i] + (selected ? ", selecionado" : ""));
         }
-        if (labels.isEmpty()) { toast("O catálogo não trouxe versões válidas."); return; }
-        new AlertDialog.Builder(this).setTitle("Escolher versão")
-                .setItems(labels.toArray(new String[0]), (dialog, which) -> {
-                    selectedGameVersion = safeText(valid.get(which).id);
-                    selectedLoaderVersion = "";
-                    loaderVersions.clear();
-                    loaderCatalogMessage = "Consultando catálogo…";
-                    savePreferences();
-                    refreshLoaderVersions();
-                    showPage(page, false);
-                }).setNegativeButton("Cancelar", null).show();
+    }
+
+    private void refreshOpenVersionPicker() {
+        if (versionPickerRefresh != null) versionPickerRefresh.run();
     }
 
     private void chooseLoaderVersion() {
@@ -1372,12 +1526,12 @@ public final class LauncherActivity extends Activity {
             labels.add(entry.version);
         }
         if (labels.isEmpty()) { toast("O catálogo não trouxe versões válidas."); return; }
-        new AlertDialog.Builder(this).setTitle("Escolher " + selectedLoader)
+        showStyledDialog(new AlertDialog.Builder(this).setTitle("Escolher " + selectedLoader)
                 .setItems(labels.toArray(new String[0]), (dialog, which) -> {
                     selectedLoaderVersion = safeText(valid.get(which).version);
                     savePreferences();
                     showPage(page, false);
-                }).setNegativeButton("Cancelar", null).show();
+                }).setNegativeButton("Cancelar", null).create());
     }
 
     private void confirmLoaderDownload() {
@@ -1395,12 +1549,12 @@ public final class LauncherActivity extends Activity {
             operation = "Baixará e validará os metadados/perfil e as bibliotecas de " + label + ". Não instala nem habilita o loader.";
         else
             operation = "Baixará somente o instalador de " + label + ". O instalador NÃO será executado e o loader não será instalado.";
-        new AlertDialog.Builder(this).setTitle("Baixar " + label + " " + version + "?")
+        showStyledDialog(new AlertDialog.Builder(this).setTitle("Baixar " + label + " " + version + "?")
                 .setMessage("Minecraft " + game + ". " + operation
                         + " O download pode consumir dados móveis e armazenamento. Nenhum loader ficará funcional até uma integração posterior. Deseja continuar?")
                 .setNegativeButton("Agora não", null)
                 .setPositiveButton("Confirmar download", (dialog, which) -> startLoaderDownload(game, loader, version))
-                .show();
+                .create());
     }
 
     private String selectedLoaderLabelFor(String loader) {
@@ -1532,11 +1686,11 @@ public final class LauncherActivity extends Activity {
             return;
         }
         final String versionId = selectedGameVersion;
-        new AlertDialog.Builder(this).setTitle("Preparar Minecraft " + versionId + "?")
+        showStyledDialog(new AlertDialog.Builder(this).setTitle("Preparar Minecraft " + versionId + "?")
                 .setMessage("Isso inicia agora o download de arquivos oficiais do Minecraft Java. O tamanho pode chegar a vários GB e consumir dados móveis e armazenamento. Esta etapa não baixa runtime Java ARM64, não configura renderizador/ponte Android, não instala loaders e não permite jogar. Continuar?")
                 .setNegativeButton("Agora não", null)
                 .setPositiveButton("Continuar e baixar", (dialog, which) -> startVanillaInstall(versionId))
-                .show();
+                .create());
     }
 
     private void startVanillaInstall(String versionId) {
@@ -1720,9 +1874,9 @@ public final class LauncherActivity extends Activity {
     }
 
     private void showNotImplemented() {
-        new AlertDialog.Builder(this).setTitle("Ainda não é possível jogar")
+        showStyledDialog(new AlertDialog.Builder(this).setTitle("Ainda não é possível jogar")
                 .setMessage("A preparação de arquivos vanilla não inicia o jogo. Este app ainda não inclui runtime Java ARM64, ponte de execução Android nem renderizador compatível configurado; o login também não está validado. Nenhum jogo será iniciado ou baixado ao tocar em Jogar.")
-                .setPositiveButton("Entendi", null).show();
+                .setPositiveButton("Entendi", null).create());
     }
 
     private String normalizeLoader(String value) {
@@ -1773,18 +1927,99 @@ public final class LauncherActivity extends Activity {
         View spacer = new View(this);
         parent.addView(spacer, new LinearLayout.LayoutParams(1, dp(height)));
     }
-    private Button actionButton(String label) { return makeButton(label, ACCENT, INK); }
-    private Button quietButton(String label) { return makeButton(label, Color.rgb(43, 47, 55), WHITE); }
-    private Button makeButton(String label, int background, int foreground) {
-        Button b = new Button(this);
+    private NexusActionButton actionButton(String label) { return makeButton(label, ACCENT, INK); }
+    private NexusActionButton quietButton(String label) { return makeButton(label, Color.rgb(43, 47, 55), WHITE); }
+    private NexusActionButton makeButton(String label, int background, int foreground) {
+        NexusActionButton b = new NexusActionButton(this);
         b.setText(label);
         b.setTextColor(foreground);
         b.setTextSize(13);
-        b.setAllCaps(false);
-        b.setMinHeight(dp(44));
-        b.setPadding(dp(12), 0, dp(12), 0);
-        b.setBackground(round(background, 14));
+        b.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        b.setMinHeight(dp(48));
+        b.setPadding(dp(12), dp(4), dp(12), dp(4));
+        b.setBackground(buttonBackground(background));
         return b;
+    }
+
+    /** A lightweight in-app action control, not Android's themed Button widget. */
+    private final class NexusActionButton extends TextView {
+        NexusActionButton(android.content.Context context) {
+            super(context);
+            setGravity(Gravity.CENTER);
+            setFocusable(true);
+            setClickable(true);
+            setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+        }
+
+        @Override public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
+            super.onInitializeAccessibilityNodeInfo(info);
+            info.setClassName("android.widget.Button");
+            info.setClickable(isClickable());
+            info.setEnabled(isEnabled());
+        }
+    }
+
+    private StateListDrawable buttonBackground(int color) {
+        StateListDrawable states = new StateListDrawable();
+        states.addState(new int[]{-android.R.attr.state_enabled}, round(Color.rgb(36, 39, 46), 14));
+        states.addState(new int[]{android.R.attr.state_pressed}, round(color == ACCENT
+                ? Color.rgb(112, 190, 224) : Color.rgb(60, 69, 80), 14));
+        GradientDrawable focused = round(color, 14);
+        focused.setStroke(dp(2), Color.rgb(183, 232, 255));
+        states.addState(new int[]{android.R.attr.state_focused}, focused);
+        states.addState(new int[]{}, round(color, 14));
+        return states;
+    }
+
+    private void styleInput(EditText input) {
+        input.setTextColor(WHITE);
+        input.setHintTextColor(MUTED);
+        GradientDrawable field = round(Color.rgb(20, 23, 30), 10);
+        field.setStroke(dp(1), Color.rgb(61, 76, 90));
+        input.setBackground(field);
+        input.setPadding(dp(12), dp(9), dp(12), dp(9));
+    }
+
+    private void styleDialog(AlertDialog dialog) {
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setBackgroundDrawable(round(CARD, 20));
+            dialog.getWindow().setDimAmount(.68f);
+        }
+        int titleId = getResources().getIdentifier("alertTitle", "id", "android");
+        TextView title = titleId == 0 ? null : dialog.findViewById(titleId);
+        if (title != null) {
+            title.setTextColor(WHITE);
+            title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+            title.setTextSize(18);
+        }
+        TextView message = dialog.findViewById(android.R.id.message);
+        if (message != null) {
+            message.setTextColor(MUTED);
+            message.setTextSize(14);
+        }
+        styleDialogButton(dialog.getButton(AlertDialog.BUTTON_POSITIVE), ACCENT, INK);
+        styleDialogButton(dialog.getButton(AlertDialog.BUTTON_NEGATIVE), Color.rgb(43, 47, 55), WHITE);
+        styleDialogButton(dialog.getButton(AlertDialog.BUTTON_NEUTRAL), Color.rgb(43, 47, 55), WHITE);
+        android.widget.ListView list = dialog.getListView();
+        if (list != null) {
+            list.setBackgroundColor(CARD);
+            list.setDividerHeight(dp(1));
+            list.setCacheColorHint(CARD);
+        }
+    }
+
+    private void styleDialogButton(android.widget.Button button, int background, int foreground) {
+        if (button == null) return;
+        button.setTextColor(foreground);
+        button.setAllCaps(false);
+        button.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        button.setMinHeight(dp(44));
+        button.setBackground(buttonBackground(background));
+    }
+
+    private void showStyledDialog(AlertDialog dialog) {
+        dialog.setOnShowListener(ignored -> styleDialog(dialog));
+        dialog.show();
     }
     /** Original low-cost block landscape, drawn locally rather than using third-party artwork. */
     private final class PixelBanner extends View {
