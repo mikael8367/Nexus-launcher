@@ -27,6 +27,8 @@ public final class MicrosoftAccountStore {
         if(!prefs.edit().putString(RECORD,record.toString()).commit()) throw new IllegalStateException("Falha ao gravar conta protegida.");
     }
     public synchronized String getProfileName() { try { return decrypt().optString("name",""); } catch(Exception e) { clear(); return ""; } }
+    /** UUID belongs to the authenticated Minecraft profile; never derive it from a player name. */
+    public synchronized String getProfileUuid() { try { return decrypt().optString("uuid",""); } catch(Exception e) { clear(); return ""; } }
     public synchronized boolean hasAccount() { return !getProfileName().isEmpty(); }
     public synchronized boolean clear() { return prefs.edit().remove(RECORD).commit(); }
     private JSONObject decrypt() throws Exception {
