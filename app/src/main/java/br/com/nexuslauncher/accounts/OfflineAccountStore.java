@@ -109,7 +109,7 @@ public final class OfflineAccountStore {
         return UUID.nameUUIDFromBytes(("OfflinePlayer:" + name).getBytes(StandardCharsets.UTF_8));
     }
 
-    private void validateName(String name) {
+    private static void validateName(String name) {
         if (!isValidPlayerName(name))
             throw new IllegalArgumentException("Use 3–16 caracteres ASCII: letras, números ou underline (_).");
     }
