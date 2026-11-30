@@ -38,6 +38,8 @@ import br.com.nexuslauncher.data.CatalogClient;
 import br.com.nexuslauncher.data.LoaderEntry;
 import br.com.nexuslauncher.data.VersionEntry;
 import br.com.nexuslauncher.game.install.VanillaInstaller;
+import br.com.nexuslauncher.game.install.ModLoaderPreparer;
+import br.com.nexuslauncher.game.install.ModLoaderInstallerDownloader;
 import br.com.nexuslauncher.game.runtime.RuntimeManager;
 import br.com.nexuslauncher.game.runtime.RuntimeRegistry;
 
@@ -67,6 +69,15 @@ public final class LauncherActivity extends Activity {
     private static final Object INSTALL_LOCK = new Object();
     private static Object activeVanillaInstallToken;
     private static VanillaInstaller.InstallTask activeVanillaInstallTask;
+    // Loader work is process-scoped, so a screen recreation does not cancel a synchronous download.
+    private static Object activeLoaderDownloadToken;
+    private static volatile boolean loaderDownloadInProgress;
+    private static volatile String loaderDownloadMessage = "Nenhum download de loader iniciado.";
+    private static final ExecutorService LOADER_DOWNLOAD_EXECUTOR = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "nexus-loader-download");
+        t.setDaemon(true);
+        return t;
+    });
     private static final Executor MAIN_EXECUTOR = new Executor() {
         private final Handler handler = new Handler(Looper.getMainLooper());
         @Override public void execute(Runnable command) { handler.post(command); }
@@ -74,6 +85,18 @@ public final class LauncherActivity extends Activity {
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private Object observedInstallToken;
+    private Object observedLoaderDownloadToken;
+    private final Runnable loaderDownloadPoll = new Runnable() {
+        @Override public void run() {
+            if (isFinishing() || isDestroyed()) return;
+            synchronized (INSTALL_LOCK) {
+                if (activeLoaderDownloadToken != null) observedLoaderDownloadToken = activeLoaderDownloadToken;
+                else observedLoaderDownloadToken = null;
+            }
+            updateLoaderControls();
+            if (loaderDownloadInProgress) main.postDelayed(this, 500L);
+        }
+    };
     private final Runnable globalInstallPoll = new Runnable() {
         @Override public void run() {
             if (isFinishing() || isDestroyed() || observedInstallToken == null) return;
@@ -103,6 +126,8 @@ public final class LauncherActivity extends Activity {
     private final List<RuntimeRegistry.Entry> runtimeEntries = new ArrayList<>();
     private Button runtimeScanButton;
     private TextView runtimeDiagnosticView;
+    private Button downloadLoaderButton;
+    private TextView loaderDownloadStatusView;
     private String runtimeScanMessage = "Toque em Atualizar diagnóstico para procurar runtimes locais.";
     private boolean runtimeScanInProgress;
     private boolean runtimeScanComplete;
@@ -110,7 +135,7 @@ public final class LauncherActivity extends Activity {
     private String installMessage = "Nenhuma preparação iniciada.";
     private boolean installInProgress = false;
     private int installGeneration = 0;
-    private final TextView[] navItems = new TextView[5];
+    private final TextView[] navItems = new TextView[6];
     private OfflineAccountStore offlineAccounts;
     private AccountSignInUi accountSignInUi;
     private List<VersionEntry> versions = new ArrayList<>();
@@ -126,6 +151,14 @@ public final class LauncherActivity extends Activity {
     private boolean loadingVersions = false;
     private boolean loadingLoaderVersions = false;
     private int renderGeneration = 0;
+    private EditText modSearchInput;
+    private TextView modSearchStatusView;
+    private LinearLayout modSearchResultsView;
+    private String modSearchQuery = "";
+    private String modSearchMessage = "Busque mods públicos do Modrinth ou abra a pesquisa oficial do CurseForge.";
+    private List<br.com.nexuslauncher.data.ModSearchClient.ModProject> modSearchResults = new ArrayList<>();
+    private boolean modSearchInProgress;
+    private int modSearchGeneration;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -138,7 +171,7 @@ public final class LauncherActivity extends Activity {
         accountSignInUi = new AccountSignInUi(this);
         readPreferences();
         adoptActiveVanillaInstall();
-        if (state != null) page = Math.max(0, Math.min(4, state.getInt("page", 0)));
+        if (state != null) page = Math.max(0, Math.min(5, state.getInt("page", 0)));
         buildShell();
         showPage(page, false);
         refreshCatalog();
@@ -207,8 +240,8 @@ public final class LauncherActivity extends Activity {
         nav.setGravity(Gravity.CENTER);
         nav.setPadding(dp(4), dp(3), dp(4), dp(3));
         nav.setBackground(round(CARD, 18));
-        String[] names = {"⌂\nInício", "▤\nVersões", "◇\nMod loaders", "●\nContas", "⚙\nConfig."};
-        String[] descriptions = {"Início", "Versões", "Mod loaders", "Contas", "Configurações"};
+        String[] names = {"⌂\nInício", "▤\nVersões", "◇\nLoaders", "●\nContas", "⚙\nConfig.", "✦\nMods"};
+        String[] descriptions = {"Início", "Versões", "Mod loaders", "Contas", "Configurações", "Mods"};
         for (int i = 0; i < names.length; i++) {
             final int target = i;
             TextView item = text(names[i], 10, MUTED, true);
@@ -228,7 +261,7 @@ public final class LauncherActivity extends Activity {
         target = Math.max(0, Math.min(navItems.length - 1, target));
         page = target;
         renderGeneration++;
-        String[] titles = {"Início", "Versões", "Mod loaders", "Contas", "Configurações"};
+        String[] titles = {"Início", "Versões", "Mod loaders", "Contas", "Configurações", "Mods"};
         pageTitle.setText(titles[target].toUpperCase(java.util.Locale.ROOT));
         for (int i = 0; i < navItems.length; i++) {
             navItems[i].setTextColor(i == target ? WHITE : MUTED);
@@ -242,11 +275,17 @@ public final class LauncherActivity extends Activity {
         cancelInstallButton = null;
         runtimeScanButton = null;
         runtimeDiagnosticView = null;
+        downloadLoaderButton = null;
+        loaderDownloadStatusView = null;
+        modSearchInput = null;
+        modSearchStatusView = null;
+        modSearchResultsView = null;
         if (target == 0) drawHome();
         else if (target == 1) drawVersions();
         else if (target == 2) drawLoaders();
         else if (target == 3) drawAccounts();
-        else drawSettings();
+        else if (target == 4) drawSettings();
+        else drawMods();
         if (animate && animations) {
             content.setAlpha(0f);
             content.setTranslationY(dp(8));
@@ -353,7 +392,7 @@ public final class LauncherActivity extends Activity {
         LinearLayout quickRow = new LinearLayout(this);
         quickRow.setOrientation(LinearLayout.HORIZONTAL);
         quickRow.addView(quickTile("▤", "VERSÕES", "Catálogo do jogo", 1), new LinearLayout.LayoutParams(0, dp(76), 1));
-        quickRow.addView(quickTile("◇", "MOD LOADERS", "Fabric e Quilt", 2), margin(new LinearLayout.LayoutParams(0, dp(76), 1), 7, 0, 0, 0));
+        quickRow.addView(quickTile("◇", "MOD LOADERS", "Fabric, Quilt, Forge e NeoForge", 2), margin(new LinearLayout.LayoutParams(0, dp(76), 1), 7, 0, 0, 0));
         col.addView(quickRow, matchWrap());
     }
 
@@ -435,10 +474,13 @@ public final class LauncherActivity extends Activity {
         addText(box, "MOD LOADERS", 18, WHITE, true);
         addText(box, "Selecione uma família de loader e, se o catálogo responder, uma versão disponível.", 12, MUTED, false);
         addSpacer(box, 10);
+        boolean downloadBusy = loaderDownloadInProgress;
         for (int i = 0; i < LOADER_LABELS.length; i++) {
             final int ix = i;
             Button b = selectedLoader.equals(LOADER_IDS[i]) ? actionButton(LOADER_LABELS[i] + "  ✓") : quietButton(LOADER_LABELS[i]);
+            b.setEnabled(!downloadBusy);
             b.setOnClickListener(v -> {
+                if (loaderDownloadInProgress) { toast("Aguarde o download atual terminar."); return; }
                 selectedLoader = LOADER_IDS[ix];
                 selectedLoaderVersion = "";
                 loaderVersions.clear();
@@ -451,13 +493,176 @@ public final class LauncherActivity extends Activity {
         }
         addSpacer(box, 9);
         Button pick = actionButton("Versão do loader: " + valueOr(selectedLoaderVersion, "não selecionada"));
+        pick.setEnabled(!downloadBusy);
         pick.setOnClickListener(v -> chooseLoaderVersion());
         box.addView(pick, matchWrap());
         addText(box, loadingLoaderVersions ? "Consultando catálogo…" : loaderMessage(), 12, MUTED, false);
+        downloadLoaderButton = actionButton(downloadBusy ? "Download em andamento…" : "Baixar loader selecionado");
+        downloadLoaderButton.setOnClickListener(v -> confirmLoaderDownload());
+        box.addView(downloadLoaderButton, margin(matchWrap(), 0, 8, 0, 0));
+        loaderDownloadStatusView = text(loaderDownloadMessage, 11, MUTED, false);
+        loaderDownloadStatusView.setMaxLines(4);
+        loaderDownloadStatusView.setEllipsize(TextUtils.TruncateAt.END);
+        box.addView(loaderDownloadStatusView, margin(matchWrap(), 0, 4, 0, 0));
+        updateLoaderControls();
+        if (loaderDownloadInProgress) {
+            synchronized (INSTALL_LOCK) { observedLoaderDownloadToken = activeLoaderDownloadToken; }
+            main.removeCallbacks(loaderDownloadPoll);
+            main.postDelayed(loaderDownloadPoll, 250L);
+        }
         addSpacer(col, 4);
         LinearLayout note = card(col);
-        addText(note, "Compatibilidade ainda não validada", 14, WHITE, true);
-        addText(note, "O catálogo consulta builds de Fabric, Quilt, Forge e NeoForge. Listar uma versão não instala nem executa o loader.", 12, MUTED, false);
+        addText(note, "Baixar não instala nem habilita o loader", 14, WHITE, true);
+        addText(note, "Fabric/Quilt salvam o perfil preparado e bibliotecas. Forge/NeoForge apenas baixam o instalador, sem executá-lo. Nenhum loader funciona no jogo até uma integração posterior. O download pode consumir dados móveis e armazenamento; confirme antes de iniciar.", 12, MUTED, false);
+    }
+
+    private void drawMods() {
+        ScrollView scroll = pageScroll();
+        LinearLayout col = column(scroll);
+        LinearLayout search = card(col);
+        addText(search, "BUSCAR MODS", 18, WHITE, true);
+        addText(search, "Modrinth: resultados da API oficial. CurseForge: pesquisa abre no site oficial.", 11, MUTED, false);
+        addSpacer(search, 6);
+        modSearchInput = new EditText(this);
+        modSearchInput.setSingleLine(true);
+        modSearchInput.setHint("Ex.: Create, Sodium, minimap");
+        modSearchInput.setTextColor(WHITE);
+        modSearchInput.setHintTextColor(MUTED);
+        modSearchInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        modSearchInput.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
+        modSearchInput.setFilters(new InputFilter[]{new InputFilter.LengthFilter(100)});
+        modSearchInput.setText(modSearchQuery);
+        modSearchInput.setSelection(modSearchInput.length());
+        search.addView(modSearchInput, matchWrap());
+        Button modrinth = actionButton("Buscar no Modrinth");
+        modrinth.setOnClickListener(v -> searchModrinth());
+        search.addView(modrinth, margin(matchWrap(), 0, 5, 0, 0));
+        modSearchInput.setOnEditorActionListener((view, actionId, event) -> {
+            if (actionId == EditorInfo.IME_ACTION_SEARCH) { searchModrinth(); return true; }
+            return false;
+        });
+        Button curseforge = quietButton("Pesquisar no CurseForge ↗");
+        curseforge.setOnClickListener(v -> openCurseForgeSearch());
+        search.addView(curseforge, margin(matchWrap(), 0, 5, 0, 0));
+        addText(search, "A busca não instala mods. Confira versão do Minecraft, loader, dependências e segurança no site antes de baixar.", 10, MUTED, false);
+
+        LinearLayout results = card(col);
+        addText(results, "RESULTADOS MODRINTH", 14, WHITE, true);
+        modSearchStatusView = text(modSearchInProgress ? "Buscando no Modrinth…" : modSearchMessage, 11, MUTED, false);
+        modSearchStatusView.setMaxLines(3);
+        modSearchStatusView.setEllipsize(TextUtils.TruncateAt.END);
+        results.addView(modSearchStatusView, matchWrap());
+        modSearchResultsView = new LinearLayout(this);
+        modSearchResultsView.setOrientation(LinearLayout.VERTICAL);
+        results.addView(modSearchResultsView, matchWrap());
+        renderModSearchResults();
+    }
+
+    private void searchModrinth() {
+        if (modSearchInProgress) { toast("Aguarde a busca atual terminar."); return; }
+        String query = modSearchInput == null ? modSearchQuery : modSearchInput.getText().toString();
+        modSearchQuery = query == null ? "" : query.trim();
+        if (modSearchQuery.isEmpty()) { toast("Digite o nome de um mod para buscar."); return; }
+        if (worker == null || worker.isShutdown()) { toast("A busca não pôde ser iniciada nesta tela."); return; }
+        final String requestedQuery = modSearchQuery;
+        final int generation = ++modSearchGeneration;
+        modSearchInProgress = true;
+        modSearchMessage = "Buscando no Modrinth…";
+        modSearchResults = new ArrayList<>();
+        updateModSearchViews();
+        try {
+            worker.execute(() -> {
+                List<br.com.nexuslauncher.data.ModSearchClient.ModProject> found = null;
+                String failure = null;
+                try { found = br.com.nexuslauncher.data.ModSearchClient.search(requestedQuery); }
+                catch (IOException | RuntimeException error) { failure = "Busca indisponível: " + shortError(error); }
+                final List<br.com.nexuslauncher.data.ModSearchClient.ModProject> result = found;
+                final String errorMessage = failure;
+                main.post(() -> {
+                    if (isFinishing() || isDestroyed() || generation != modSearchGeneration) return;
+                    modSearchInProgress = false;
+                    if (errorMessage != null) {
+                        modSearchMessage = errorMessage;
+                        modSearchResults = new ArrayList<>();
+                    } else {
+                        modSearchResults = result == null ? new ArrayList<>() : new ArrayList<>(result);
+                        modSearchMessage = modSearchResults.isEmpty()
+                                ? "Nenhum mod válido encontrado para essa busca."
+                                : modSearchResults.size() + " resultado(s). Toque em um para abrir no Modrinth.";
+                    }
+                    if (page == 5) updateModSearchViews();
+                });
+            });
+        } catch (RuntimeException error) {
+            modSearchInProgress = false;
+            modSearchMessage = "A busca não pôde ser iniciada: " + shortError(error);
+            updateModSearchViews();
+        }
+    }
+
+    private void updateModSearchViews() {
+        if (modSearchStatusView != null)
+            modSearchStatusView.setText(modSearchInProgress ? "Buscando no Modrinth…" : modSearchMessage);
+        renderModSearchResults();
+    }
+
+    private void renderModSearchResults() {
+        if (modSearchResultsView == null) return;
+        modSearchResultsView.removeAllViews();
+        for (br.com.nexuslauncher.data.ModSearchClient.ModProject project : modSearchResults) {
+            LinearLayout item = new LinearLayout(this);
+            item.setOrientation(LinearLayout.VERTICAL);
+            item.setPadding(dp(10), dp(7), dp(10), dp(7));
+            item.setBackground(round(Color.rgb(31, 35, 43), 12));
+            TextView title = text(project.title, 13, ACCENT, true);
+            title.setSingleLine(true);
+            title.setEllipsize(TextUtils.TruncateAt.END);
+            item.addView(title, matchWrap());
+            if (!project.description.isEmpty()) {
+                TextView description = text(project.description, 10, MUTED, false);
+                description.setMaxLines(2);
+                description.setEllipsize(TextUtils.TruncateAt.END);
+                item.addView(description, matchWrap());
+            }
+            item.setFocusable(true);
+            item.setClickable(true);
+            item.setContentDescription(project.title + ". Abrir projeto no Modrinth.");
+            item.setOnClickListener(v -> {
+                try { openOfficialUrl(br.com.nexuslauncher.data.ModSearchClient.projectUrl(project), "modrinth.com"); }
+                catch (IOException error) { toast("Link oficial inválido."); }
+            });
+            modSearchResultsView.addView(item, margin(matchWrap(), 0, 5, 0, 0));
+        }
+    }
+
+    private void openCurseForgeSearch() {
+        String query = modSearchInput == null ? modSearchQuery : modSearchInput.getText().toString();
+        query = query == null ? "" : query.trim();
+        if (query.isEmpty() || query.length() > 100) { toast("Digite uma busca de até 100 caracteres."); return; }
+        for (int i = 0; i < query.length(); i++) {
+            if (Character.isISOControl(query.charAt(i))) { toast("A busca contém caracteres inválidos."); return; }
+        }
+        modSearchQuery = query;
+        try {
+            String encoded = java.net.URLEncoder.encode(query, "UTF-8");
+            openOfficialUrl("https://www.curseforge.com/minecraft/search?class=mc-mods&page=1&pageSize=20&search=" + encoded,
+                    "www.curseforge.com");
+        } catch (java.io.UnsupportedEncodingException error) {
+            toast("Não foi possível preparar a busca.");
+        } catch (IOException error) {
+            toast("Não foi possível abrir o link oficial do CurseForge.");
+        }
+    }
+
+    private void openOfficialUrl(String address, String expectedHost) throws IOException {
+        android.net.Uri uri = android.net.Uri.parse(address);
+        if (!"https".equalsIgnoreCase(uri.getScheme()) || !expectedHost.equalsIgnoreCase(uri.getHost()))
+            throw new IOException("Refusing untrusted external URL");
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, uri));
+        } catch (android.content.ActivityNotFoundException error) {
+            toast("Nenhum navegador disponível para abrir o site oficial.");
+        }
     }
 
     private void drawAccounts() {
@@ -930,6 +1135,7 @@ public final class LauncherActivity extends Activity {
     }
 
     private void chooseGameVersion() {
+        if (loaderDownloadInProgress) { toast("Aguarde o download do loader terminar."); return; }
         if (versions.isEmpty()) {
             toast("Ainda não há versões carregadas. Tente atualizar a lista.");
             return;
@@ -956,6 +1162,7 @@ public final class LauncherActivity extends Activity {
     }
 
     private void chooseLoaderVersion() {
+        if (loaderDownloadInProgress) { toast("Aguarde o download atual terminar."); return; }
         if (loaderVersions.isEmpty()) {
             toast("Nenhuma versão de loader carregada para a seleção atual.");
             return;
@@ -974,6 +1181,119 @@ public final class LauncherActivity extends Activity {
                     savePreferences();
                     showPage(page, false);
                 }).setNegativeButton("Cancelar", null).show();
+    }
+
+    private void confirmLoaderDownload() {
+        if (loaderDownloadInProgress) { toast("Já existe um download de loader em andamento."); return; }
+        final String game = safeText(selectedGameVersion);
+        final String loader = normalizeLoader(selectedLoader);
+        final String version = safeText(selectedLoaderVersion);
+        if (game.isEmpty() || version.isEmpty() || loadingLoaderVersions) {
+            toast("Selecione uma versão do Minecraft e do loader já carregadas.");
+            return;
+        }
+        final String label = selectedLoaderLabelFor(loader);
+        final String operation;
+        if ("fabric".equals(loader) || "quilt".equals(loader))
+            operation = "Baixará e validará os metadados/perfil e as bibliotecas de " + label + ". Não instala nem habilita o loader.";
+        else
+            operation = "Baixará somente o instalador de " + label + ". O instalador NÃO será executado e o loader não será instalado.";
+        new AlertDialog.Builder(this).setTitle("Baixar " + label + " " + version + "?")
+                .setMessage("Minecraft " + game + ". " + operation
+                        + " O download pode consumir dados móveis e armazenamento. Nenhum loader ficará funcional até uma integração posterior. Deseja continuar?")
+                .setNegativeButton("Agora não", null)
+                .setPositiveButton("Confirmar download", (dialog, which) -> startLoaderDownload(game, loader, version))
+                .show();
+    }
+
+    private String selectedLoaderLabelFor(String loader) {
+        for (int i = 0; i < LOADER_IDS.length; i++) if (LOADER_IDS[i].equals(loader)) return LOADER_LABELS[i];
+        return "loader";
+    }
+
+    private void startLoaderDownload(final String game, final String loader, final String version) {
+        if (!game.equals(safeText(selectedGameVersion)) || !loader.equals(normalizeLoader(selectedLoader))
+                || !version.equals(safeText(selectedLoaderVersion))) {
+            toast("A seleção mudou; confira o loader e tente novamente.");
+            return;
+        }
+        final Object token = new Object();
+        synchronized (INSTALL_LOCK) {
+            if (activeVanillaInstallToken != null || activeLoaderDownloadToken != null) {
+                toast("Outro download/preparo está usando os arquivos do jogo. Aguarde terminar.");
+                return;
+            }
+            activeLoaderDownloadToken = token;
+            loaderDownloadInProgress = true;
+            loaderDownloadMessage = "Iniciando download de " + selectedLoaderLabelFor(loader) + " " + version + "…";
+        }
+        observedLoaderDownloadToken = token;
+        updateLoaderControls();
+        main.removeCallbacks(loaderDownloadPoll);
+        main.postDelayed(loaderDownloadPoll, 250L);
+        final File gameDir = new File(getFilesDir(), "minecraft");
+        final String loaderLabel = selectedLoaderLabelFor(loader);
+        try {
+            LOADER_DOWNLOAD_EXECUTOR.execute(() -> {
+                try {
+                    if (!gameDir.isDirectory() && !gameDir.mkdirs() && !gameDir.isDirectory())
+                        throw new IOException("Não foi possível criar o diretório de arquivos do Minecraft.");
+                    if ("fabric".equals(loader) || "quilt".equals(loader)) {
+                        updateLoaderDownloadStatus(token, "Obtendo e validando o perfil oficial de "
+                                + loaderLabel + " para Minecraft " + game + "…");
+                        ModLoaderPreparer.Loader family = "fabric".equals(loader)
+                                ? ModLoaderPreparer.Loader.FABRIC : ModLoaderPreparer.Loader.QUILT;
+                        ModLoaderPreparer.PreparedProfile profile = ModLoaderPreparer.prepare(family, game, version, gameDir);
+                        updateLoaderDownloadStatus(token, "Perfil validado; baixando " + profile.artifactCount()
+                                + " bibliotecas. A API não fornece porcentagem detalhada…");
+                        ModLoaderPreparer.ArtifactResult result = ModLoaderPreparer.downloadArtifacts(profile, gameDir);
+                        updateLoaderDownloadStatus(token, loaderLabel + " " + version
+                                + " preparado: " + result.files.size() + " bibliotecas, " + formatBytes(result.bytes)
+                                + "; " + result.checksumVerifiedCount + " checksums verificados. Não instalado nem executável.");
+                    } else {
+                        updateLoaderDownloadStatus(token, "Baixando instalador de " + loaderLabel
+                                + " " + version + "… Sem porcentagem detalhada disponível; ele não será executado.");
+                        ModLoaderInstallerDownloader.download(game, loader, version, gameDir);
+                        updateLoaderDownloadStatus(token, "Instalador de " + loaderLabel + " " + version
+                                + " baixado. NÃO foi executado; o loader não foi instalado e não funciona no jogo.");
+                    }
+                } catch (Exception error) {
+                    finishLoaderDownload(token, "Falha ao baixar/preparar " + loaderLabel
+                            + ": " + shortError(error) + ". Nada foi executado.");
+                    return;
+                }
+                finishLoaderDownload(token, loaderDownloadMessage);
+            });
+        } catch (RuntimeException error) {
+            finishLoaderDownload(token, "Não foi possível iniciar o download: " + shortError(error));
+        }
+    }
+
+    private static void updateLoaderDownloadStatus(Object token, String message) {
+        synchronized (INSTALL_LOCK) {
+            if (activeLoaderDownloadToken == token) loaderDownloadMessage = message;
+        }
+    }
+
+    private static void finishLoaderDownload(Object token, String message) {
+        synchronized (INSTALL_LOCK) {
+            if (activeLoaderDownloadToken != token) return;
+            loaderDownloadMessage = message;
+            loaderDownloadInProgress = false;
+            activeLoaderDownloadToken = null;
+        }
+    }
+
+    private void updateLoaderControls() {
+        boolean busy = loaderDownloadInProgress;
+        if (loaderDownloadStatusView != null) loaderDownloadStatusView.setText(loaderDownloadMessage);
+        if (downloadLoaderButton != null) {
+            boolean selectionReady = !safeText(selectedGameVersion).isEmpty()
+                    && !safeText(selectedLoaderVersion).isEmpty() && !loadingLoaderVersions;
+            downloadLoaderButton.setEnabled(!busy && selectionReady);
+            downloadLoaderButton.setText(busy ? "Download em andamento…" : "Baixar loader selecionado");
+            downloadLoaderButton.setAlpha(downloadLoaderButton.isEnabled() ? 1f : 0.55f);
+        }
     }
 
     private void adoptActiveVanillaInstall() {
@@ -1029,6 +1349,11 @@ public final class LauncherActivity extends Activity {
         }
         final Object globalToken = new Object();
         synchronized (INSTALL_LOCK) {
+            if (activeLoaderDownloadToken != null) {
+                installMessage = "Um download de loader está usando os arquivos do jogo; aguarde antes de preparar a versão.";
+                updateInstallControls();
+                return;
+            }
             if (activeVanillaInstallToken != null) {
                 installInProgress = true;
                 observedInstallToken = activeVanillaInstallToken;
@@ -1344,6 +1669,7 @@ public final class LauncherActivity extends Activity {
     @Override protected void onDestroy() {
         installGeneration++;
         runtimeScanGeneration++;
+        modSearchGeneration++;
         if (runtimeScanOperation != null) runtimeScanOperation.cancel();
         runtimeScanOperation = null;
         if (runtimeManager != null) {
