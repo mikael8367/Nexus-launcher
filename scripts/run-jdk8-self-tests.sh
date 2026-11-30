@@ -1,0 +1,25 @@
+#!/bin/sh
+set -eu
+
+SCRIPT_DIR=$(CDPATH= cd "$(dirname "$0")" && pwd)
+ROOT=$(CDPATH= cd "$SCRIPT_DIR/.." && pwd)
+BUILD_DIR=$(mktemp -d "${TMPDIR:-/tmp}/nexus-launcher-jdk8-tests.XXXXXX")
+
+cleanup() {
+    rm -rf "$BUILD_DIR"
+}
+trap cleanup 0
+trap 'exit 1' HUP INT TERM
+
+CLASSES="$BUILD_DIR/classes"
+mkdir -p "$CLASSES"
+
+javac -source 1.8 -target 1.8 -encoding UTF-8 -d "$CLASSES" \
+    "$ROOT/app/src/main/java/br/com/nexuslauncher/game/launch/LaunchPlan.java" \
+    "$ROOT/app/src/main/java/br/com/nexuslauncher/game/launch/LaunchCommandPlan.java" \
+    "$ROOT/app/src/test/java/br/com/nexuslauncher/game/launch/LaunchCommandPlanSelfTest.java" \
+    "$ROOT/app/src/main/java/br/com/nexuslauncher/game/validation/ArtifactIntegrityAuditor.java" \
+    "$ROOT/app/src/test/java/br/com/nexuslauncher/game/validation/ArtifactIntegrityAuditorSelfTest.java"
+
+java -cp "$CLASSES" br.com.nexuslauncher.game.launch.LaunchCommandPlanSelfTest
+java -cp "$CLASSES" br.com.nexuslauncher.game.validation.ArtifactIntegrityAuditorSelfTest
