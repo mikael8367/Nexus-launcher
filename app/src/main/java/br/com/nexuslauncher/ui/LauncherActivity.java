@@ -158,6 +158,7 @@ public final class LauncherActivity extends Activity {
     private TextView modSearchResultsHeader;
     private LinearLayout modSearchResultsView;
     private String modSearchQuery = "";
+    private boolean modrinthUseSelectedFilters;
     private String modSearchMessage = "Busque mods públicos no Modrinth ou no CurseForge pela API oficial.";
     private List<br.com.nexuslauncher.data.ModSearchClient.ModProject> modSearchResults = new ArrayList<>();
     private List<CurseForgeApiClient.ModProject> curseForgeResults = new ArrayList<>();
@@ -542,6 +543,14 @@ public final class LauncherActivity extends Activity {
         modSearchInput.setText(modSearchQuery);
         modSearchInput.setSelection(modSearchInput.length());
         search.addView(modSearchInput, matchWrap());
+        Switch selectedFilters = new Switch(this);
+        selectedFilters.setText("Filtrar Modrinth pela versão e loader selecionados");
+        selectedFilters.setTextColor(WHITE);
+        selectedFilters.setChecked(modrinthUseSelectedFilters);
+        selectedFilters.setOnCheckedChangeListener((button, checked) -> modrinthUseSelectedFilters = checked);
+        search.addView(selectedFilters, margin(matchWrap(), 0, 5, 0, 0));
+        addText(search, "Filtro Modrinth: " + (selectedGameVersion.isEmpty() ? "selecione uma versão" : selectedGameVersion)
+                + " / " + selectedLoader + ". Os filtros não garantem que exista um arquivo compatível com ambos.", 10, MUTED, false);
         Button modrinth = actionButton("Buscar no Modrinth");
         modrinth.setOnClickListener(v -> searchModrinth());
         search.addView(modrinth, margin(matchWrap(), 0, 5, 0, 0));
@@ -566,7 +575,7 @@ public final class LauncherActivity extends Activity {
         LinearLayout results = card(col);
         modSearchResultsHeader = text(displayingCurseForge ? "RESULTADOS CURSEFORGE" : "RESULTADOS MODRINTH", 14, WHITE, true);
         results.addView(modSearchResultsHeader, matchWrap());
-        modSearchStatusView = text(modSearchInProgress ? "Buscando no Modrinth…" : modSearchMessage, 11, MUTED, false);
+        modSearchStatusView = text(modSearchMessage, 11, MUTED, false);
         modSearchStatusView.setMaxLines(3);
         modSearchStatusView.setEllipsize(TextUtils.TruncateAt.END);
         results.addView(modSearchStatusView, matchWrap());
@@ -583,6 +592,14 @@ public final class LauncherActivity extends Activity {
         if (modSearchQuery.isEmpty()) { toast("Digite o nome de um mod para buscar."); return; }
         if (worker == null || worker.isShutdown()) { toast("A busca não pôde ser iniciada nesta tela."); return; }
         final String requestedQuery = modSearchQuery;
+        final String requestedLoader = modrinthUseSelectedFilters ? selectedLoader : null;
+        final String requestedVersion = modrinthUseSelectedFilters ? selectedGameVersion : null;
+        if (modrinthUseSelectedFilters && (requestedVersion == null || requestedVersion.isEmpty())) {
+            toast("Selecione uma versão do Minecraft antes de usar o filtro."); return;
+        }
+        if (modrinthUseSelectedFilters && !requestedVersion.matches("[0-9]+(?:\\.[0-9]+){1,3}")) {
+            toast("O filtro aceita versões numéricas, como 1.20.1."); return;
+        }
         final int generation = ++modSearchGeneration;
         modSearchInProgress = true;
         displayingCurseForge = false;
@@ -594,7 +611,7 @@ public final class LauncherActivity extends Activity {
             worker.execute(() -> {
                 List<br.com.nexuslauncher.data.ModSearchClient.ModProject> found = null;
                 String failure = null;
-                try { found = br.com.nexuslauncher.data.ModSearchClient.search(requestedQuery); }
+                try { found = br.com.nexuslauncher.data.ModSearchClient.search(requestedQuery, requestedLoader, requestedVersion); }
                 catch (IOException | RuntimeException error) { failure = "Busca indisponível: " + shortError(error); }
                 final List<br.com.nexuslauncher.data.ModSearchClient.ModProject> result = found;
                 final String errorMessage = failure;
