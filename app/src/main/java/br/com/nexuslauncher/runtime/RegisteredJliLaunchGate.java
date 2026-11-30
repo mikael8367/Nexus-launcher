@@ -1,0 +1,139 @@
+package br.com.nexuslauncher.runtime;
+
+import br.com.nexuslauncher.game.runtime.RegisteredRuntimeLibraryPreflight;
+import br.com.nexuslauncher.game.runtime.RuntimeRegistry;
+
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.Locale;
+import java.util.regex.Pattern;
+
+/** Host-testable, fail-closed gate from a registered runtime to the isolated JLI service. */
+final class RegisteredJliLaunchGate {
+    private static final Pattern SHA256 = Pattern.compile("(?i)[0-9a-f]{64}");
+
+    private RegisteredJliLaunchGate() { }
+
+    static LaunchSpec prepare(RuntimeRegistry registry, String runtimeId, int requiredJavaMajor,
+            String trustedLibJliSha256, String[] argv) throws IOException {
+        if (registry == null) throw new IOException("Registro de runtimes ausente.");
+        if (!SHA256.matcher(trustedLibJliSha256 == null ? "" : trustedLibJliSha256).matches()) {
+            throw new IOException("É obrigatório fornecer o SHA-256 confiável do próprio libjli.so.");
+        }
+        validateArguments(argv);
+
+        RegisteredRuntimeLibraryPreflight.Report report =
+                RegisteredRuntimeLibraryPreflight.inspect(registry, runtimeId, requiredJavaMajor);
+        if (!report.artifactsValidated || report.libjli == null || report.libjvm == null) {
+            String detail = report.problems.isEmpty() ? "artefatos não validados" : report.problems.get(0);
+            throw new IOException("Pré-voo estático do runtime falhou: " + detail);
+        }
+        if (report.javaMajor != requiredJavaMajor || !runtimeId.equals(report.runtimeId)) {
+            throw new IOException("O pré-voo retornou um runtime diferente do solicitado.");
+        }
+
+        RuntimeRegistry.Entry entry = registry.select(runtimeId, requiredJavaMajor);
+        File home = entry.javaHome.getCanonicalFile();
+        File jli = report.libjli.getCanonicalFile();
+        File jvm = report.libjvm.getCanonicalFile();
+        if (!isInside(home, jli) || !"libjli.so".equals(jli.getName())
+                || !isInside(home, jvm) || !"libjvm.so".equals(jvm.getName())) {
+            throw new IOException("O pré-voo retornou bibliotecas fora do JAVA_HOME selecionado.");
+        }
+
+        File javaPath = new File(home, "bin/java").getAbsoluteFile();
+        File java = javaPath.getCanonicalFile();
+        if (!javaPath.equals(java) || !java.isFile() || !java.canExecute()
+                || !java.getPath().equals(argv[0])) {
+            throw new IOException("argv[0] precisa apontar para bin/java regular do runtime selecionado.");
+        }
+
+        String expected = trustedLibJliSha256.toLowerCase(Locale.US);
+        if (sameDigest(expected, report.sourceArchiveSha256)) {
+            throw new IOException("O digest informado corresponde ao arquivo de origem, não a um atestado separado de libjli.so.");
+        }
+        String actual = sha256(jli);
+        if (!constantTimeEquals(actual, expected)) {
+            throw new IOException("O SHA-256 informado não corresponde ao libjli.so selecionado pelo pré-voo.");
+        }
+
+        // The preflight checks the registry fingerprint around its ELF inspection. Re-select after
+        // hashing too, so changes during this gate fail before binding the native service.
+        RuntimeRegistry.Entry after = registry.select(runtimeId, requiredJavaMajor);
+        if (!home.equals(after.javaHome.getCanonicalFile())
+                || !sameDigest(entry.sourceArchiveSha256, after.sourceArchiveSha256)) {
+            throw new IOException("Runtime mudou durante a validação para JLI; solicitação recusada.");
+        }
+        return new LaunchSpec(home, jli, expected, argv.clone());
+    }
+
+    private static void validateArguments(String[] argv) throws IOException {
+        if (argv == null || argv.length == 0 || argv.length > 256 || argv[0] == null
+                || argv[0].length() == 0) {
+            throw new IOException("A lista de argumentos JLI é inválida.");
+        }
+        long total = 0;
+        for (String arg : argv) {
+            if (arg == null || arg.indexOf('\u0000') >= 0) {
+                throw new IOException("A lista de argumentos JLI contém um valor inválido.");
+            }
+            total += arg.length();
+            if (total > 65536) throw new IOException("Os argumentos JLI excedem o limite permitido.");
+        }
+    }
+
+    private static String sha256(File file) throws IOException {
+        final MessageDigest digest;
+        try { digest = MessageDigest.getInstance("SHA-256"); }
+        catch (NoSuchAlgorithmException e) { throw new IOException("SHA-256 indisponível."); }
+        FileInputStream input = new FileInputStream(file);
+        try {
+            byte[] buffer = new byte[32768];
+            int count;
+            while ((count = input.read(buffer)) != -1) digest.update(buffer, 0, count);
+        } finally { input.close(); }
+        byte[] bytes = digest.digest();
+        char[] hex = "0123456789abcdef".toCharArray();
+        char[] output = new char[bytes.length * 2];
+        for (int i = 0; i < bytes.length; i++) {
+            int value = bytes[i] & 255;
+            output[i * 2] = hex[value >>> 4];
+            output[i * 2 + 1] = hex[value & 15];
+        }
+        return new String(output);
+    }
+
+    private static boolean constantTimeEquals(String left, String right) {
+        int difference = left.length() ^ right.length();
+        for (int i = 0; i < left.length(); i++) difference |= left.charAt(i) ^ right.charAt(i);
+        return difference == 0;
+    }
+
+    private static boolean sameDigest(String left, String right) {
+        return left != null && right != null && left.equalsIgnoreCase(right);
+    }
+
+    private static boolean isInside(File root, File child) {
+        String rootPath = root.getPath();
+        String childPath = child.getPath();
+        return childPath.startsWith(rootPath.endsWith(File.separator)
+                ? rootPath : rootPath + File.separator);
+    }
+
+    static final class LaunchSpec {
+        final File home;
+        final File libJli;
+        final String digest;
+        final String[] argv;
+
+        LaunchSpec(File home, File libJli, String digest, String[] argv) {
+            this.home = home;
+            this.libJli = libJli;
+            this.digest = digest;
+            this.argv = argv;
+        }
+    }
+}
