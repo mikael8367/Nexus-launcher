@@ -54,12 +54,16 @@ public final class RegisteredJliLaunchGateHostSelfTest {
             registry.registerVerified(installResult(id, home, major));
             String trustedJliDigest = sha256(jli);
             RuntimeDependencyManifest manifest = runtimeManifest(home, id, major, null);
+            String[] suppliedArguments = new String[] {java.getCanonicalPath(), "Main"};
             RegisteredJliLaunchGate.LaunchSpec spec = RegisteredJliLaunchGate.prepare(registry,
-                    id, major, trustedJliDigest, new String[] {java.getCanonicalPath(), "Main"}, manifest);
+                    id, major, trustedJliDigest, suppliedArguments, manifest);
             check(spec.home.equals(home.getCanonicalFile()), "Java " + major + " home selected");
             check(spec.libJli.equals(jli.getCanonicalFile()),
                     "Java " + major + " layout hands off the discovered libjli path");
             check(spec.digest.equals(trustedJliDigest), "Java " + major + " keeps the libjli digest");
+            suppliedArguments[1] = "mutated-after-prepare";
+            check("Main".equals(spec.argv[1]) && spec.argv != suppliedArguments,
+                    "Java " + major + " launch spec owns an immutable argv snapshot");
         } finally { deleteTree(root); }
     }
 
@@ -156,6 +160,16 @@ public final class RegisteredJliLaunchGateHostSelfTest {
                 RegisteredJliLaunchGate.prepare(registry, id, 17, actual,
                         new String[] {java.getCanonicalPath(), "bad\u0000arg"}, manifest);
             }}, "NUL argument rejected before binding");
+            expectFailure(new Action() { @Override public void run() throws Exception {
+                RegisteredJliLaunchGate.prepare(registry, id, 11, actual,
+                        new String[] {java.getCanonicalPath()}, manifest);
+            }}, "unsupported Java major rejected before registry selection");
+            expectFailure(new Action() { @Override public void run() throws Exception {
+                RegisteredJliLaunchGate.prepare(registry, null, 17, actual,
+                        new String[] {java.getCanonicalPath()}, manifest);
+            }}, "null runtime id rejected as a checked gate failure");
+            check(registry.select(id, 17) != null,
+                    "invalid request metadata does not revoke the registered runtime");
         } finally { deleteTree(root); }
     }
 
