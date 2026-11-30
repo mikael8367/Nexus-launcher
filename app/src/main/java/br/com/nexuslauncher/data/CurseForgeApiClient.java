@@ -22,6 +22,7 @@ public final class CurseForgeApiClient {
     static final String API_HOST = "api.curseforge.com";
     private static final String SEARCH_ENDPOINT = "https://api.curseforge.com/v1/mods/search";
     private static final int MINECRAFT_GAME_ID = 432;
+    private static final int MINECRAFT_MOD_CLASS_ID = 6;
     private static final int PAGE_SIZE = 20;
     private static final int MAX_QUERY_LENGTH = 100;
     private static final int MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
@@ -61,11 +62,12 @@ public final class CurseForgeApiClient {
         }
     }
 
-    /** Official GET /v1/mods/search parameters: required gameId=432, searchFilter, index and pageSize. */
+    /** Official GET /v1/mods/search parameters with Minecraft game and mod-class filters. */
     static String searchAddress(String query) throws IOException {
         String safe = validateQuery(query);
         try {
             return SEARCH_ENDPOINT + "?gameId=" + MINECRAFT_GAME_ID
+                    + "&classId=" + MINECRAFT_MOD_CLASS_ID
                     + "&searchFilter=" + URLEncoder.encode(safe, "UTF-8")
                     + "&index=0&pageSize=" + PAGE_SIZE;
         } catch (java.io.UnsupportedEncodingException impossible) {
@@ -85,16 +87,31 @@ public final class CurseForgeApiClient {
             for (int i = 0; i < data.length() && results.size() < PAGE_SIZE; i++) {
                 JSONObject entry = data.optJSONObject(i);
                 if (entry == null) continue;
-                long id = entry.optLong("id", -1L);
+                long id = positiveInteger(entry.opt("id"));
                 String title = cleanText(entry.optString("name", ""), 120);
                 String slug = entry.optString("slug", "");
-                if (id <= 0 || title.length() == 0 || !slug.matches("[A-Za-z0-9][A-Za-z0-9_-]{0,199}")) continue;
+                boolean hasClassId = entry.has("classId") && !entry.isNull("classId");
+                if (id <= 0 || (hasClassId && positiveInteger(entry.opt("classId")) != 6)
+                        || title.length() == 0
+                        || !slug.matches("[A-Za-z0-9][A-Za-z0-9_-]{0,199}")) continue;
                 String summary = cleanText(entry.optString("summary", ""), 360);
                 results.add(new ModProject(id, slug, title, summary));
             }
             return Collections.unmodifiableList(results);
         } catch (JSONException error) {
             throw new IOException("Não foi possível interpretar a resposta do CurseForge", error);
+        }
+    }
+
+    /** Accept only integral JSON numbers; optLong() would truncate decimals and coerce strings. */
+    private static long positiveInteger(Object value) {
+        if (!(value instanceof Number)) return -1L;
+        String text = value.toString();
+        if (!text.matches("[1-9][0-9]{0,18}")) return -1L;
+        try {
+            return Long.parseLong(text);
+        } catch (NumberFormatException invalid) {
+            return -1L;
         }
     }
 

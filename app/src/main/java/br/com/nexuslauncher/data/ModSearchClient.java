@@ -31,7 +31,12 @@ public final class ModSearchClient {
 
     /** Makes one bounded HTTPS request to Modrinth's public API. */
     public static List<ModProject> search(String query) throws IOException {
-        String address = searchAddress(query);
+        return search(query, null, null);
+    }
+
+    /** Searches mods optionally filtered by an official Modrinth loader and Minecraft version facet. */
+    public static List<ModProject> search(String query, String loader, String gameVersion) throws IOException {
+        String address = searchAddress(query, loader, gameVersion);
         HttpURLConnection connection = null;
         InputStream input = null;
         try {
@@ -64,15 +69,43 @@ public final class ModSearchClient {
 
     /** Package-private for deterministic tests; query values are encoded as UTF-8. */
     static String searchAddress(String query) throws IOException {
+        return searchAddress(query, null, null);
+    }
+
+    /** Builds an official Modrinth search URL with optional loader and game-version facets. */
+    static String searchAddress(String query, String loader, String gameVersion) throws IOException {
         String safe = validateQuery(query);
+        String safeLoader = validateLoader(loader);
+        String safeVersion = validateGameVersion(gameVersion);
+        StringBuilder facets = new StringBuilder("[[\"project_type:mod\"]");
+        if (safeLoader != null) facets.append(",[\"categories:").append(safeLoader).append("\"]");
+        if (safeVersion != null) facets.append(",[\"versions:").append(safeVersion).append("\"]");
+        facets.append(']');
         try {
             return SEARCH_URL + "?query=" + URLEncoder.encode(safe, "UTF-8")
                     + "&limit=" + MAX_RESULTS
-                    + "&facets=" + URLEncoder.encode("[[\"project_type:mod\"]]", "UTF-8")
+                    + "&facets=" + URLEncoder.encode(facets.toString(), "UTF-8")
                     + "&index=relevance";
         } catch (java.io.UnsupportedEncodingException impossible) {
             throw new IOException("UTF-8 is unavailable", impossible);
         }
+    }
+
+    private static String validateLoader(String loader) throws IOException {
+        if (loader == null || loader.trim().isEmpty()) return null;
+        String value = loader.trim().toLowerCase(java.util.Locale.US);
+        if (!("fabric".equals(value) || "forge".equals(value) || "neoforge".equals(value)
+                || "quilt".equals(value) || "liteloader".equals(value)))
+            throw new IOException("Loader Modrinth inválido");
+        return value;
+    }
+
+    private static String validateGameVersion(String gameVersion) throws IOException {
+        if (gameVersion == null || gameVersion.trim().isEmpty()) return null;
+        String value = gameVersion.trim();
+        if (!value.matches("[0-9]+(?:\\.[0-9]+){1,3}"))
+            throw new IOException("Versão do Minecraft inválida");
+        return value;
     }
 
     static List<ModProject> parseSearchResponse(String json) throws IOException {
