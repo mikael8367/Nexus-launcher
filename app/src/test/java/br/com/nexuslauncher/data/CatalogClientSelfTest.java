@@ -15,6 +15,9 @@ public final class CatalogClientSelfTest {
         parsesAllJsonLoaderBuildsAndKeepsCompatibility();
         filtersNeoForgeByOfficialCoordinatePrefix();
         mapsKnownNeoForgeCoordinateConventions();
+        preservesLoaderVersionsWithClassifiers();
+        rejectsOversizedLoaderLists();
+        parsesNeoForgeLegacyCoordinates();
         rejectsExternalEntityMetadata();
     }
 
@@ -100,6 +103,16 @@ public final class CatalogClientSelfTest {
         check("21.0.".equals(CatalogClient.neoForgePrefix("1.21")), "1.21 mapping mismatch");
         check("20.4.".equals(CatalogClient.neoForgePrefix("1.20.4")), "1.20.4 mapping mismatch");
         check("26.1.2.".equals(CatalogClient.neoForgePrefix("26.1.2")), "year-version mapping mismatch");
+        check("26.3.0.".equals(CatalogClient.neoForgePrefix("26.3")),
+                "two-component year-version mapping must include the .0 hotfix component");
+        check("26.1.0.".equals(CatalogClient.neoForgePrefix("26.1")),
+                "two-component year-version mapping mismatch");
+        try {
+            CatalogClient.neoForgePrefix("1.20.1");
+            throw new AssertionError("1.20.1 must not use modern NeoForge coordinates");
+        } catch (IOException expected) {
+            // Expected: 1.20.1 has a distinct legacy Maven coordinate scheme.
+        }
         check(CatalogClient.loaders("24w33a", "neoforge").isEmpty(),
                 "unknown snapshot naming must report no compatible builds");
         try {
@@ -108,6 +121,45 @@ public final class CatalogClientSelfTest {
         } catch (IOException expected) {
             // Expected.
         }
+    }
+
+    private static void preservesLoaderVersionsWithClassifiers() throws Exception {
+        String json = "[{\"loader\":{\"version\":\"0.14.0+build.12\"}},"
+                + "{\"loader\":{\"version\":\"0.14.0+build.12\"}},"
+                + "{\"loader\":{\"version\":\"0.14.0+build.13\"}}]";
+        List<LoaderEntry> entries = CatalogClient.parseJsonLoaderVersions(json, "fabric", "1.20.1");
+        check(entries.size() == 2, "duplicate loader identifiers should be removed without dropping distinct builds");
+        check("0.14.0+build.12".equals(entries.get(0).version),
+                "Maven classifier/build suffix must remain unchanged");
+        check("0.14.0+build.13".equals(entries.get(1).version),
+                "distinct Maven build suffix must remain available");
+    }
+
+    private static void rejectsOversizedLoaderLists() throws Exception {
+        StringBuilder json = new StringBuilder("[");
+        for (int i = 0; i < 10001; i++) {
+            if (i > 0) json.append(',');
+            json.append("{\"loader\":{\"version\":\"build-").append(i).append("\"}}");
+        }
+        json.append(']');
+        try {
+            CatalogClient.parseJsonLoaderVersions(json.toString(), "fabric", "1.21.1");
+            throw new AssertionError("oversized loader lists must fail closed, not truncate");
+        } catch (IOException expected) {
+            // Expected: catalog entry cap protects memory and avoids partial results.
+        }
+    }
+
+    private static void parsesNeoForgeLegacyCoordinates() throws Exception {
+        String xml = "<metadata><versioning><versions>"
+                + "<version>1.20.1-47.1.5</version><version>1.20.1-47.1.106</version>"
+                + "<version>1.20.2-48.0.0</version>"
+                + "</versions></versioning></metadata>";
+        List<LoaderEntry> entries = CatalogClient.parseMavenVersions(
+                xml, "1.20.1", "neoforge", "1.20.1-");
+        check(entries.size() == 2, "legacy NeoForge 1.20.1 entries must match their full game prefix");
+        check("1.20.1-47.1.106".equals(entries.get(1).version),
+                "legacy NeoForge coordinate must be preserved for existing installer consumers");
     }
 
     private static void rejectsExternalEntityMetadata() throws Exception {
