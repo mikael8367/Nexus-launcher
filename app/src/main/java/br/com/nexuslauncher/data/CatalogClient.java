@@ -46,6 +46,8 @@ public final class CatalogClient {
             "https://maven.minecraftforge.net/net/minecraftforge/forge/maven-metadata.xml";
     private static final String NEOFORGE_META =
             "https://maven.neoforged.net/releases/net/neoforged/neoforge/maven-metadata.xml";
+    private static final String NEOFORGE_LEGACY_META =
+            "https://maven.neoforged.net/releases/net/neoforged/forge/maven-metadata.xml";
     private static final int CONNECT_TIMEOUT_MS = 10000;
     private static final int READ_TIMEOUT_MS = 15000;
     private static final int MAX_MANIFEST_BYTES = 8 * 1024 * 1024;
@@ -168,6 +170,14 @@ public final class CatalogClient {
     }
 
     private static List<LoaderEntry> neoForgeVersions(String gameVersion) throws IOException {
+        // NeoForged published 1.20.1 builds under the legacy "forge" artifact, with
+        // full game-loader coordinates (for example 1.20.1-47.1.106). The modern
+        // "neoforge" artifact starts at 1.20.2; interpreting 1.20.1 as 20.1.x
+        // silently produces an empty catalog and loses the official legacy builds.
+        if ("1.20.1".equals(gameVersion)) {
+            String xml = getHttpsText(NEOFORGE_LEGACY_META, MAX_FORGE_METADATA_BYTES);
+            return parseMavenVersions(xml, gameVersion, "neoforge", gameVersion + "-");
+        }
         final String prefix;
         try {
             prefix = neoForgePrefix(gameVersion);
@@ -246,9 +256,11 @@ public final class CatalogClient {
     }
 
     /**
-     * NeoForge Maven coordinates use 20.4.x for Minecraft 1.20.4, 21.0.x for 1.21, and
-     * 26.1.2.x for a year-based 26.1.2 game version. A matching official coordinate is
-     * still required before a build is returned.
+     * NeoForge Maven coordinates use 20.4.x for Minecraft 1.20.4, 21.0.x for 1.21,
+     * and four numeric components for year-based releases (26.3 maps to 26.3.0.x;
+     * 26.1.2 maps to 26.1.2.x). Minecraft 1.20.1 has a separate legacy artifact
+     * and is handled directly by {@link #neoForgeVersions(String)}. A matching
+     * official coordinate is still required before a build is returned.
      */
     static String neoForgePrefix(String gameVersion) throws IOException {
         String value = validateGameVersion(gameVersion);
@@ -256,11 +268,16 @@ public final class CatalogClient {
             String[] parts = value.split("\\.");
             if ((parts.length == 2 || parts.length == 3) && "1".equals(parts[0])
                     && isNumeric(parts[1]) && (parts.length == 2 || isNumeric(parts[2]))) {
+                if ("1.20.1".equals(value)) {
+                    throw new IOException("Minecraft 1.20.1 uses the legacy NeoForge Maven artifact");
+                }
                 return parts[1] + "." + (parts.length == 3 ? parts[2] : "0") + ".";
             }
         }
         if (value.matches("[0-9]{2,}\\.[0-9]+(?:\\.[0-9]+)?")) {
-            return value + ".";
+            // Year-based NeoForge coordinates include all three numeric game
+            // components before the loader build (e.g. 26.3.0.118 for MC 26.3).
+            return value + (value.indexOf('.') == value.lastIndexOf('.') ? ".0." : ".");
         }
         throw new IOException("Minecraft version has no verified NeoForge coordinate mapping");
     }
