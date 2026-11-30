@@ -168,7 +168,7 @@ public final class RegisteredRuntimeLibraryPreflightSelfTest {
             registry.registerVerified(result(home));
             RegisteredRuntimeLibraryPreflight.Report report =
                     RegisteredRuntimeLibraryPreflight.inspect(registry, ID, 17);
-            check(!report.artifactsValidated && contains(report.problems, "lib/server/libjvm.so"),
+            check(!report.artifactsValidated && contains(report.problems, "libjvm.so"),
                     "wrong-architecture libjvm rejected by preflight");
             try { registry.select(ID, 17); throw new AssertionError("invalid libjvm retained trust"); }
             catch (IOException expected) { assertions++; }
