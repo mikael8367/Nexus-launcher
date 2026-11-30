@@ -250,15 +250,29 @@ public final class RuntimeRegistry {
             for (File child : children) hashNode(rootHome, child, digest, counts);
         } else if (node.isFile()) {
             long length = node.length();
-            counts[1] += length;
-            if (length < 0 || counts[1] > MAX_TREE_BYTES) throw new IOException("Runtime excede o limite de verificação.");
+            long modified = node.lastModified();
+            if (length < 0 || length > MAX_TREE_BYTES - counts[1]) {
+                throw new IOException("Runtime excede o limite de verificação.");
+            }
             updateLong(digest, length);
             InputStream in = new BufferedInputStream(new FileInputStream(node));
+            long readTotal = 0;
             try {
                 byte[] buffer = new byte[32768];
                 int read;
-                while ((read = in.read(buffer)) != -1) digest.update(buffer, 0, read);
+                while ((read = in.read(buffer)) != -1) {
+                    readTotal += read;
+                    if (readTotal > length || readTotal > MAX_TREE_BYTES - counts[1]) {
+                        throw new IOException("Arquivo mudou ou runtime excedeu o limite durante a verificação.");
+                    }
+                    digest.update(buffer, 0, read);
+                }
             } finally { in.close(); }
+            if (readTotal != length || node.length() != length || node.lastModified() != modified
+                    || !node.getCanonicalPath().equals(node.getAbsolutePath())) {
+                throw new IOException("Arquivo mudou durante a verificação do runtime.");
+            }
+            counts[1] += readTotal;
         } else {
             throw new IOException("Tipo de arquivo não suportado no runtime.");
         }
@@ -287,13 +301,24 @@ public final class RuntimeRegistry {
     }
 
     private static String readUtf8(File file) throws IOException {
+        long length = file.length();
+        long modified = file.lastModified();
+        if (length <= 0 || length > 65536) throw new IOException("Arquivo release excede o limite.");
         ByteArrayOutputStreamCompat output = new ByteArrayOutputStreamCompat();
         FileInputStream in = new FileInputStream(file);
+        int total = 0;
         try {
             byte[] buffer = new byte[4096];
             int count;
-            while ((count = in.read(buffer)) != -1) output.write(buffer, 0, count);
+            while ((count = in.read(buffer)) != -1) {
+                total += count;
+                if (total > 65536) throw new IOException("Arquivo release excede o limite.");
+                output.write(buffer, 0, count);
+            }
         } finally { in.close(); }
+        if (total != length || file.length() != length || file.lastModified() != modified) {
+            throw new IOException("Arquivo release mudou durante a leitura.");
+        }
         return new String(output.toByteArray(), UTF8);
     }
 

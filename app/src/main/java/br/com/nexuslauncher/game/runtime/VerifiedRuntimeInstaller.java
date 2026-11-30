@@ -322,14 +322,25 @@ public final class VerifiedRuntimeInstaller {
     private static void validateRuntime(File home, int expectedMajor) throws IOException {
         File release = new File(home, "release");
         if (!release.isFile() || release.length() > 65536) throw new IOException("Runtime sem arquivo release válido.");
-        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        long releaseLength = release.length();
+        long releaseModified = release.lastModified();
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream((int) releaseLength);
         FileInputStream in = new FileInputStream(release);
+        int total = 0;
         try {
             byte[] buffer = new byte[4096];
             int count;
-            while ((count = in.read(buffer)) != -1) bytes.write(buffer, 0, count);
+            while ((count = in.read(buffer)) != -1) {
+                total += count;
+                if (total > 65536) throw new IOException("Arquivo release excede o limite.");
+                bytes.write(buffer, 0, count);
+            }
         } finally {
             in.close();
+        }
+        if (total != releaseLength || release.length() != releaseLength
+                || release.lastModified() != releaseModified) {
+            throw new IOException("Arquivo release mudou durante a validação.");
         }
         String text = new String(bytes.toByteArray(), "UTF-8");
         Matcher matcher = JAVA_VERSION.matcher(text);
