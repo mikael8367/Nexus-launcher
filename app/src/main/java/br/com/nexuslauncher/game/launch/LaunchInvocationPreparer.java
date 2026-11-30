@@ -28,6 +28,8 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 
 /**
  * Safely prepares a vanilla-style invocation from installed official launcher metadata.
@@ -39,6 +41,14 @@ import java.util.regex.Pattern;
 public final class LaunchInvocationPreparer {
     private static final Charset UTF8 = Charset.forName("UTF-8");
     private static final int MAX_JSON = 4 * 1024 * 1024, MAX_LIBRARIES = 4096;
+    // Integrity work is bounded: 1 GiB per client/library/asset object, 2 GiB across
+    // classpath library reads, 1 GiB across native archive reads, a 4 MiB index, 100,000 assets,
+    // and 4 GiB total unique asset bytes per preparation.
+    private static final long MAX_CHECKED_ARTIFACT = 1024L * 1024L * 1024L;
+    private static final long MAX_LIBRARY_BYTES = 2L * 1024L * 1024L * 1024L;
+    private static final long MAX_NATIVE_ARCHIVE_BYTES = 1024L * 1024L * 1024L;
+    private static final long MAX_ASSET_BYTES = 4L * 1024L * 1024L * 1024L;
+    private static final int MAX_ASSET_OBJECTS = 100000;
     private static final int MAX_ARGUMENTS = 4096, MAX_ARGUMENT_LENGTH = 16384, MAX_DEPTH = 16;
     private static final Pattern PLACEHOLDER = Pattern.compile("\\$\\{([^}]+)}");
     private static final Pattern ID = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._+-]{0,127}");
@@ -68,15 +78,21 @@ public final class LaunchInvocationPreparer {
         String assetId = assetIndex == null ? null : assetIndex.optString("id", null);
         if (assetId == null || !ID.matcher(assetId).matches()) throw new IOException("Missing or invalid assetIndex id");
         File indexFile = contained(assets, new File(new File(assets, "indexes"), assetId + ".json"), "asset index");
-        requireFile(indexFile, "asset index");
-        readJson(indexFile, "asset index");
+        verifyArtifact(indexFile, assetIndex, "asset index", MAX_JSON, false);
+        JSONObject parsedAssetIndex = readJson(indexFile, "asset index");
+        verifyAssetObjects(parsedAssetIndex, assets);
 
         String inheritedGame = metadata.optString("inheritsFrom", null);
         String defaultJarId = inheritedGame == null || inheritedGame.length() == 0 ? id : inheritedGame;
         String jarId = metadata.optString("jar", defaultJarId);
         validId(jarId);
         File client = contained(versions, new File(new File(versions, jarId), jarId + ".jar"), "client jar");
-        requireFile(client, "client jar");
+        JSONObject downloads = metadata.optJSONObject("downloads");
+        if (metadata.has("downloads") && downloads == null) throw new IOException("Malformed client downloads metadata");
+        JSONObject clientInfo = downloads == null ? null : downloads.optJSONObject("client");
+        if (downloads != null && downloads.has("client") && clientInfo == null)
+            throw new IOException("Malformed client artifact metadata");
+        verifyArtifact(client, clientInfo, "client jar", MAX_CHECKED_ARTIFACT, false);
 
         List<File> jars = libraryFiles(metadata, libraries, r.platform, r.features);
         jars.add(0, client);
@@ -202,15 +218,25 @@ public final class LaunchInvocationPreparer {
         JSONArray list=m.optJSONArray("libraries");
         if(list==null || list.length()==0 || list.length()>MAX_LIBRARIES) throw new IOException("No valid library list");
         List<File> result=new ArrayList<File>(); Set<String> seen=new LinkedHashSet<String>();
+        long totalLibraryBytes = 0;
         for(int i=0;i<list.length();i++) {
             JSONObject lib=list.optJSONObject(i); if(lib==null) throw new IOException("Malformed library entry");
             if(!rules(lib.optJSONArray("rules"),platform,features)) continue;
-            JSONObject dl=lib.optJSONObject("downloads"), art=dl==null?null:dl.optJSONObject("artifact");
+            JSONObject dl=lib.optJSONObject("downloads");
+            if (lib.has("downloads") && dl == null) throw new IOException("Malformed library downloads metadata");
+            JSONObject art=dl==null?null:dl.optJSONObject("artifact");
+            if (dl != null && dl.has("artifact") && art == null) throw new IOException("Malformed library artifact metadata");
             String path=art==null?null:art.optString("path",null);
             if(path==null) path=maven(lib.optString("name",null),null);
             if(path==null) { if(nativeClassifier(lib,platform)!=null) continue; throw new IOException("Library artifact path is missing"); }
-            File f=relativeFile(root,path,"library artifact"); requireFile(f,"library artifact");
-            String cp=f.getCanonicalPath(); if(seen.add(cp)) result.add(f);
+            File f=relativeFile(root,path,"library artifact");
+            long length = f.length();
+            if (length > MAX_LIBRARY_BYTES - totalLibraryBytes)
+                throw new IOException("Classpath library reads exceed total integrity size limit");
+            totalLibraryBytes += length;
+            verifyArtifact(f, art, "library artifact", MAX_CHECKED_ARTIFACT, false);
+            String cp=f.getCanonicalPath();
+            if(seen.add(cp)) result.add(f);
         }
         if(result.isEmpty()) throw new IOException("No compatible installed libraries");
         return result;
@@ -219,16 +245,25 @@ public final class LaunchInvocationPreparer {
     private static void validateNatives(JSONObject m,File libs,File nativeDir,List<File> extracted,
                                         Platform p,Map<String,Boolean> features) throws IOException {
         JSONArray list=m.optJSONArray("libraries"); boolean required=false;
+        long totalNativeArchiveBytes = 0;
         for(int i=0;list!=null && i<list.length();i++) {
             JSONObject lib=list.optJSONObject(i); if(lib==null || !rules(lib.optJSONArray("rules"),p,features)) continue;
             String classifier=nativeClassifier(lib,p); if(classifier==null) continue; required=true;
-            JSONObject dl=lib.optJSONObject("downloads"), cls=dl==null?null:dl.optJSONObject("classifiers");
+            JSONObject dl=lib.optJSONObject("downloads");
+            if (lib.has("downloads") && dl == null) throw new IOException("Malformed native downloads metadata");
+            JSONObject cls=dl==null?null:dl.optJSONObject("classifiers");
+            if (dl != null && dl.has("classifiers") && cls == null) throw new IOException("Malformed native classifiers metadata");
             JSONObject item=cls==null?null:cls.optJSONObject(classifier);
+            if (cls != null && cls.has(classifier) && item == null) throw new IOException("Malformed native artifact metadata");
             String path=item==null?null:item.optString("path",null);
             if(path==null) path=maven(lib.optString("name",null),classifier);
             if(path==null) throw new IOException("Required native classifier missing");
             File nativeJar=relativeFile(libs,path,"native artifact");
-            requireFile(nativeJar,"native library artifact");
+            long archiveLength = nativeJar.length();
+            if (archiveLength > MAX_NATIVE_ARCHIVE_BYTES - totalNativeArchiveBytes)
+                throw new IOException("Native archives exceed total integrity size limit");
+            totalNativeArchiveBytes += archiveLength;
+            verifyArtifact(nativeJar, item, "native library artifact", MAX_CHECKED_ARTIFACT, false);
             verifyNativeArchive(nativeJar);
         }
         List<File> checked=new ArrayList<File>(); Set<String> unique=new HashSet<String>();
@@ -411,7 +446,102 @@ public final class LaunchInvocationPreparer {
         String[] pieces=relative.split("/",-1);for(String p:pieces)if(p.isEmpty()||".".equals(p)||"..".equals(p))throw new IOException("Unsafe "+label+" path");
         return contained(root,new File(root,relative),label);
     }
-    private static void requireFile(File f,String label)throws IOException {if(!f.isFile()||f.length()<=0)throw new IOException("Missing or empty "+label);}
+    /** Missing legacy checksum metadata is tolerated; partial, malformed or mismatching metadata is not. */
+    private static void verifyArtifact(File file, JSONObject descriptor, String label, long maximum,
+                                       boolean allowEmpty) throws IOException {
+        if (file == null || !file.isFile()) throw new IOException("Missing " + label);
+        long actualLength = file.length();
+        if ((!allowEmpty && actualLength <= 0) || actualLength > maximum)
+            throw new IOException(label + " is empty or exceeds the integrity size limit");
+        if (descriptor == null) return;
+        boolean hasHash = descriptor.has("sha1"), hasSize = descriptor.has("size");
+        if (!hasHash && !hasSize) return;
+        if (!hasHash || !hasSize) throw new IOException("Incomplete integrity metadata for " + label);
+        Object hashValue = descriptor.opt("sha1");
+        if (!(hashValue instanceof String) || !((String) hashValue).matches("(?i)[0-9a-f]{40}"))
+            throw new IOException("Malformed SHA-1 metadata for " + label);
+        long expectedSize = metadataSize(descriptor.opt("size"), label);
+        if ((!allowEmpty && expectedSize == 0) || expectedSize > maximum)
+            throw new IOException("Declared size for " + label + " exceeds integrity limits");
+        if (actualLength != expectedSize) throw new IOException("Size mismatch for " + label);
+        verifySha1(file, (String) hashValue, expectedSize, maximum, label);
+    }
+
+    private static long metadataSize(Object value, String label) throws IOException {
+        if (!(value instanceof Number) || !value.toString().matches("[0-9]{1,19}"))
+            throw new IOException("Malformed size metadata for " + label);
+        try { return Long.parseLong(value.toString()); }
+        catch (NumberFormatException e) { throw new IOException("Invalid size metadata for " + label, e); }
+    }
+
+    private static void verifyAssetObjects(JSONObject index, File assets) throws IOException {
+        JSONObject objects = index.optJSONObject("objects");
+        if (objects == null || objects.length() > MAX_ASSET_OBJECTS)
+            throw new IOException("Asset index has no valid objects map or exceeds object limit");
+        Map<String, Long> verified = new HashMap<String, Long>();
+        long total = 0;
+        JSONArray names = objects.names();
+        for (int i = 0; i < objects.length(); i++) {
+            String key = names.optString(i, null);
+            JSONObject entry = key == null ? null : objects.optJSONObject(key);
+            if (key == null || key.length() == 0 || key.length() > 4096 || entry == null)
+                throw new IOException("Malformed asset index entry");
+            boolean hasHash = entry.has("hash"), hasSize = entry.has("size");
+            if (!hasHash || !hasSize) throw new IOException("Incomplete integrity metadata for asset object");
+            Object hashValue = entry.opt("hash");
+            if (!(hashValue instanceof String) || !((String) hashValue).matches("(?i)[0-9a-f]{40}"))
+                throw new IOException("Malformed SHA-1 for asset object");
+            String hash = ((String) hashValue).toLowerCase(Locale.US);
+            long size = metadataSize(entry.opt("size"), "asset object");
+            if (size > MAX_CHECKED_ARTIFACT) throw new IOException("Asset object exceeds integrity size limit");
+            Long prior = verified.get(hash);
+            if (prior != null) {
+                if (prior.longValue() != size) throw new IOException("Conflicting sizes for asset object hash");
+                continue;
+            }
+            if (size > MAX_ASSET_BYTES - total) throw new IOException("Asset objects exceed total integrity size limit");
+            File object = relativeFile(assets, "objects/" + hash.substring(0, 2) + "/" + hash, "asset object");
+            verifySha1(object, hash, size, MAX_CHECKED_ARTIFACT, "asset object");
+            verified.put(hash, Long.valueOf(size));
+            total += size;
+        }
+    }
+
+    private static void verifySha1(File file, String expectedHash, long expectedSize, long maximum,
+                                   String label) throws IOException {
+        if (file == null || !file.isFile()) throw new IOException("Missing " + label);
+        if (expectedSize > maximum || file.length() != expectedSize)
+            throw new IOException("Size mismatch or limit exceeded for " + label);
+        final MessageDigest digest;
+        try { digest = MessageDigest.getInstance("SHA-1"); }
+        catch (NoSuchAlgorithmException e) { throw new IOException("SHA-1 is unavailable", e); }
+        FileInputStream in = new FileInputStream(file);
+        long count = 0;
+        byte[] buffer = new byte[32768];
+        try {
+            int read;
+            while ((read = in.read(buffer)) != -1) {
+                count += read;
+                if (count > maximum || count > expectedSize)
+                    throw new IOException(label + " changed or exceeds integrity limit while reading");
+                digest.update(buffer, 0, read);
+            }
+        } finally { in.close(); }
+        if (count != expectedSize || !toHex(digest.digest()).equalsIgnoreCase(expectedHash))
+            throw new IOException("SHA-1 mismatch for " + label);
+    }
+
+    private static String toHex(byte[] bytes) {
+        char[] digits = "0123456789abcdef".toCharArray();
+        char[] out = new char[bytes.length * 2];
+        for (int i = 0; i < bytes.length; i++) {
+            int value = bytes[i] & 255;
+            out[i * 2] = digits[value >>> 4];
+            out[i * 2 + 1] = digits[value & 15];
+        }
+        return new String(out);
+    }
+
     private static String join(List<File> files,String separator)throws IOException {
         if(files.isEmpty())throw new IOException("Classpath is empty");StringBuilder out=new StringBuilder();
         for(File f:files){if(out.length()>0)out.append(separator);out.append(f.getCanonicalPath());}return out.toString();
