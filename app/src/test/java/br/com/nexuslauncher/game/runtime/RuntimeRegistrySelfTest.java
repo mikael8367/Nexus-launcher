@@ -25,6 +25,7 @@ public final class RuntimeRegistrySelfTest {
     public static void main(String[] args) throws Exception {
         testDiscoverySelectionAndVersionGates();
         testTamperingAndPermissions();
+        testReleaseSizeLimits();
         testSymlinkAndTraversal();
         testInstallerArchiveValidation();
         testManagerQueueCancellationAndCallbackExecutor();
@@ -92,6 +93,22 @@ public final class RuntimeRegistrySelfTest {
             RuntimeRegistry.Entry entry = new RuntimeRegistry(bad, 35, true).discover().get(0);
             check(!entry.validatedForUse && !entry.problems.isEmpty(), "malformed release version rejected");
         } finally { deleteTree(bad); }
+    }
+
+    private static void testReleaseSizeLimits() throws Exception {
+        File root = temp("oversized-release");
+        try {
+            File home = makeRuntime(root, ID, 17);
+            byte[] oversized = new byte[65537];
+            java.util.Arrays.fill(oversized, (byte) 'A');
+            writeBytes(new File(home, "release"), oversized);
+            RuntimeRegistry.Entry entry = new RuntimeRegistry(root, 35, true).discover().get(0);
+            check(!entry.validatedForUse && !entry.problems.isEmpty(),
+                    "registry rejects oversized release metadata");
+            expectInvocationIOException(() -> invokeInstaller("validateRuntime",
+                    new Class<?>[] {File.class, int.class}, home, 17),
+                    "installer rejects oversized release metadata");
+        } finally { deleteTree(root); }
     }
 
     private static void testSymlinkAndTraversal() throws Exception {
