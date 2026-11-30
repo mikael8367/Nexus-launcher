@@ -78,18 +78,25 @@ public final class AndroidJliLaunchService extends Service {
                 runtimeId, requiredJavaMajor, independentlyTrustedLibJliSha256, argv, manifest);
         JliLaunchBridge.validate(request.libJli, request.digest, request.argv);
         File home = request.home;
-        File appFiles = context.getFilesDir().getCanonicalFile();
+        Context appContext = context.getApplicationContext();
+        if (appContext == null) appContext = context;
+        File appFiles = appContext.getFilesDir().getCanonicalFile();
         String prefix = appFiles.getPath() + File.separator;
         if (!home.getPath().startsWith(prefix)) {
             throw new IOException("O runtime precisa estar no armazenamento privado do aplicativo.");
         }
-        final RequestConnection connection = new RequestConnection(context.getApplicationContext(),
-                callbackExecutor, callback);
-        Intent intent = new Intent(context, AndroidJliLaunchService.class);
-        if (!context.getApplicationContext().bindService(intent, connection, Context.BIND_AUTO_CREATE)) {
+        final RequestConnection connection = new RequestConnection(appContext, callbackExecutor, callback);
+        // Prepare all parcel/callback state before binding, so setup failures cannot leak a bound
+        // service. The connection serializes bind completion against onServiceConnected().
+        connection.setRequest(home, request.libJli, request.digest, request.argv);
+        Intent intent = new Intent(appContext, AndroidJliLaunchService.class);
+        final boolean bound;
+        try {
+            bound = connection.bind(intent);
+        } catch (RuntimeException bindFailure) {
             throw new IOException("Não foi possível iniciar o processo isolado de JLI.");
         }
-        connection.setRequest(home, request.libJli, request.digest, request.argv);
+        if (!bound) throw new IOException("Não foi possível iniciar o processo isolado de JLI.");
     }
 
     private static boolean supportsArm64() {
@@ -160,13 +167,19 @@ public final class AndroidJliLaunchService extends Service {
     }
 
     private boolean isDedicatedServiceProcess() {
-        ActivityManager manager = (ActivityManager) getSystemService(ACTIVITY_SERVICE);
-        if (manager == null) return false;
-        List<ActivityManager.RunningAppProcessInfo> processes = manager.getRunningAppProcesses();
-        if (processes == null) return false;
-        String expected = getPackageName() + ":jli_runtime";
-        for (ActivityManager.RunningAppProcessInfo process : processes) {
-            if (process.pid == android.os.Process.myPid()) return expected.equals(process.processName);
+        try {
+            ActivityManager manager = (ActivityManager) getSystemService(ACTIVITY_SERVICE);
+            if (manager == null) return false;
+            List<ActivityManager.RunningAppProcessInfo> processes = manager.getRunningAppProcesses();
+            if (processes == null) return false;
+            String expected = getPackageName() + ":jli_runtime";
+            for (ActivityManager.RunningAppProcessInfo process : processes) {
+                if (process != null && process.pid == android.os.Process.myPid()) {
+                    return expected.equals(process.processName);
+                }
+            }
+        } catch (SecurityException unavailable) {
+            return false;
         }
         return false;
     }
@@ -174,7 +187,7 @@ public final class AndroidJliLaunchService extends Service {
     private static void sendResult(Messenger target, int result, boolean failure) {
         if (target == null) return;
         try { target.send(Message.obtain(null, MSG_RESULT, result, failure ? 1 : 0)); }
-        catch (RemoteException ignored) { }
+        catch (RemoteException | RuntimeException ignored) { }
     }
 
     @Override public void onDestroy() {
@@ -189,13 +202,14 @@ public final class AndroidJliLaunchService extends Service {
         private final Executor callbackExecutor;
         private final Callback callback;
         private final AtomicBoolean completed = new AtomicBoolean(false);
+        private final AtomicBoolean callbackDispatched = new AtomicBoolean(false);
         private final Handler mainHandler = new Handler(Looper.getMainLooper());
         private final Runnable connectionTimeout = new Runnable() {
             @Override public void run() {
                 finish(null, new IOException("O processo JLI não conectou a tempo."));
             }
         };
-        private volatile boolean bound = true;
+        private volatile boolean bound;
         private volatile Messenger remote;
         private volatile Messenger response;
         private IBinder remoteBinder;
@@ -207,6 +221,16 @@ public final class AndroidJliLaunchService extends Service {
 
         RequestConnection(Context context, Executor callbackExecutor, Callback callback) {
             this.context = context; this.callbackExecutor = callbackExecutor; this.callback = callback;
+        }
+        synchronized boolean bind(Intent intent) {
+            boolean didBind = context.bindService(intent, this, Context.BIND_AUTO_CREATE);
+            if (!didBind) return false;
+            bound = true;
+            if (remote == null && !completed.get()
+                    && !mainHandler.postDelayed(connectionTimeout, CONNECTION_TIMEOUT_MILLIS)) {
+                finish(null, new IOException("Não foi possível monitorar a conexão com o processo JLI."));
+            }
+            return true;
         }
         synchronized void setRequest(File runtimeHome, File runtimeLibJli, String trustedDigest,
                 String[] arguments) {
@@ -223,7 +247,6 @@ public final class AndroidJliLaunchService extends Service {
                 }
             });
             if (remote != null) sendRequest();
-            else mainHandler.postDelayed(connectionTimeout, CONNECTION_TIMEOUT_MILLIS);
         }
         @Override public synchronized void onServiceConnected(ComponentName name, IBinder binder) {
             mainHandler.removeCallbacks(connectionTimeout);
@@ -239,7 +262,7 @@ public final class AndroidJliLaunchService extends Service {
             };
             try {
                 binder.linkToDeath(recipient, 0);
-            } catch (RemoteException alreadyDead) {
+            } catch (RemoteException | RuntimeException alreadyDead) {
                 finish(null, new IOException("O processo JLI terminou antes de aceitar a solicitação."));
                 return;
             }
@@ -270,7 +293,9 @@ public final class AndroidJliLaunchService extends Service {
             data.putBoolean(KEY_EXPLICIT_OPT_IN, true);
             message.setData(data);
             try { remote.send(message); }
-            catch (RemoteException error) { finish(null, new IOException("Processo JLI indisponível.")); }
+            catch (RemoteException | RuntimeException error) {
+                finish(null, new IOException("Processo JLI indisponível."));
+            }
             home = null;
         }
         @Override public void onServiceDisconnected(ComponentName name) {
@@ -293,13 +318,21 @@ public final class AndroidJliLaunchService extends Service {
             }
             if (bound) {
                 bound = false;
-                try { context.unbindService(this); } catch (IllegalArgumentException ignored) { }
+                try { context.unbindService(this); } catch (RuntimeException ignored) { }
             }
+            Runnable delivery = new Runnable() {
+                @Override public void run() {
+                    if (callbackDispatched.compareAndSet(false, true)) callback.onComplete(result, error);
+                }
+            };
             try {
-                callbackExecutor.execute(new Runnable() {
-                    @Override public void run() { callback.onComplete(result, error); }
-                });
-            } catch (RuntimeException ignored) { }
+                callbackExecutor.execute(delivery);
+            } catch (RuntimeException rejected) {
+                // A rejected/shutdown executor must not silently lose the terminal result. Fall
+                // back to the main looper, and preserve exactly-once delivery if execute() ran
+                // inline before throwing.
+                if (!mainHandler.post(delivery)) delivery.run();
+            }
         }
     }
 }

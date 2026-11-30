@@ -37,10 +37,17 @@ final class RegisteredJliLaunchGate {
     static LaunchSpec prepare(RuntimeRegistry registry, String runtimeId, int requiredJavaMajor,
             String trustedLibJliSha256, String[] argv, RuntimeDependencyManifest manifest) throws IOException {
         if (registry == null) throw new IOException("Registro de runtimes ausente.");
+        if (runtimeId == null || runtimeId.length() == 0
+                || (requiredJavaMajor != 8 && requiredJavaMajor != 17 && requiredJavaMajor != 21)) {
+            throw new IOException("Runtime ou versão Java solicitada inválida.");
+        }
         if (!SHA256.matcher(trustedLibJliSha256 == null ? "" : trustedLibJliSha256).matches()) {
             throw new IOException("É obrigatório fornecer o SHA-256 confiável do próprio libjli.so.");
         }
-        validateArguments(argv);
+        // Snapshot before validation: callers may retain and mutate their argv array while the
+        // potentially long filesystem preflight/hash is running.
+        String[] arguments = argv == null ? null : argv.clone();
+        validateArguments(arguments);
         if (manifest == null) throw new IOException("Manifesto de dependências ausente.");
 
         RuntimeDependencyManifestPreflight.RegisteredReport manifestCheck =
@@ -83,7 +90,7 @@ final class RegisteredJliLaunchGate {
         File javaPath = new File(home, "bin/java").getAbsoluteFile();
         File java = javaPath.getCanonicalFile();
         if (!javaPath.equals(java) || !java.isFile() || !java.canExecute()
-                || !java.getPath().equals(argv[0])) {
+                || !java.getPath().equals(arguments[0])) {
             throw new IOException("argv[0] precisa apontar para bin/java regular do runtime selecionado.");
         }
 
@@ -103,7 +110,7 @@ final class RegisteredJliLaunchGate {
                 || !sameDigest(entry.sourceArchiveSha256, after.sourceArchiveSha256)) {
             throw new IOException("Runtime mudou durante a validação para JLI; solicitação recusada.");
         }
-        return new LaunchSpec(home, jli, expected, argv.clone());
+        return new LaunchSpec(home, jli, expected, arguments);
     }
 
     private static void validateArguments(String[] argv) throws IOException {
