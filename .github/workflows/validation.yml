@@ -22,3 +22,7 @@ jobs:
           java-version: '8'
       - name: Run standalone tests (no APK task)
         run: sh scripts/run-jdk8-self-tests.sh
+      - name: Run registered-runtime host tests (no Android SDK)
+        run: sh scripts/test-runtime-preflight-host.sh
+      - name: Run JLI host tests with local fakes
+        run: sh scripts/test-jli-host.sh
