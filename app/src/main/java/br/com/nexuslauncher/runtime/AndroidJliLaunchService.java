@@ -16,6 +16,7 @@ import android.os.Message;
 import android.os.Messenger;
 import android.os.RemoteException;
 
+import br.com.nexuslauncher.game.runtime.RuntimeDependencyManifest;
 import br.com.nexuslauncher.game.runtime.RuntimeRegistry;
 
 import java.io.File;
@@ -48,10 +49,23 @@ public final class AndroidJliLaunchService extends Service {
     public static void launch(Context context, RuntimeRegistry registry, String runtimeId,
             int requiredJavaMajor, String independentlyTrustedLibJliSha256, String[] argv,
             boolean allowRiskOfProcessExit, Executor callbackExecutor, Callback callback) throws IOException {
+        launch(context, registry, runtimeId, requiredJavaMajor, independentlyTrustedLibJliSha256,
+                argv, null, allowRiskOfProcessExit, callbackExecutor, callback);
+    }
+
+    /** The caller supplies an independently sourced manifest; a matching inventory does not
+     * authenticate its provenance or prove that Android execution is safe. */
+    public static void launch(Context context, RuntimeRegistry registry, String runtimeId,
+            int requiredJavaMajor, String independentlyTrustedLibJliSha256, String[] argv,
+            RuntimeDependencyManifest manifest, boolean allowRiskOfProcessExit,
+            Executor callbackExecutor, Callback callback) throws IOException {
         if (context == null || registry == null || callbackExecutor == null || callback == null) {
             throw new IllegalArgumentException("Context, registry e callback são obrigatórios.");
         }
         if (!allowRiskOfProcessExit) throw new IOException("JLI_Launch está desativado por padrão.");
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            throw new IOException("O pré-voo do runtime precisa ser iniciado fora da thread principal.");
+        }
         if (Build.VERSION.SDK_INT < 23 || !supportsArm64()) {
             throw new IOException("A execução JLI exige Android API 23+ e arm64-v8a.");
         }
@@ -61,7 +75,7 @@ public final class AndroidJliLaunchService extends Service {
         // Fail closed before binding: only a registered runtime that passes the ELF/tree preflight
         // can reach the isolated process. The report's actual libjli path handles JDK/JRE layouts.
         RegisteredJliLaunchGate.LaunchSpec request = RegisteredJliLaunchGate.prepare(registry,
-                runtimeId, requiredJavaMajor, independentlyTrustedLibJliSha256, argv);
+                runtimeId, requiredJavaMajor, independentlyTrustedLibJliSha256, argv, manifest);
         JliLaunchBridge.validate(request.libJli, request.digest, request.argv);
         File home = request.home;
         File appFiles = context.getFilesDir().getCanonicalFile();
@@ -184,6 +198,8 @@ public final class AndroidJliLaunchService extends Service {
         private volatile boolean bound = true;
         private volatile Messenger remote;
         private volatile Messenger response;
+        private IBinder remoteBinder;
+        private IBinder.DeathRecipient deathRecipient;
         private File home;
         private File libJli;
         private String digest;
@@ -201,6 +217,8 @@ public final class AndroidJliLaunchService extends Service {
                     if (message.what == MSG_RESULT) {
                         finish(message.arg1, message.arg2 == 0 ? null
                                 : new IOException("O processo JLI recusou ou não concluiu a solicitação."));
+                    } else {
+                        finish(null, new IOException("O processo JLI retornou uma resposta inválida."));
                     }
                 }
             });
@@ -209,8 +227,36 @@ public final class AndroidJliLaunchService extends Service {
         }
         @Override public synchronized void onServiceConnected(ComponentName name, IBinder binder) {
             mainHandler.removeCallbacks(connectionTimeout);
+            if (completed.get()) return;
+            if (binder == null) {
+                finish(null, new IOException("O serviço JLI não forneceu uma conexão."));
+                return;
+            }
+            final IBinder.DeathRecipient recipient = new IBinder.DeathRecipient() {
+                @Override public void binderDied() {
+                    finish(null, new IOException("O processo JLI terminou sem retornar um resultado."));
+                }
+            };
+            try {
+                binder.linkToDeath(recipient, 0);
+            } catch (RemoteException alreadyDead) {
+                finish(null, new IOException("O processo JLI terminou antes de aceitar a solicitação."));
+                return;
+            }
+            if (completed.get()) {
+                try { binder.unlinkToDeath(recipient, 0); } catch (RuntimeException ignored) { }
+                return;
+            }
+            remoteBinder = binder;
+            deathRecipient = recipient;
             remote = new Messenger(binder);
             if (home != null) sendRequest();
+        }
+        @Override public void onBindingDied(ComponentName name) {
+            finish(null, new IOException("A conexão com o processo JLI foi encerrada."));
+        }
+        @Override public void onNullBinding(ComponentName name) {
+            finish(null, new IOException("O serviço JLI não forneceu uma conexão."));
         }
         private void sendRequest() {
             if (home == null || libJli == null || remote == null || completed.get()) return;
@@ -233,6 +279,18 @@ public final class AndroidJliLaunchService extends Service {
         private void finish(final Integer result, final IOException error) {
             if (!completed.compareAndSet(false, true)) return;
             mainHandler.removeCallbacks(connectionTimeout);
+            IBinder binder;
+            IBinder.DeathRecipient recipient;
+            synchronized (this) {
+                binder = remoteBinder;
+                recipient = deathRecipient;
+                remoteBinder = null;
+                deathRecipient = null;
+                remote = null;
+            }
+            if (binder != null && recipient != null) {
+                try { binder.unlinkToDeath(recipient, 0); } catch (RuntimeException ignored) { }
+            }
             if (bound) {
                 bound = false;
                 try { context.unbindService(this); } catch (IllegalArgumentException ignored) { }

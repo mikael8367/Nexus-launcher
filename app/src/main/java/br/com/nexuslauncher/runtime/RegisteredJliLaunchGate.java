@@ -1,6 +1,8 @@
 package br.com.nexuslauncher.runtime;
 
 import br.com.nexuslauncher.game.runtime.RegisteredRuntimeLibraryPreflight;
+import br.com.nexuslauncher.game.runtime.RuntimeDependencyManifest;
+import br.com.nexuslauncher.game.runtime.RuntimeDependencyManifestPreflight;
 import br.com.nexuslauncher.game.runtime.RuntimeRegistry;
 
 import java.io.File;
@@ -17,13 +19,47 @@ final class RegisteredJliLaunchGate {
 
     private RegisteredJliLaunchGate() { }
 
+    /**
+     * Legacy callers without a manifest are deliberately denied. This preserves source
+     * compatibility while preventing a caller from silently skipping the independent inventory
+     * check. A missing manifest rejects the request without revoking registry authorization.
+     */
     static LaunchSpec prepare(RuntimeRegistry registry, String runtimeId, int requiredJavaMajor,
             String trustedLibJliSha256, String[] argv) throws IOException {
+        return prepare(registry, runtimeId, requiredJavaMajor, trustedLibJliSha256, argv, null);
+    }
+
+    /**
+     * Prepares a JLI handoff only after both independent checks pass: the caller-supplied manifest
+     * matches the registered tree, and the separately trusted libjli digest matches the selected
+     * library. The manifest is an inventory, never an authority for origin or execution.
+     */
+    static LaunchSpec prepare(RuntimeRegistry registry, String runtimeId, int requiredJavaMajor,
+            String trustedLibJliSha256, String[] argv, RuntimeDependencyManifest manifest) throws IOException {
         if (registry == null) throw new IOException("Registro de runtimes ausente.");
         if (!SHA256.matcher(trustedLibJliSha256 == null ? "" : trustedLibJliSha256).matches()) {
             throw new IOException("É obrigatório fornecer o SHA-256 confiável do próprio libjli.so.");
         }
         validateArguments(argv);
+        if (manifest == null) throw new IOException("Manifesto de dependências ausente.");
+
+        RuntimeDependencyManifestPreflight.RegisteredReport manifestCheck =
+                RuntimeDependencyManifestPreflight.inspectRegistered(registry, runtimeId,
+                        requiredJavaMajor, manifest);
+        if (!manifestCheck.manifestMatched || manifestCheck.registeredEntry == null
+                || manifestCheck.manifestReport == null) {
+            String detail = manifestCheck.problem == null ? "manifesto não validado" : manifestCheck.problem;
+            throw new IOException("Pré-voo do manifesto falhou: " + detail);
+        }
+        // Matching hashes/inventory does not attest who supplied the manifest. Keep the registry's
+        // in-process verified-install trust and the separately provisioned libjli digest mandatory.
+        if (!runtimeId.equals(manifestCheck.registeredEntry.id)
+                || manifestCheck.registeredEntry.javaMajor != requiredJavaMajor
+                || !runtimeId.equals(manifestCheck.manifestReport.runtimeId)
+                || manifestCheck.manifestReport.javaMajor != requiredJavaMajor) {
+            registry.revokeAfterPreflightFailure(runtimeId);
+            throw new IOException("O manifesto validado pertence a outro runtime.");
+        }
 
         RegisteredRuntimeLibraryPreflight.Report report =
                 RegisteredRuntimeLibraryPreflight.inspect(registry, runtimeId, requiredJavaMajor);
