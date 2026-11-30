@@ -45,8 +45,11 @@ JAVA
     "$ROOT/app/src/main/java/br/com/nexuslauncher/game/runtime/RuntimeRegistry.java" \
     "$ROOT/app/src/main/java/br/com/nexuslauncher/game/runtime/RuntimeManager.java" \
     "$ROOT/app/src/main/java/br/com/nexuslauncher/game/runtime/RegisteredRuntimeLibraryPreflight.java" \
+    "$ROOT/app/src/main/java/br/com/nexuslauncher/runtime/RegisteredJliLaunchGate.java" \
     "$ROOT/app/src/test/java/br/com/nexuslauncher/game/runtime/RuntimeRegistrySelfTest.java" \
-    "$ROOT/app/src/test/java/br/com/nexuslauncher/game/runtime/RegisteredRuntimeLibraryPreflightSelfTest.java"
+    "$ROOT/app/src/test/java/br/com/nexuslauncher/game/runtime/RegisteredRuntimeLibraryPreflightSelfTest.java" \
+    "$ROOT/app/src/test/java/br/com/nexuslauncher/runtime/RegisteredJliLaunchGateHostSelfTest.java"
 
 "$JAVA_HOME/bin/java" -cp "$CLASSES" br.com.nexuslauncher.game.runtime.RegisteredRuntimeLibraryPreflightSelfTest
 "$JAVA_HOME/bin/java" -cp "$CLASSES" br.com.nexuslauncher.game.runtime.RuntimeRegistrySelfTest
+"$JAVA_HOME/bin/java" -cp "$CLASSES" br.com.nexuslauncher.runtime.RegisteredJliLaunchGateHostSelfTest
