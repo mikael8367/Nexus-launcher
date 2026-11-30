@@ -25,5 +25,11 @@
                 <data android:scheme="msauth" android:host="br.com.nexuslauncher" android:pathPrefix="/" />
             </intent-filter>
         </activity>
+        <!-- Experimental JLI call runs outside the main launcher process. -->
+        <service
+            android:name="br.com.nexuslauncher.runtime.AndroidJliLaunchService"
+            android:exported="false"
+            android:process=":jli_runtime"
+            android:stopWithTask="false" />
     </application>
 </manifest>
