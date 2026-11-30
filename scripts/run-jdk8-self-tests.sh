@@ -19,7 +19,10 @@ javac -source 1.8 -target 1.8 -encoding UTF-8 -d "$CLASSES" \
     "$ROOT/app/src/main/java/br/com/nexuslauncher/game/launch/LaunchCommandPlan.java" \
     "$ROOT/app/src/test/java/br/com/nexuslauncher/game/launch/LaunchCommandPlanSelfTest.java" \
     "$ROOT/app/src/main/java/br/com/nexuslauncher/game/validation/ArtifactIntegrityAuditor.java" \
-    "$ROOT/app/src/test/java/br/com/nexuslauncher/game/validation/ArtifactIntegrityAuditorSelfTest.java"
+    "$ROOT/app/src/test/java/br/com/nexuslauncher/game/validation/ArtifactIntegrityAuditorSelfTest.java" \
+    "$ROOT/app/src/main/java/br/com/nexuslauncher/runtime/AndroidJvmLibraryProbe.java" \
+    "$ROOT/app/src/test/java/br/com/nexuslauncher/runtime/AndroidJvmLibraryProbeSelfTest.java"
 
 java -cp "$CLASSES" br.com.nexuslauncher.game.launch.LaunchCommandPlanSelfTest
 java -cp "$CLASSES" br.com.nexuslauncher.game.validation.ArtifactIntegrityAuditorSelfTest
+java -cp "$CLASSES" br.com.nexuslauncher.runtime.AndroidJvmLibraryProbeSelfTest
