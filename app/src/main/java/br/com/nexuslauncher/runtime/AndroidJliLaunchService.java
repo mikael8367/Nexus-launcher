@@ -35,6 +35,7 @@ public final class AndroidJliLaunchService extends Service {
     private static final int MSG_LAUNCH = 1;
     private static final int MSG_RESULT = 2;
     private static final String KEY_HOME = "home";
+    private static final String KEY_LIBJLI = "libjli";
     private static final String KEY_DIGEST = "digest";
     private static final String KEY_ARGV = "argv";
     private static final String KEY_EXPLICIT_OPT_IN = "explicit_opt_in";
@@ -51,38 +52,30 @@ public final class AndroidJliLaunchService extends Service {
             throw new IllegalArgumentException("Context, registry e callback são obrigatórios.");
         }
         if (!allowRiskOfProcessExit) throw new IOException("JLI_Launch está desativado por padrão.");
-        RuntimeRegistry.Entry verifiedRuntime = registry.select(runtimeId, requiredJavaMajor);
         if (Build.VERSION.SDK_INT < 23 || !supportsArm64()) {
             throw new IOException("A execução JLI exige Android API 23+ e arm64-v8a.");
         }
-        if (verifiedRuntime == null || !verifiedRuntime.validatedForUse
-                || !verifiedRuntime.deviceCompatible || verifiedRuntime.javaHome == null
-                || (verifiedRuntime.javaMajor != 8 && verifiedRuntime.javaMajor != 17
-                    && verifiedRuntime.javaMajor != 21)) {
+        if (requiredJavaMajor != 8 && requiredJavaMajor != 17 && requiredJavaMajor != 21) {
             throw new IOException("É necessário selecionar um runtime Android ARM64 verificado.");
         }
-        JliLaunchBridge.validate(new File(verifiedRuntime.javaHome, "lib/libjli.so"),
-                independentlyTrustedLibJliSha256, argv);
-        File home = verifiedRuntime.javaHome.getCanonicalFile();
+        // Fail closed before binding: only a registered runtime that passes the ELF/tree preflight
+        // can reach the isolated process. The report's actual libjli path handles JDK/JRE layouts.
+        RegisteredJliLaunchGate.LaunchSpec request = RegisteredJliLaunchGate.prepare(registry,
+                runtimeId, requiredJavaMajor, independentlyTrustedLibJliSha256, argv);
+        JliLaunchBridge.validate(request.libJli, request.digest, request.argv);
+        File home = request.home;
         File appFiles = context.getFilesDir().getCanonicalFile();
         String prefix = appFiles.getPath() + File.separator;
         if (!home.getPath().startsWith(prefix)) {
             throw new IOException("O runtime precisa estar no armazenamento privado do aplicativo.");
         }
-        File javaPath = new File(home, "bin/java").getAbsoluteFile();
-        File java = javaPath.getCanonicalFile();
-        if (!javaPath.equals(java) || !java.isFile() || !java.canExecute()
-                || !argv[0].equals(java.getPath())) {
-            throw new IOException("argv[0] precisa apontar para bin/java regular do runtime selecionado.");
-        }
-
         final RequestConnection connection = new RequestConnection(context.getApplicationContext(),
                 callbackExecutor, callback);
         Intent intent = new Intent(context, AndroidJliLaunchService.class);
         if (!context.getApplicationContext().bindService(intent, connection, Context.BIND_AUTO_CREATE)) {
             throw new IOException("Não foi possível iniciar o processo isolado de JLI.");
         }
-        connection.setRequest(home, independentlyTrustedLibJliSha256, argv);
+        connection.setRequest(home, request.libJli, request.digest, request.argv);
     }
 
     private static boolean supportsArm64() {
@@ -117,12 +110,16 @@ public final class AndroidJliLaunchService extends Service {
         try {
             String requestedHome = data.getString(KEY_HOME, "");
             File home = new File(requestedHome).getCanonicalFile();
+            String requestedJli = data.getString(KEY_LIBJLI, "");
+            File jli = new File(requestedJli).getCanonicalFile();
             File files = getFilesDir().getCanonicalFile();
             File javaPath = new File(home, "bin/java").getAbsoluteFile();
             File java = javaPath.getCanonicalFile();
             if (!home.getPath().equals(requestedHome)
                     || !home.getPath().startsWith(files.getPath() + File.separator)
-                    || !javaPath.equals(java) || !java.isFile() || !java.canExecute()) {
+                    || !javaPath.equals(java) || !java.isFile() || !java.canExecute()
+                    || !jli.getPath().equals(requestedJli) || !isInside(home, jli)
+                    || !"libjli.so".equals(jli.getName()) || !jli.isFile() || !jli.canRead()) {
                 sendResult(reply, -1, true);
                 stopSelf();
                 return;
@@ -132,14 +129,20 @@ public final class AndroidJliLaunchService extends Service {
                 sendResult(reply, -1, true); stopSelf(); return;
             }
             String[] argv = values.toArray(new String[values.size()]);
-            int result = JliLaunchBridge.launch(new File(home, "lib/libjli.so"),
-                    data.getString(KEY_DIGEST), argv);
+            int result = JliLaunchBridge.launch(jli, data.getString(KEY_DIGEST), argv);
             sendResult(reply, result, false);
         } catch (IOException | RuntimeException failure) {
             // Do not forward exception text: paths and command-line arguments can be sensitive.
             sendResult(reply, -1, true);
         }
         stopSelf();
+    }
+
+    private static boolean isInside(File root, File child) {
+        String rootPath = root.getPath();
+        String childPath = child.getPath();
+        return childPath.startsWith(rootPath.endsWith(File.separator)
+                ? rootPath : rootPath + File.separator);
     }
 
     private boolean isDedicatedServiceProcess() {
@@ -182,14 +185,17 @@ public final class AndroidJliLaunchService extends Service {
         private volatile Messenger remote;
         private volatile Messenger response;
         private File home;
+        private File libJli;
         private String digest;
         private String[] argv;
 
         RequestConnection(Context context, Executor callbackExecutor, Callback callback) {
             this.context = context; this.callbackExecutor = callbackExecutor; this.callback = callback;
         }
-        synchronized void setRequest(File runtimeHome, String trustedDigest, String[] arguments) {
-            home = runtimeHome; digest = trustedDigest; argv = Arrays.copyOf(arguments, arguments.length);
+        synchronized void setRequest(File runtimeHome, File runtimeLibJli, String trustedDigest,
+                String[] arguments) {
+            home = runtimeHome; libJli = runtimeLibJli; digest = trustedDigest;
+            argv = Arrays.copyOf(arguments, arguments.length);
             response = new Messenger(new Handler(Looper.getMainLooper()) {
                 @Override public void handleMessage(Message message) {
                     if (message.what == MSG_RESULT) {
@@ -207,11 +213,12 @@ public final class AndroidJliLaunchService extends Service {
             if (home != null) sendRequest();
         }
         private void sendRequest() {
-            if (home == null || remote == null || completed.get()) return;
+            if (home == null || libJli == null || remote == null || completed.get()) return;
             Message message = Message.obtain(null, MSG_LAUNCH);
             message.replyTo = response;
             Bundle data = new Bundle();
             data.putString(KEY_HOME, home.getPath());
+            data.putString(KEY_LIBJLI, libJli.getPath());
             data.putString(KEY_DIGEST, digest);
             data.putStringArrayList(KEY_ARGV, new ArrayList<String>(Arrays.asList(argv)));
             data.putBoolean(KEY_EXPLICIT_OPT_IN, true);
