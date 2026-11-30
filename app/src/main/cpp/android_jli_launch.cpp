@@ -18,7 +18,6 @@ namespace {
 const int kInvalidInput = 1;
 const int kLoadFailed = 2;
 const int kMissingJliLaunch = 3;
-const int kWrongLibrary = 4;
 const int kAlreadyLaunched = 5;
 const int kInternal = 6;
 const int kMaximumArguments = 256;
