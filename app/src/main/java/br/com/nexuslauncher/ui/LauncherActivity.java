@@ -35,6 +35,8 @@ import br.com.nexuslauncher.accounts.OfflineAccountStore;
 import br.com.nexuslauncher.accounts.CustomAuthServers;
 import br.com.nexuslauncher.accounts.ui.AccountSignInUi;
 import br.com.nexuslauncher.data.CatalogClient;
+import br.com.nexuslauncher.data.CurseForgeApiClient;
+import br.com.nexuslauncher.data.CurseForgeApiKeyStore;
 import br.com.nexuslauncher.data.LoaderEntry;
 import br.com.nexuslauncher.data.VersionEntry;
 import br.com.nexuslauncher.game.install.VanillaInstaller;
@@ -153,15 +155,21 @@ public final class LauncherActivity extends Activity {
     private int renderGeneration = 0;
     private EditText modSearchInput;
     private TextView modSearchStatusView;
+    private TextView modSearchResultsHeader;
     private LinearLayout modSearchResultsView;
     private String modSearchQuery = "";
-    private String modSearchMessage = "Busque mods públicos do Modrinth ou abra a pesquisa oficial do CurseForge.";
+    private String modSearchMessage = "Busque mods públicos no Modrinth ou no CurseForge pela API oficial.";
     private List<br.com.nexuslauncher.data.ModSearchClient.ModProject> modSearchResults = new ArrayList<>();
+    private List<CurseForgeApiClient.ModProject> curseForgeResults = new ArrayList<>();
+    private boolean displayingCurseForge;
     private boolean modSearchInProgress;
     private int modSearchGeneration;
+    private CurseForgeApiKeyStore curseForgeKeyStore;
+    private String curseForgeSessionKey;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        curseForgeKeyStore = new CurseForgeApiKeyStore(this);
         worker = Executors.newSingleThreadExecutor(r -> {
             Thread t = new Thread(r, "nexus-catalog");
             t.setDaemon(true);
@@ -521,7 +529,7 @@ public final class LauncherActivity extends Activity {
         LinearLayout col = column(scroll);
         LinearLayout search = card(col);
         addText(search, "BUSCAR MODS", 18, WHITE, true);
-        addText(search, "Modrinth: resultados da API oficial. CurseForge: pesquisa abre no site oficial.", 11, MUTED, false);
+        addText(search, "Busque no Modrinth ou no CurseForge pela API oficial. Para CurseForge, configure sua própria chave, guardada localmente neste aparelho.", 11, MUTED, false);
         addSpacer(search, 6);
         modSearchInput = new EditText(this);
         modSearchInput.setSingleLine(true);
@@ -537,17 +545,27 @@ public final class LauncherActivity extends Activity {
         Button modrinth = actionButton("Buscar no Modrinth");
         modrinth.setOnClickListener(v -> searchModrinth());
         search.addView(modrinth, margin(matchWrap(), 0, 5, 0, 0));
+        Button curseforgeSearch = actionButton("Buscar no CurseForge");
+        curseforgeSearch.setOnClickListener(v -> searchCurseForge());
+        search.addView(curseforgeSearch, margin(matchWrap(), 0, 5, 0, 0));
+        Button keyButton = quietButton("Configurar chave da API CurseForge");
+        keyButton.setOnClickListener(v -> showCurseForgeKeyDialog());
+        search.addView(keyButton, margin(matchWrap(), 0, 5, 0, 0));
+        Button removeKeyButton = quietButton("Remover chave salva");
+        removeKeyButton.setOnClickListener(v -> confirmRemoveCurseForgeKey());
+        search.addView(removeKeyButton, margin(matchWrap(), 0, 5, 0, 0));
         modSearchInput.setOnEditorActionListener((view, actionId, event) -> {
             if (actionId == EditorInfo.IME_ACTION_SEARCH) { searchModrinth(); return true; }
             return false;
         });
-        Button curseforge = quietButton("Pesquisar no CurseForge ↗");
-        curseforge.setOnClickListener(v -> openCurseForgeSearch());
-        search.addView(curseforge, margin(matchWrap(), 0, 5, 0, 0));
-        addText(search, "A busca não instala mods. Confira versão do Minecraft, loader, dependências e segurança no site antes de baixar.", 10, MUTED, false);
+        Button website = quietButton("Abrir pesquisa do CurseForge no site ↗");
+        website.setOnClickListener(v -> openCurseForgeSearch());
+        search.addView(website, margin(matchWrap(), 0, 5, 0, 0));
+        addText(search, "A busca consulta metadados, mas não baixa nem instala mods. Resultados abrem as páginas oficiais.", 10, MUTED, false);
 
         LinearLayout results = card(col);
-        addText(results, "RESULTADOS MODRINTH", 14, WHITE, true);
+        modSearchResultsHeader = text(displayingCurseForge ? "RESULTADOS CURSEFORGE" : "RESULTADOS MODRINTH", 14, WHITE, true);
+        results.addView(modSearchResultsHeader, matchWrap());
         modSearchStatusView = text(modSearchInProgress ? "Buscando no Modrinth…" : modSearchMessage, 11, MUTED, false);
         modSearchStatusView.setMaxLines(3);
         modSearchStatusView.setEllipsize(TextUtils.TruncateAt.END);
@@ -567,8 +585,10 @@ public final class LauncherActivity extends Activity {
         final String requestedQuery = modSearchQuery;
         final int generation = ++modSearchGeneration;
         modSearchInProgress = true;
+        displayingCurseForge = false;
         modSearchMessage = "Buscando no Modrinth…";
         modSearchResults = new ArrayList<>();
+        curseForgeResults = new ArrayList<>();
         updateModSearchViews();
         try {
             worker.execute(() -> {
@@ -600,15 +620,114 @@ public final class LauncherActivity extends Activity {
         }
     }
 
+    private void searchCurseForge() {
+        if (modSearchInProgress) { toast("Aguarde a busca atual terminar."); return; }
+        String query = modSearchInput == null ? modSearchQuery : modSearchInput.getText().toString();
+        modSearchQuery = query == null ? "" : query.trim();
+        if (modSearchQuery.isEmpty()) { toast("Digite o nome de um mod para buscar."); return; }
+        if (curseForgeSessionKey == null) {
+            try {
+                if (curseForgeKeyStore == null || !curseForgeKeyStore.hasKey()) {
+                    modSearchMessage = "Configure sua chave CurseForge oficial para buscar pela API.";
+                    displayingCurseForge = true;
+                    curseForgeResults = new ArrayList<>();
+                    updateModSearchViews();
+                    toast("Configure sua chave da API CurseForge primeiro.");
+                    return;
+                }
+            } catch (IOException error) {
+                displayingCurseForge = true;
+                modSearchMessage = "Armazenamento seguro indisponível; informe a chave para esta sessão.";
+                curseForgeResults = new ArrayList<>();
+                updateModSearchViews();
+                toast("Armazenamento seguro indisponível. Informe a chave para esta sessão.");
+                return;
+            }
+        }
+        if (worker == null || worker.isShutdown()) { toast("A busca não pôde ser iniciada nesta tela."); return; }
+        final String requestedQuery = modSearchQuery;
+        final String sessionKey = curseForgeSessionKey;
+        final int generation = ++modSearchGeneration;
+        modSearchInProgress = true;
+        displayingCurseForge = true;
+        modSearchMessage = "Buscando no CurseForge…";
+        modSearchResults = new ArrayList<>();
+        curseForgeResults = new ArrayList<>();
+        updateModSearchViews();
+        try {
+            worker.execute(() -> {
+                List<CurseForgeApiClient.ModProject> found = null;
+                String failure = null;
+                try {
+                    String key = sessionKey != null ? sessionKey : curseForgeKeyStore.load();
+                    if (key == null) throw new IOException("Configure sua chave CurseForge primeiro");
+                    found = CurseForgeApiClient.search(requestedQuery, key);
+                } catch (IOException | RuntimeException error) {
+                    failure = "Busca CurseForge indisponível: " + shortError(error);
+                }
+                final List<CurseForgeApiClient.ModProject> result = found;
+                final String errorMessage = failure;
+                main.post(() -> {
+                    if (isFinishing() || isDestroyed() || generation != modSearchGeneration) return;
+                    modSearchInProgress = false;
+                    if (errorMessage != null) {
+                        modSearchMessage = errorMessage;
+                        curseForgeResults = new ArrayList<>();
+                    } else {
+                        curseForgeResults = result == null ? new ArrayList<>() : new ArrayList<>(result);
+                        modSearchMessage = curseForgeResults.isEmpty()
+                                ? "Nenhum mod válido encontrado para essa busca."
+                                : curseForgeResults.size() + " resultado(s). Toque em um para abrir no CurseForge oficial.";
+                    }
+                    if (page == 5) updateModSearchViews();
+                });
+            });
+        } catch (RuntimeException error) {
+            modSearchInProgress = false;
+            modSearchMessage = "A busca não pôde ser iniciada.";
+            updateModSearchViews();
+        }
+    }
+
     private void updateModSearchViews() {
+        if (modSearchResultsHeader != null)
+            modSearchResultsHeader.setText(displayingCurseForge ? "RESULTADOS CURSEFORGE" : "RESULTADOS MODRINTH");
         if (modSearchStatusView != null)
-            modSearchStatusView.setText(modSearchInProgress ? "Buscando no Modrinth…" : modSearchMessage);
+            modSearchStatusView.setText(modSearchInProgress
+                    ? (displayingCurseForge ? "Buscando no CurseForge…" : "Buscando no Modrinth…") : modSearchMessage);
         renderModSearchResults();
     }
 
     private void renderModSearchResults() {
         if (modSearchResultsView == null) return;
         modSearchResultsView.removeAllViews();
+        if (displayingCurseForge) {
+            for (CurseForgeApiClient.ModProject project : curseForgeResults) {
+                LinearLayout item = new LinearLayout(this);
+                item.setOrientation(LinearLayout.VERTICAL);
+                item.setPadding(dp(10), dp(7), dp(10), dp(7));
+                item.setBackground(round(Color.rgb(31, 35, 43), 12));
+                TextView title = text(project.title, 13, ACCENT, true);
+                title.setSingleLine(true);
+                title.setEllipsize(TextUtils.TruncateAt.END);
+                item.addView(title, matchWrap());
+                if (!project.description.isEmpty()) {
+                    TextView description = text(project.description, 10, MUTED, false);
+                    description.setMaxLines(2);
+                    description.setEllipsize(TextUtils.TruncateAt.END);
+                    item.addView(description, matchWrap());
+                }
+                item.setFocusable(true);
+                item.setClickable(true);
+                item.setContentDescription(project.title + ". Abrir página oficial no CurseForge.");
+                item.setOnClickListener(v -> {
+                    try { openOfficialUrl(CurseForgeApiClient.projectUrl(project), "www.curseforge.com"); }
+                    catch (IOException error) { toast("Link oficial inválido."); }
+                });
+                modSearchResultsView.addView(item, margin(matchWrap(), 0, 5, 0, 0));
+            }
+            return;
+        }
         for (br.com.nexuslauncher.data.ModSearchClient.ModProject project : modSearchResults) {
             LinearLayout item = new LinearLayout(this);
             item.setOrientation(LinearLayout.VERTICAL);
@@ -633,6 +752,67 @@ public final class LauncherActivity extends Activity {
             });
             modSearchResultsView.addView(item, margin(matchWrap(), 0, 5, 0, 0));
         }
+    }
+
+    private void showCurseForgeKeyDialog() {
+        final EditText keyInput = new EditText(this);
+        keyInput.setSaveEnabled(false);
+        keyInput.setSingleLine(true);
+        keyInput.setHint("Cole sua chave oficial aqui");
+        keyInput.setTextColor(WHITE);
+        keyInput.setHintTextColor(MUTED);
+        keyInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD
+                | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        keyInput.setFilters(new InputFilter[]{new InputFilter.LengthFilter(4096)});
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("Chave da API CurseForge")
+                .setMessage("Use somente uma chave obtida oficialmente no CurseForge for Studios. O app não cria nem solicita chaves; ao buscar, envia a chave apenas por HTTPS no cabeçalho x-api-key para api.curseforge.com. Ela não vai ao GitHub e, se salva, fica criptografada no armazenamento local protegido do Android.")
+                .setView(keyInput)
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Salvar com segurança", null)
+                .create();
+        dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String supplied = keyInput.getText().toString();
+            keyInput.setText("");
+            final String validated;
+            try { validated = CurseForgeApiClient.validateApiKey(supplied); }
+            catch (IOException invalid) { toast("Chave vazia ou inválida. Nada foi enviado."); return; }
+            try {
+                if (curseForgeKeyStore == null) throw new IOException("secure storage unavailable");
+                curseForgeKeyStore.save(validated);
+            } catch (IOException | RuntimeException error) {
+                new AlertDialog.Builder(this)
+                        .setTitle("Armazenamento seguro indisponível")
+                        .setMessage("A chave não foi salva. Você pode usá-la apenas nesta sessão; ela não será gravada e pode ser esquecida se o app for fechado ou a tela recriada.")
+                        .setNegativeButton("Cancelar", null)
+                        .setPositiveButton("Usar só nesta sessão", (fallbackDialog, which) -> {
+                            curseForgeSessionKey = validated;
+                            dialog.dismiss();
+                            toast("Chave disponível só nesta sessão; não foi salva.");
+                        }).show();
+                return;
+            }
+            curseForgeSessionKey = null;
+            toast("Chave salva no armazenamento seguro deste aparelho.");
+            dialog.dismiss();
+        }));
+        dialog.show();
+    }
+
+    private void confirmRemoveCurseForgeKey() {
+        new AlertDialog.Builder(this)
+                .setTitle("Remover chave CurseForge?")
+                .setMessage("A chave criptografada e a chave correspondente do Android Keystore serão removidas deste aparelho.")
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Remover", (dialog, which) -> {
+                    curseForgeSessionKey = null;
+                    try {
+                        if (curseForgeKeyStore != null) curseForgeKeyStore.clear();
+                        toast("Chave local removida.");
+                    } catch (IOException | RuntimeException error) {
+                        toast("Não foi possível confirmar a remoção completa da chave.");
+                    }
+                }).show();
     }
 
     private void openCurseForgeSearch() {
@@ -1667,6 +1847,7 @@ public final class LauncherActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        curseForgeSessionKey = null;
         installGeneration++;
         runtimeScanGeneration++;
         modSearchGeneration++;
