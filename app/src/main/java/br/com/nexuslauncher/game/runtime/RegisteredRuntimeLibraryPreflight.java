@@ -13,7 +13,7 @@ import java.util.regex.Pattern;
 /**
  * Read-only handoff preflight for a runtime already authenticated by RuntimeRegistry this session.
  * It reselects through the registry (therefore rechecking its tree fingerprint), then requires one
- * libjli.so and the registry's lib/server/libjvm.so to be bounded, non-symlink ELF64 AArch64 shared
+ * libjli.so and a libjvm.so in a recognized JDK/Pojav layout to be bounded, non-symlink ELF64 AArch64 shared
  * objects. It does not load them, resolve dependencies, initialize a VM, or launch a game.
  */
 public final class RegisteredRuntimeLibraryPreflight {
@@ -84,10 +84,29 @@ public final class RegisteredRuntimeLibraryPreflight {
             return new Report(entry.id, entry.javaMajor, entry.sourceArchiveSha256, null, null, problems);
         }
 
-        File jvm = new File(home, "lib/server/libjvm.so");
-        boolean validJvm = validateLibrary(jvm, home);
-        if (!validJvm) {
-            problems.add("lib/server/libjvm.so ausente, link simbólico ou ELF64 AArch64 compartilhado inválido.");
+        // Pojav's ARM64 runtime layout (including Java 8) keeps both libraries under
+        // lib/aarch64/{jli,server}; conventional JDK 9+ uses lib/{server}. Some Java 8
+        // distributions retain the nested JRE layout. Accept only these known layouts and
+        // reject ambiguity instead of selecting a library by directory traversal order.
+        String[] jvmRelativePaths = {
+                "lib/server/libjvm.so",
+                "lib/aarch64/server/libjvm.so",
+                "jre/lib/aarch64/server/libjvm.so"
+        };
+        List<File> jvmCandidates = new ArrayList<File>();
+        for (String relativePath : jvmRelativePaths) {
+            File candidate = new File(home, relativePath);
+            if (candidate.exists()) jvmCandidates.add(candidate);
+        }
+        File jvm = null;
+        if (jvmCandidates.isEmpty()) {
+            problems.add("libjvm.so não encontrado em um layout JDK/Pojav ARM64 reconhecido.");
+        } else if (jvmCandidates.size() != 1) {
+            problems.add("Há mais de um libjvm.so em layouts reconhecidos; runtime ambíguo recusado.");
+        } else if (!validateLibrary(jvmCandidates.get(0), home)) {
+            problems.add("libjvm.so é link simbólico ou ELF64 AArch64 compartilhado inválido.");
+        } else {
+            jvm = jvmCandidates.get(0).getCanonicalFile();
         }
 
         List<File> jliCandidates = new ArrayList<File>();
@@ -103,7 +122,6 @@ public final class RegisteredRuntimeLibraryPreflight {
             jli = jliCandidates.get(0).getCanonicalFile();
         }
 
-        File validJvmFile = validJvm ? jvm.getCanonicalFile() : null;
         if (!problems.isEmpty()) {
             return new Report(entry.id, entry.javaMajor, entry.sourceArchiveSha256,
                     null, null, problems);
@@ -118,7 +136,7 @@ public final class RegisteredRuntimeLibraryPreflight {
             throw new IOException("Runtime mudou durante o pré-voo; entrega recusada.");
         }
         return new Report(entry.id, entry.javaMajor, entry.sourceArchiveSha256,
-                jli, validJvmFile, problems);
+                jli, jvm, problems);
     }
 
     private static void collectJli(File root, File directory, int depth, int[] scanned,

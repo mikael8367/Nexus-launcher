@@ -96,6 +96,10 @@ public final class VerifiedRuntimeInstaller {
             if (!constantTimeHexEquals(expectedSha256.toLowerCase(Locale.ROOT), actualHash)) {
                 throw new IOException("SHA-256 do runtime não corresponde ao valor confiável informado.");
             }
+            ArchiveDiagnosis diagnosis = diagnoseArchive(archive, sourceUrl);
+            if (diagnosis.kind != ArchiveKind.ZIP) {
+                throw new IOException(diagnosis.message);
+            }
             if (!stage.mkdir()) throw new IOException("Não foi possível criar a pasta temporária.");
             extractSafely(archive, stage, normalizeArchiveRoot(archiveRoot));
             File javaHome = stage.getCanonicalFile();
@@ -111,6 +115,54 @@ public final class VerifiedRuntimeInstaller {
         } finally {
             archive.delete();
             if (!committed) deleteTree(stage);
+        }
+    }
+
+    static ArchiveDiagnosis diagnoseArchive(File archive, String sourceUrl) throws IOException {
+        String path = new URL(sourceUrl).getPath();
+        int slash = path.lastIndexOf('/');
+        String filename = (slash < 0 ? path : path.substring(slash + 1)).toLowerCase(Locale.ROOT);
+        byte[] prefix = new byte[8];
+        int offset = 0;
+        FileInputStream input = new FileInputStream(archive);
+        try {
+            while (offset < prefix.length) {
+                int count = input.read(prefix, offset, prefix.length - offset);
+                if (count < 0) break;
+                offset += count;
+            }
+        } finally {
+            input.close();
+        }
+        boolean xzMagic = offset >= 6 && (prefix[0] & 255) == 0xfd && prefix[1] == 0x37
+                && prefix[2] == 0x7a && prefix[3] == 0x58 && prefix[4] == 0x5a && prefix[5] == 0;
+        boolean zipMagic = offset >= 4 && prefix[0] == 'P' && prefix[1] == 'K'
+                && ((prefix[2] == 3 && prefix[3] == 4) || (prefix[2] == 5 && prefix[3] == 6)
+                || (prefix[2] == 7 && prefix[3] == 8));
+        boolean xzName = filename.endsWith(".tar.xz") || filename.endsWith(".txz");
+        boolean zipName = filename.endsWith(".zip");
+        if (xzMagic || xzName) {
+            if (xzName && !xzMagic) {
+                return new ArchiveDiagnosis(ArchiveKind.INVALID, "Extensão TAR.XZ, mas assinatura XZ ausente.");
+            }
+            return new ArchiveDiagnosis(ArchiveKind.POJAV_TAR_XZ,
+                    "Formato TAR.XZ detectado. O Pojav exige os payloads universal.tar.xz e bin-arm64.tar.xz "
+                            + "(ou bin-aarch64.tar.xz); o instalador verificado atual aceita somente ZIP autocontido. "
+                            + "Instalação bloqueada sem extrator TAR.XZ validado.");
+        }
+        if (zipMagic) return new ArchiveDiagnosis(ArchiveKind.ZIP, "Assinatura ZIP reconhecida.");
+        if (zipName) return new ArchiveDiagnosis(ArchiveKind.INVALID, "Extensão ZIP, mas assinatura ZIP ausente.");
+        return new ArchiveDiagnosis(ArchiveKind.UNKNOWN, "Formato de runtime desconhecido; instalação recusada.");
+    }
+
+    enum ArchiveKind { ZIP, POJAV_TAR_XZ, INVALID, UNKNOWN }
+
+    static final class ArchiveDiagnosis {
+        final ArchiveKind kind;
+        final String message;
+        ArchiveDiagnosis(ArchiveKind kind, String message) {
+            this.kind = kind;
+            this.message = message;
         }
     }
 

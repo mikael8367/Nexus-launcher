@@ -191,10 +191,22 @@ public final class RuntimeRegistry {
             }
         }
         File java = new File(home, "bin/java");
-        File jvm = new File(home, "lib/server/libjvm.so");
+        String[] jvmRelativePaths = {
+                "lib/server/libjvm.so",
+                "lib/aarch64/server/libjvm.so",
+                "jre/lib/aarch64/server/libjvm.so"
+        };
+        List<File> jvmCandidates = new ArrayList<File>();
+        for (String relativePath : jvmRelativePaths) {
+            File candidate = new File(home, relativePath);
+            if (candidate.exists()) jvmCandidates.add(candidate);
+        }
         if (!isElf(java, true)) problems.add("bin/java não é executável ELF64 AArch64 compatível.");
         if (!java.canExecute()) problems.add("bin/java não tem permissão de execução.");
-        if (!isElf(jvm, false)) problems.add("lib/server/libjvm.so não é ELF64 AArch64 compartilhado.");
+        if (jvmCandidates.size() != 1 || !isElf(jvmCandidates.isEmpty()
+                ? new File(home, "lib/server/libjvm.so") : jvmCandidates.get(0), false)) {
+            problems.add("libjvm.so ausente, ambíguo ou não é ELF64 AArch64 compartilhado em layout reconhecido.");
+        }
         boolean compatible = androidApi >= 23 && arm64Supported && (major == 8 || major == 17 || major == 21);
         if (requireCompatible && !compatible) problems.add("Runtime incompatível com API/ABI deste dispositivo.");
         String fingerprint = null;
@@ -342,7 +354,15 @@ public final class RuntimeRegistry {
             this.treeFingerprint = fingerprint;
         }
         public String getJavaExecutablePath() { return new File(javaHome, "bin/java").getAbsolutePath(); }
-        public String getJvmLibraryPath() { return new File(javaHome, "lib/server/libjvm.so").getAbsolutePath(); }
+        public String getJvmLibraryPath() {
+            String[] layouts = {"lib/server/libjvm.so", "lib/aarch64/server/libjvm.so",
+                    "jre/lib/aarch64/server/libjvm.so"};
+            for (String layout : layouts) {
+                File candidate = new File(javaHome, layout);
+                if (candidate.isFile()) return candidate.getAbsolutePath();
+            }
+            return new File(javaHome, layouts[0]).getAbsolutePath();
+        }
         /** Always false: this catalog does not execute or load an Android JNI launcher. */
         public boolean isLaunchable() { return false; }
         String fingerprintForTestsAndInternalUse() { return treeFingerprint; }
