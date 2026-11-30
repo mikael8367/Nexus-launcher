@@ -4,6 +4,7 @@
 
 - JDK 17 (necessário ao Android Gradle Plugin 8.7.3).
 - Android SDK com Android API 35 e licenças aceitas.
+- Android NDK e CMake 3.22.1, necessários apenas para compilar a ponte nativa de inspeção JNI; a ABI empacotada permanece `arm64-v8a`.
 - O Gradle 8.9 é baixado pelo Wrapper oficial na primeira execução; a distribuição binária tem SHA-256 fixado em `gradle/wrapper/gradle-wrapper.properties`.
 
 O Wrapper JAR é o artefato oficial da versão 8.9. Seu SHA-256 foi conferido contra a referência oficial de checksums do Gradle: `498495120a03b9a6ab5d155f5de3c8f0d986a449153702fb80fc80e134484f17`.
