@@ -1,0 +1,240 @@
+package br.com.nexuslauncher.runtime;
+
+import android.app.ActivityManager;
+import android.app.Service;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.content.ServiceConnection;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.HandlerThread;
+import android.os.IBinder;
+import android.os.Looper;
+import android.os.Message;
+import android.os.Messenger;
+import android.os.RemoteException;
+
+import br.com.nexuslauncher.game.runtime.RuntimeRegistry;
+
+import java.io.File;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.concurrent.Executor;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+/**
+ * Opt-in remote-process adapter for the risky JLI_Launch call. Its process is deliberately
+ * separate from the launcher UI: a runtime calling exit() can kill this service process, not ART's
+ * main launcher process. This is an experimental execution primitive, not wired to the Play button.
+ */
+public final class AndroidJliLaunchService extends Service {
+    private static final int MSG_LAUNCH = 1;
+    private static final int MSG_RESULT = 2;
+    private static final String KEY_HOME = "home";
+    private static final String KEY_DIGEST = "digest";
+    private static final String KEY_ARGV = "argv";
+    private static final String KEY_EXPLICIT_OPT_IN = "explicit_opt_in";
+    private static final long CONNECTION_TIMEOUT_MILLIS = 30000L;
+    private HandlerThread workerThread;
+    private Messenger serviceMessenger;
+    private final AtomicBoolean launchClaimed = new AtomicBoolean(false);
+
+    /** Launch is disabled unless the caller explicitly passes allowRiskOfProcessExit=true. */
+    public static void launch(Context context, RuntimeRegistry registry, String runtimeId,
+            int requiredJavaMajor, String independentlyTrustedLibJliSha256, String[] argv,
+            boolean allowRiskOfProcessExit, Executor callbackExecutor, Callback callback) throws IOException {
+        if (context == null || registry == null || callbackExecutor == null || callback == null) {
+            throw new IllegalArgumentException("Context, registry e callback são obrigatórios.");
+        }
+        if (!allowRiskOfProcessExit) throw new IOException("JLI_Launch está desativado por padrão.");
+        RuntimeRegistry.Entry verifiedRuntime = registry.select(runtimeId, requiredJavaMajor);
+        if (Build.VERSION.SDK_INT < 23 || !supportsArm64()) {
+            throw new IOException("A execução JLI exige Android API 23+ e arm64-v8a.");
+        }
+        if (verifiedRuntime == null || !verifiedRuntime.validatedForUse
+                || !verifiedRuntime.deviceCompatible || verifiedRuntime.javaHome == null
+                || (verifiedRuntime.javaMajor != 8 && verifiedRuntime.javaMajor != 17
+                    && verifiedRuntime.javaMajor != 21)) {
+            throw new IOException("É necessário selecionar um runtime Android ARM64 verificado.");
+        }
+        JliLaunchBridge.validate(new File(verifiedRuntime.javaHome, "lib/libjli.so"),
+                independentlyTrustedLibJliSha256, argv);
+        File home = verifiedRuntime.javaHome.getCanonicalFile();
+        File appFiles = context.getFilesDir().getCanonicalFile();
+        String prefix = appFiles.getPath() + File.separator;
+        if (!home.getPath().startsWith(prefix)) {
+            throw new IOException("O runtime precisa estar no armazenamento privado do aplicativo.");
+        }
+        File javaPath = new File(home, "bin/java").getAbsoluteFile();
+        File java = javaPath.getCanonicalFile();
+        if (!javaPath.equals(java) || !java.isFile() || !java.canExecute()
+                || !argv[0].equals(java.getPath())) {
+            throw new IOException("argv[0] precisa apontar para bin/java regular do runtime selecionado.");
+        }
+
+        final RequestConnection connection = new RequestConnection(context.getApplicationContext(),
+                callbackExecutor, callback);
+        Intent intent = new Intent(context, AndroidJliLaunchService.class);
+        if (!context.getApplicationContext().bindService(intent, connection, Context.BIND_AUTO_CREATE)) {
+            throw new IOException("Não foi possível iniciar o processo isolado de JLI.");
+        }
+        connection.setRequest(home, independentlyTrustedLibJliSha256, argv);
+    }
+
+    private static boolean supportsArm64() {
+        for (String abi : Build.SUPPORTED_ABIS) if ("arm64-v8a".equals(abi)) return true;
+        return false;
+    }
+
+    @Override public void onCreate() {
+        super.onCreate();
+        workerThread = new HandlerThread("nexus-jli-worker");
+        workerThread.start();
+        serviceMessenger = new Messenger(new Handler(workerThread.getLooper()) {
+            @Override public void handleMessage(Message message) {
+                if (message.what != MSG_LAUNCH) { super.handleMessage(message); return; }
+                handleLaunch(message);
+            }
+        });
+    }
+
+    @Override public IBinder onBind(Intent intent) { return serviceMessenger.getBinder(); }
+
+    private void handleLaunch(Message message) {
+        Messenger reply = message.replyTo;
+        Bundle data = message.getData();
+        if (reply == null || data == null || !data.getBoolean(KEY_EXPLICIT_OPT_IN, false)
+                || Build.VERSION.SDK_INT < 23 || !supportsArm64()
+                || !isDedicatedServiceProcess() || !launchClaimed.compareAndSet(false, true)) {
+            sendResult(reply, -1, true);
+            stopSelf();
+            return;
+        }
+        try {
+            String requestedHome = data.getString(KEY_HOME, "");
+            File home = new File(requestedHome).getCanonicalFile();
+            File files = getFilesDir().getCanonicalFile();
+            File javaPath = new File(home, "bin/java").getAbsoluteFile();
+            File java = javaPath.getCanonicalFile();
+            if (!home.getPath().equals(requestedHome)
+                    || !home.getPath().startsWith(files.getPath() + File.separator)
+                    || !javaPath.equals(java) || !java.isFile() || !java.canExecute()) {
+                sendResult(reply, -1, true);
+                stopSelf();
+                return;
+            }
+            ArrayList<String> values = data.getStringArrayList(KEY_ARGV);
+            if (values == null || values.isEmpty() || !java.getPath().equals(values.get(0))) {
+                sendResult(reply, -1, true); stopSelf(); return;
+            }
+            String[] argv = values.toArray(new String[values.size()]);
+            int result = JliLaunchBridge.launch(new File(home, "lib/libjli.so"),
+                    data.getString(KEY_DIGEST), argv);
+            sendResult(reply, result, false);
+        } catch (IOException | RuntimeException failure) {
+            // Do not forward exception text: paths and command-line arguments can be sensitive.
+            sendResult(reply, -1, true);
+        }
+        stopSelf();
+    }
+
+    private boolean isDedicatedServiceProcess() {
+        ActivityManager manager = (ActivityManager) getSystemService(ACTIVITY_SERVICE);
+        if (manager == null) return false;
+        List<ActivityManager.RunningAppProcessInfo> processes = manager.getRunningAppProcesses();
+        if (processes == null) return false;
+        String expected = getPackageName() + ":jli_runtime";
+        for (ActivityManager.RunningAppProcessInfo process : processes) {
+            if (process.pid == android.os.Process.myPid()) return expected.equals(process.processName);
+        }
+        return false;
+    }
+
+    private static void sendResult(Messenger target, int result, boolean failure) {
+        if (target == null) return;
+        try { target.send(Message.obtain(null, MSG_RESULT, result, failure ? 1 : 0)); }
+        catch (RemoteException ignored) { }
+    }
+
+    @Override public void onDestroy() {
+        if (workerThread != null) workerThread.quitSafely();
+        super.onDestroy();
+    }
+
+    public interface Callback { void onComplete(Integer jliExitCode, IOException error); }
+
+    private static final class RequestConnection implements ServiceConnection {
+        private final Context context;
+        private final Executor callbackExecutor;
+        private final Callback callback;
+        private final AtomicBoolean completed = new AtomicBoolean(false);
+        private final Handler mainHandler = new Handler(Looper.getMainLooper());
+        private final Runnable connectionTimeout = new Runnable() {
+            @Override public void run() {
+                finish(null, new IOException("O processo JLI não conectou a tempo."));
+            }
+        };
+        private volatile boolean bound = true;
+        private volatile Messenger remote;
+        private volatile Messenger response;
+        private File home;
+        private String digest;
+        private String[] argv;
+
+        RequestConnection(Context context, Executor callbackExecutor, Callback callback) {
+            this.context = context; this.callbackExecutor = callbackExecutor; this.callback = callback;
+        }
+        synchronized void setRequest(File runtimeHome, String trustedDigest, String[] arguments) {
+            home = runtimeHome; digest = trustedDigest; argv = Arrays.copyOf(arguments, arguments.length);
+            response = new Messenger(new Handler(Looper.getMainLooper()) {
+                @Override public void handleMessage(Message message) {
+                    if (message.what == MSG_RESULT) {
+                        finish(message.arg1, message.arg2 == 0 ? null
+                                : new IOException("O processo JLI recusou ou não concluiu a solicitação."));
+                    }
+                }
+            });
+            if (remote != null) sendRequest();
+            else mainHandler.postDelayed(connectionTimeout, CONNECTION_TIMEOUT_MILLIS);
+        }
+        @Override public synchronized void onServiceConnected(ComponentName name, IBinder binder) {
+            mainHandler.removeCallbacks(connectionTimeout);
+            remote = new Messenger(binder);
+            if (home != null) sendRequest();
+        }
+        private void sendRequest() {
+            if (home == null || remote == null || completed.get()) return;
+            Message message = Message.obtain(null, MSG_LAUNCH);
+            message.replyTo = response;
+            Bundle data = new Bundle();
+            data.putString(KEY_HOME, home.getPath());
+            data.putString(KEY_DIGEST, digest);
+            data.putStringArrayList(KEY_ARGV, new ArrayList<String>(Arrays.asList(argv)));
+            data.putBoolean(KEY_EXPLICIT_OPT_IN, true);
+            message.setData(data);
+            try { remote.send(message); }
+            catch (RemoteException error) { finish(null, new IOException("Processo JLI indisponível.")); }
+            home = null;
+        }
+        @Override public void onServiceDisconnected(ComponentName name) {
+            finish(null, new IOException("O processo JLI terminou sem retornar um resultado."));
+        }
+        private void finish(final Integer result, final IOException error) {
+            if (!completed.compareAndSet(false, true)) return;
+            mainHandler.removeCallbacks(connectionTimeout);
+            if (bound) {
+                bound = false;
+                try { context.unbindService(this); } catch (IllegalArgumentException ignored) { }
+            }
+            try {
+                callbackExecutor.execute(new Runnable() {
+                    @Override public void run() { callback.onComplete(result, error); }
+                });
+            } catch (RuntimeException ignored) { }
+        }
+    }
+}
