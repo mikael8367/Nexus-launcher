@@ -9,6 +9,7 @@ public final class ModSearchClientSelfTest {
 
     public static void main(String[] args) throws Exception {
         buildsEncodedOfficialSearchUrl();
+        buildsOfficialLoaderAndVersionFacets();
         parsesOnlyValidModProjects();
         boundsAndCleansUntrustedDisplayText();
         capsResultCount();
@@ -23,6 +24,15 @@ public final class ModSearchClientSelfTest {
         check(url.contains("facets=%5B%5B%22project_type%3Amod%22%5D%5D"),
                 "search must filter for mods using the official API facet");
         check(url.endsWith("&index=relevance"), "search ordering should be deterministic");
+    }
+
+    private static void buildsOfficialLoaderAndVersionFacets() throws Exception {
+        String url = ModSearchClient.searchAddress("create", "Fabric", "1.20.1");
+        check(url.contains("facets=%5B%5B%22project_type%3Amod%22%5D%2C%5B%22categories%3Afabric%22%5D%2C%5B%22versions%3A1.20.1%22%5D%5D"),
+                "loader and Minecraft version must be encoded as official Modrinth facets");
+        expectIo(() -> ModSearchClient.searchAddress("create", "unknown-loader", "1.20.1"));
+        expectIo(() -> ModSearchClient.searchAddress("create", "fabric&evil", "1.20.1"));
+        expectIo(() -> ModSearchClient.searchAddress("create", "fabric", "1.20.1&evil=true"));
     }
 
     private static void parsesOnlyValidModProjects() throws Exception {

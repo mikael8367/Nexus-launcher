@@ -23,8 +23,8 @@ public final class CurseForgeApiClientSelfTest {
 
     private static void usesDocumentedOfficialSearchContract() throws Exception {
         String url = CurseForgeApiClient.searchAddress("Create & Fabric");
-        check(url.startsWith("https://api.curseforge.com/v1/mods/search?gameId=432&searchFilter=Create+%26+Fabric"),
-                "use official endpoint, Minecraft gameId=432, and UTF-8 encoded searchFilter");
+        check(url.startsWith("https://api.curseforge.com/v1/mods/search?gameId=432&classId=6&searchFilter=Create+%26+Fabric"),
+                "use the official endpoint, Minecraft mods classId=6, and UTF-8 encoded searchFilter");
         check(url.endsWith("&index=0&pageSize=20"), "keep pagination bounded within documented maximum");
         check(CurseForgeApiClient.API_HOST.equals("api.curseforge.com"), "API host must be official and fixed");
     }
@@ -40,10 +40,13 @@ public final class CurseForgeApiClientSelfTest {
 
     private static void parsesOnlySafeProjectResults() throws Exception {
         String json = "{\"data\":["
-                + "{\"id\":123,\"name\":\"Create\",\"slug\":\"create\",\"summary\":\"Automation mod\"},"
+                + "{\"id\":123,\"classId\":6,\"name\":\"Create\",\"slug\":\"create\",\"summary\":\"Automation mod\"},"
                 + "{\"id\":124,\"name\":\"Invalid slug\",\"slug\":\"https://evil.test\"},"
                 + "{\"id\":0,\"name\":\"Invalid id\",\"slug\":\"not-valid\"},"
-                + "{\"id\":125,\"name\":\"Bad link chars\",\"slug\":\"bad/slug\"}]}";
+                + "{\"id\":125,\"name\":\"Bad link chars\",\"slug\":\"bad/slug\"},"
+                + "{\"id\":125.9,\"name\":\"Decimal id\",\"slug\":\"decimal\"},"
+                + "{\"id\":\"126\",\"name\":\"String id\",\"slug\":\"string\"},"
+                + "{\"id\":127,\"classId\":447,\"name\":\"Non-mod class\",\"slug\":\"modpack\"}]}";
         List<CurseForgeApiClient.ModProject> result = CurseForgeApiClient.parseSearchResponse(json);
         check(result.size() == 1, "reject entries with invalid IDs or unsafe slugs");
         check("Create".equals(result.get(0).title), "parse official project name");
