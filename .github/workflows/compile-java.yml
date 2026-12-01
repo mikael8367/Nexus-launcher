@@ -1,10 +1,13 @@
 name: Verificar código Android
 on:
+  push:
+    branches:
+      - feature/android-game-environment
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  compile-java:
+  compile-java-native:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -13,6 +16,8 @@ jobs:
           distribution: temurin
           java-version: 17
       - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
       - name: Instalar SDK Android 35
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
       - uses: gradle/actions/setup-gradle@v4
@@ -20,3 +25,19 @@ jobs:
           gradle-version: 8.9
       - name: Compilar código Java sem gerar APK
         run: gradle :app:compileDebugJavaWithJavac --no-daemon
+      - name: Executar testes de regressão JDK 8
+        run: sh scripts/run-jdk8-self-tests.sh
+      - name: Compilar bibliotecas nativas Android sem gerar APK
+        run: gradle :app:externalNativeBuildDebug --no-daemon
+      - name: Verificar OpenAL ARM64
+        run: |
+          set -eu
+          LIB="$(find app/build/intermediates/cxx -name libopenal.so -print -quit)"
+          test -n "$LIB" && test -s "$LIB"
+          readelf -h "$LIB" | grep -E 'Class:.*ELF64|Machine:.*AArch64'
+          strings "$LIB" | grep -F 'libOpenSLES.so'
+          if readelf -d "$LIB" | grep -qi 'liboboe'; then
+            echo "OpenAL unexpectedly depends on Oboe" >&2
+            exit 1
+          fi
+          echo "Verified ARM64 OpenAL target: $LIB"
