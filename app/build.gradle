@@ -29,7 +29,7 @@ android {
         targetCompatibility JavaVersion.VERSION_1_8
     }
 
-    // Builds only the small ABI-probe bridge; no runtime or Minecraft code is packaged.
+    // Builds the Android ABI probe and OpenAL Soft native audio backend; the Minecraft renderer remains a separate integration.
     externalNativeBuild {
         cmake {
             path file('src/main/cpp/CMakeLists.txt')
