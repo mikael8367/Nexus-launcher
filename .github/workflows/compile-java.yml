@@ -34,13 +34,15 @@ jobs:
           set -eu
           LIB="$(find app/build/intermediates/cxx -name libopenal.so -print -quit)"
           test -n "$LIB" && test -s "$LIB"
-          readelf -h "$LIB" | grep -E 'Class:.*ELF64|Machine:.*AArch64'
+          readelf -h "$LIB" | grep -F 'ELF64'
+          readelf -h "$LIB" | grep -F 'AArch64'
           strings "$LIB" | grep -F 'libOpenSLES.so'
           if readelf -d "$LIB" | grep -qi 'liboboe'; then
             echo "OpenAL unexpectedly depends on Oboe" >&2
             exit 1
           fi
-          nm -D "$LIB" | grep -E 'alcOpenDevice|alcCloseDevice'
+          nm -D "$LIB" | grep -F 'alcOpenDevice'
+          nm -D "$LIB" | grep -F 'alcCloseDevice'
           PROBE="$(find app/build/intermediates/cxx -name libnexus_jvm_probe.so -print -quit)"
           test -n "$PROBE" && test -s "$PROBE"
           nm -D "$PROBE" | grep -F 'Java_br_com_nexuslauncher_runtime_OpenALRuntime_nativeProbeDevice'
