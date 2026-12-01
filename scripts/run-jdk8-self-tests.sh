@@ -15,6 +15,9 @@ CLASSES="$BUILD_DIR/classes"
 mkdir -p "$CLASSES"
 
 javac -source 1.8 -target 1.8 -encoding UTF-8 -d "$CLASSES" \
+    "$ROOT/app/src/main/java/br/com/nexuslauncher/graphics/GameInputSink.java" \
+    "$ROOT/app/src/main/java/br/com/nexuslauncher/graphics/GameInputQueue.java" \
+    "$ROOT/app/src/test/java/br/com/nexuslauncher/graphics/GameInputQueueSelfTest.java" \
     "$ROOT/app/src/main/java/br/com/nexuslauncher/game/launch/LaunchPlan.java" \
     "$ROOT/app/src/main/java/br/com/nexuslauncher/game/launch/LaunchCommandPlan.java" \
     "$ROOT/app/src/test/java/br/com/nexuslauncher/game/launch/LaunchCommandPlanSelfTest.java" \
@@ -40,6 +43,7 @@ javac -source 1.8 -target 1.8 -encoding UTF-8 -d "$CLASSES" \
     "$ROOT/app/src/test/java/br/com/nexuslauncher/game/runtime/RuntimeManifestCaptureSelfTest.java" \
     "$ROOT/app/src/test/java/br/com/nexuslauncher/runtime/JliOutputCaptureSelfTest.java"
 
+java -cp "$CLASSES" br.com.nexuslauncher.graphics.GameInputQueueSelfTest
 java -cp "$CLASSES" br.com.nexuslauncher.runtime.AndroidRuntimeArchitectureSelfTest
 java -cp "$CLASSES" br.com.nexuslauncher.game.launch.LaunchCommandPlanSelfTest
 java -cp "$CLASSES" br.com.nexuslauncher.game.validation.ArtifactIntegrityAuditorSelfTest
