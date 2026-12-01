@@ -30,6 +30,7 @@ public final class LaunchInvocationPreparerIntegritySelfTest {
         testAmbiguousModernArgumentsRejectedEvenWithLegacyFallback();
         testMalformedInheritedArgumentsCannotBeHidden();
         testUnknownLegacyPlaceholderRejected();
+        testLoggingConfiguration();
         System.out.println("PASS: " + checks + " preparation assertions (integrity, inheritance, modern/legacy arguments, placeholders)");
     }
 
@@ -246,6 +247,58 @@ public final class LaunchInvocationPreparerIntegritySelfTest {
             fails(new Checked() { public void run() throws Exception {
                 LaunchInvocationPreparer.prepare(fixture.request());
             }}, "unsupported legacy placeholder is rejected");
+        } finally { fixture.close(); }
+    }
+
+    private static void testLoggingConfiguration() throws Exception {
+        final Fixture fixture = new Fixture(true);
+        try {
+            File dir = new File(fixture.root, "assets/log_configs");
+            if (!dir.mkdirs()) throw new IOException("Could not create logging fixture directory");
+            final byte[] data = bytes("<Configuration/>");
+            final File log = new File(dir, "client.xml");
+            write(log, data);
+            final JSONObject file = new JSONObject().put("id", "client.xml")
+                    .put("sha1", sha1(data)).put("size", data.length);
+            final JSONObject client = new JSONObject().put("type", "log4j2-xml")
+                    .put("argument", "-Dlog4j.configurationFile=${path}").put("file", file);
+            fixture.metadata.put("logging", new JSONObject().put("client", client));
+            writeJson(fixture.versionJson, fixture.metadata);
+            LaunchPlan plan = LaunchInvocationPreparer.prepare(fixture.request());
+            check(plan.jvmArguments.contains("-Dlog4j.configurationFile=" + log.getCanonicalPath()),
+                    "verified logging configuration is included in JVM arguments");
+            byte[] corrupt = data.clone(); corrupt[0] ^= 1; write(log, corrupt);
+            fails(new Checked() { public void run() throws Exception {
+                LaunchInvocationPreparer.prepare(fixture.request());
+            }}, "corrupted logging configuration rejected");
+            write(log, data);
+            file.remove("sha1"); writeJson(fixture.versionJson, fixture.metadata);
+            fails(new Checked() { public void run() throws Exception {
+                LaunchInvocationPreparer.prepare(fixture.request());
+            }}, "missing logging hash rejected");
+            file.put("sha1", sha1(data)).put("id", "../outside.xml");
+            writeJson(fixture.versionJson, fixture.metadata);
+            fails(new Checked() { public void run() throws Exception {
+                LaunchInvocationPreparer.prepare(fixture.request());
+            }}, "logging path traversal rejected");
+            file.put("id", "client.xml"); client.put("argument", "-javaagent:${path}");
+            writeJson(fixture.versionJson, fixture.metadata);
+            fails(new Checked() { public void run() throws Exception {
+                LaunchInvocationPreparer.prepare(fixture.request());
+            }}, "unsafe logging argument rejected");
+            client.put("argument", "-Dlog4j.configurationFile=${path}");
+            fixture.metadata.getJSONObject("arguments").getJSONArray("jvm")
+                    .put("-Dlog4j.configurationFile=other.xml");
+            writeJson(fixture.versionJson, fixture.metadata);
+            fails(new Checked() { public void run() throws Exception {
+                LaunchInvocationPreparer.prepare(fixture.request());
+            }}, "conflicting JVM logging argument rejected");
+            fixture.metadata.getJSONObject("arguments").put("jvm", new JSONArray());
+            if (!log.delete()) throw new IOException("Could not remove logging fixture");
+            writeJson(fixture.versionJson, fixture.metadata);
+            fails(new Checked() { public void run() throws Exception {
+                LaunchInvocationPreparer.prepare(fixture.request());
+            }}, "missing logging file rejected");
         } finally { fixture.close(); }
     }
 
