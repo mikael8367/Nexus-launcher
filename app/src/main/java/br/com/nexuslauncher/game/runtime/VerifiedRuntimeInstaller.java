@@ -354,9 +354,25 @@ public final class VerifiedRuntimeInstaller {
             throw new IOException("A versão declarada em release não corresponde ao Java esperado.");
         }
         File java = new File(home, "bin/java");
-        File jvm = new File(home, "lib/server/libjvm.so");
+        File[] jvmCandidates = {
+                new File(home, "lib/server/libjvm.so"),
+                new File(home, "lib/aarch64/server/libjvm.so"),
+                new File(home, "lib/client/libjvm.so"),
+                new File(home, "lib/aarch64/client/libjvm.so"),
+                new File(home, "lib/arm64-v8a/server/libjvm.so"),
+                new File(home, "lib/arm64-v8a/client/libjvm.so")
+        };
+        File jvm = null;
+        for (File candidate : jvmCandidates) {
+            if (candidate.isFile()) {
+                if (jvm != null) throw new IOException("Layout de libjvm.so ambíguo.");
+                jvm = candidate;
+            }
+        }
         if (!isAarch64Elf(java, true)) throw new IOException("bin/java não é executável ELF AArch64.");
-        if (!isAarch64Elf(jvm, false)) throw new IOException("lib/server/libjvm.so não é ELF AArch64.");
+        if (jvm == null || !isAarch64Elf(jvm, false)) {
+            throw new IOException("libjvm.so não existe em um layout ARM64 reconhecido ou não é ELF AArch64.");
+        }
     }
 
     private static int parseJavaMajor(String version) {
