@@ -264,8 +264,8 @@ public final class LaunchFlowController {
         // 3) Trust material for the gated JLI path: inventory manifest + libjli digest.
         String manifestText = RuntimeManifestCapture.capture(entry.javaHome, entry.id, entry.javaMajor);
         RuntimeDependencyManifest manifest = RuntimeDependencyManifest.parse(manifestText);
-        String trustedLibJli = inputs.pinnedLibJliSha256 != null
-                ? inputs.pinnedLibJliSha256 : libJliDigest(entry.javaHome);
+        // Caller-supplied digest must be independent.
+                String trustedLibJli = inputs.pinnedLibJliSha256;
         if (cancelRequested.get()) throw cancelled(stage);
 
         // 4) Invocation plan from the installed artifacts (classpath, JVM and game arguments).
