@@ -144,6 +144,7 @@ public final class LaunchInvocationPreparer {
             finalJvm.add(arg);
         }
         noPlaceholders(finalJvm); noPlaceholders(gameArgs);
+        validateJniArgumentVector(finalJvm, main, gameArgs);
         return new LaunchPlan(id, javaMajor, r.runtime.javaExecutable.getCanonicalFile(), main,
                 game, assets, indexFile, assetId, natives, classpath, finalJvm, gameArgs);
     }
@@ -538,6 +539,33 @@ public final class LaunchInvocationPreparer {
         }
     }
     private static void noPlaceholders(List<String> list) throws IOException { for(String s:list) if(s==null||s.contains("${")) throw new IOException("Unexpanded launch placeholder"); }
+
+    /** Reject strings that cannot be represented safely at the experimental JNI argv boundary. */
+    private static void validateJniArgumentVector(List<String> jvm, String mainClass,
+                                                  List<String> game) throws IOException {
+        validateJniArgumentList(jvm);
+        validateJniArgument(mainClass);
+        validateJniArgumentList(game);
+    }
+
+    private static void validateJniArgumentList(List<String> arguments) throws IOException {
+        for (String argument : arguments) validateJniArgument(argument);
+    }
+
+    private static void validateJniArgument(String argument) throws IOException {
+        if (argument == null) throw new IOException("Invalid JNI argument");
+        for (int i = 0; i < argument.length(); i++) {
+            char c = argument.charAt(i);
+            if (c == 0) throw new IOException("Invalid JNI argument");
+            if (Character.isHighSurrogate(c)) {
+                if (i + 1 >= argument.length() || !Character.isLowSurrogate(argument.charAt(++i)))
+                    throw new IOException("Invalid JNI argument");
+            } else if (Character.isLowSurrogate(c)) {
+                throw new IOException("Invalid JNI argument");
+            }
+        }
+    }
+
     private static List<String> splitLegacy(String s) throws IOException {
         if(s.length()>256*1024) throw new IOException("Legacy argument string too long");
         List<String> out=new ArrayList<String>(); StringBuilder token=new StringBuilder(); boolean quote=false,escape=false,started=false;
