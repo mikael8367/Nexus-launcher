@@ -26,7 +26,8 @@ honestos: nada aqui renderiza Minecraft e nada aqui esta conectado a uma JVM.
   chamar desktop-GL sem contexto EGL corrente e comportamento indefinido.
 - GraphicsPreflight: avaliador host-testable de bloqueios (ABI arm64, presenca
   da lib, client API ES2, configuracao renderizavel, superficie disponivel),
-  no mesmo estilo dos prefights do pacote runtime.
+  no mesmo estilo dos prefights do pacote runtime. O teste pode ser iniciado
+  manualmente em Configurações > Diagnóstico gráfico.
 - Self-tests host (JDK 8) para a maquina de estados e o preflight, incluidos
   em scripts/run-jdk8-self-tests.sh.
 
@@ -42,17 +43,18 @@ honestos: nada aqui renderiza Minecraft e nada aqui esta conectado a uma JVM.
   ha linkage entre a JVM/LWJGL e a libgl4es_114.so.
 - Empacotamento nativo: o CMake atual compila somente `nexus_jvm_probe` e nao
   liga EGL/GLESv2/Android nem fornece a biblioteca GL4ES. A arvore consultada
-  tambem nao contem `jniLibs/arm64-v8a/libgl4es_114.so`. O probe nao substitui
-  o backend; sem o artefato ARM64 licenciado/verificado e sem o linkage, nao
-  existe caminho de renderizacao desktop-GL funcional.
+  inclui `jniLibs/arm64-v8a/libgl4es_114.so` (2.665.608 bytes no commit
+  base desta branch). Sua presença e o probe de símbolos não demonstram origem,
+  licença, chamadas GL funcionais nem ligação com o jogo. O probe não substitui
+  o backend; ainda não existe caminho de renderização desktop-GL funcional.
 - Janela/eventos e input: nao ha adaptador GLFW/LWJGL conectado. O tracker de
   ponteiro e apenas logica pura; teclado, mouse, toque e gamepad ainda nao
   chegam a uma fila de eventos consumida pelo jogo.
 - Audio: o verificador de pre-requisitos OpenAL existente nao empacota nem
   integra OpenAL Soft, nao inicializa o dispositivo e nao prova som no jogo.
-- Diagnostico na interface: GameWindowSurface ainda nao e instanciado pela
-  LauncherActivity; o proximo passo natural e uma entrada de diagnostico
-  grafico na aba de configuracoes.
+- Integração de jogo: o item em Configurações instancia GameWindowSurface
+  apenas para o teste gráfico opt-in. Ele continua fora do fluxo normal do
+  launcher e não é fornecido à JVM nem ao GLFW/LWJGL.
 
 ## Papel do GL4ES e alcance por versao
 
@@ -81,7 +83,7 @@ escopo desta fase e coerente com os runtimes Java 17/21 apenas preservados.
 
 ## Proximos passos
 
-1. Wire de diagnostico grafico na aba de configuracoes da LauncherActivity.
+1. Validar o smoke test em aparelhos ARM64 distintos e adicionar testes Android instrumentados.
 2. Definir a estrategia de janela (LWJGL substituido por implementacao
    GLFW-like Android, reaproveitando a referencia do MojoLauncher).
 3. Vincular makeCurrent ao thread da JVM futura, com pre-flights obrigatorios.
