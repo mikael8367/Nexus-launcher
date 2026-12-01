@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.nio.charset.Charset;
 import java.nio.file.Files;
 import java.security.MessageDigest;
+import java.util.Arrays;
 import java.util.Collections;
 
 /** Standalone host fixtures: never starts Minecraft or executes downloaded binaries. */
@@ -23,7 +24,13 @@ public final class LaunchInvocationPreparerIntegritySelfTest {
         testExcessiveDeclaredSizeRejected();
         testAssetWithoutIntegrityRejected();
         testConflictingRepeatedLibraryRejected();
-        System.out.println("PASS: " + checks + " integrity assertions (success, legacy, missing, corrupt, malformed)");
+        testMixedInheritancePrecedence();
+        testInheritedArgumentsPreserveOrderAndPlaceholders();
+        testLegacyArgumentsExpandKnownPlaceholders();
+        testAmbiguousModernArgumentsRejectedEvenWithLegacyFallback();
+        testMalformedInheritedArgumentsCannotBeHidden();
+        testUnknownLegacyPlaceholderRejected();
+        System.out.println("PASS: " + checks + " preparation assertions (integrity, inheritance, modern/legacy arguments, placeholders)");
     }
 
     private static void testVerifiedArtifactsAccepted() throws Exception {
@@ -125,6 +132,120 @@ public final class LaunchInvocationPreparerIntegritySelfTest {
             fails(new Checked() { public void run() throws Exception {
                 LaunchInvocationPreparer.prepare(fixture.request());
             }}, "conflicting metadata for a repeated library is rejected");
+        } finally { fixture.close(); }
+    }
+
+    private static void testMixedInheritancePrecedence() throws Exception {
+        java.lang.reflect.Method merge = LaunchInvocationPreparer.class.getDeclaredMethod("merge", JSONObject.class, JSONObject.class);
+        merge.setAccessible(true);
+        JSONObject legacy = new JSONObject().put("minecraftArguments", "--legacy");
+        JSONObject modern = new JSONObject().put("arguments", new JSONObject()
+                .put("game", new JSONArray().put("--modern"))
+                .put("jvm", new JSONArray().put("-Dfixture=true")));
+        JSONObject modernChild = (JSONObject) merge.invoke(null, legacy, modern);
+        check(!modernChild.has("minecraftArguments") && modernChild.getJSONObject("arguments").has("game"),
+                "modern child replaces inherited legacy game arguments");
+        JSONObject legacyChild = (JSONObject) merge.invoke(null, modern, legacy);
+        check(legacyChild.has("minecraftArguments") && !legacyChild.getJSONObject("arguments").has("game")
+                && legacyChild.getJSONObject("arguments").has("jvm"),
+                "legacy child replaces inherited modern game arguments without losing JVM arguments");
+    }
+
+    private static void testInheritedArgumentsPreserveOrderAndPlaceholders() throws Exception {
+        Fixture fixture = new Fixture(true);
+        try {
+            File parentDirectory = new File(fixture.root, "versions/parent");
+            if (!parentDirectory.mkdirs()) throw new IOException("Could not create parent version fixture");
+            write(new File(parentDirectory, "parent.jar"), fixture.clientBytes);
+
+            JSONObject parent = new JSONObject(fixture.metadata.toString()).put("id", "parent");
+            JSONObject parentArgs = new JSONObject()
+                    .put("jvm", new JSONArray().put("-Dfixture.parent=true"))
+                    .put("game", new JSONArray().put("--username").put("${auth_player_name}")
+                            .put("--versionType").put("${version_type}"));
+            parent.put("arguments", parentArgs);
+            writeJson(new File(parentDirectory, "parent.json"), parent);
+
+            fixture.metadata.put("inheritsFrom", "parent");
+            fixture.metadata.put("arguments", new JSONObject()
+                    .put("jvm", new JSONArray())
+                    .put("game", new JSONArray().put("--resolution")
+                            .put("${resolution_width}x${resolution_height}")));
+            writeJson(fixture.versionJson, fixture.metadata);
+
+            LaunchPlan plan = LaunchInvocationPreparer.prepare(fixture.request());
+            check(plan.jvmArguments.contains("-Dfixture.parent=true"),
+                    "inherited JVM arguments precede child arguments");
+            check(Arrays.asList("--username", "Mikael", "--versionType", "test",
+                    "--resolution", "1280x720").equals(plan.gameArguments),
+                    "parent and child release/snapshot-style arguments retain order and expand placeholders");
+        } finally { fixture.close(); }
+    }
+
+    private static void testLegacyArgumentsExpandKnownPlaceholders() throws Exception {
+        final Fixture fixture = new Fixture(true);
+        try {
+            fixture.metadata.remove("arguments");
+            fixture.metadata.put("minecraftArguments", "--username \"${auth_player_name}\" "
+                    + "--versionType ${version_type} --resolution \"${resolution_width} ${resolution_height}\"");
+            writeJson(fixture.versionJson, fixture.metadata);
+            LaunchPlan plan = LaunchInvocationPreparer.prepare(fixture.request());
+            check(Arrays.asList("--username", "Mikael", "--versionType", "test",
+                    "--resolution", "1280 720").equals(plan.gameArguments),
+                    "legacy quoted arguments become exact tokens with known placeholder expansion");
+        } finally { fixture.close(); }
+    }
+
+    private static void testAmbiguousModernArgumentsRejectedEvenWithLegacyFallback() throws Exception {
+        final Fixture mixed = new Fixture(true);
+        try {
+            mixed.metadata.put("minecraftArguments", "--username Mikael");
+            writeJson(mixed.versionJson, mixed.metadata);
+            fails(new Checked() { public void run() throws Exception {
+                LaunchInvocationPreparer.prepare(mixed.request());
+            }}, "simultaneous valid modern and legacy game arguments are rejected as ambiguous");
+        } finally { mixed.close(); }
+
+        final Fixture fixture = new Fixture(true);
+        try {
+            fixture.metadata.getJSONObject("arguments").put("game", "not-an-array");
+            fixture.metadata.put("minecraftArguments", "--username Mikael");
+            writeJson(fixture.versionJson, fixture.metadata);
+            fails(new Checked() { public void run() throws Exception {
+                LaunchInvocationPreparer.prepare(fixture.request());
+            }}, "malformed modern arguments cannot silently fall back to legacy arguments");
+        } finally { fixture.close(); }
+    }
+
+    private static void testMalformedInheritedArgumentsCannotBeHidden() throws Exception {
+        final Fixture fixture = new Fixture(true);
+        try {
+            File parentDirectory = new File(fixture.root, "versions/parent");
+            if (!parentDirectory.mkdirs()) throw new IOException("Could not create parent version fixture");
+            write(new File(parentDirectory, "parent.jar"), fixture.clientBytes);
+            JSONObject parent = new JSONObject(fixture.metadata.toString()).put("id", "parent");
+            parent.put("arguments", new JSONObject().put("game", "not-an-array"));
+            writeJson(new File(parentDirectory, "parent.json"), parent);
+
+            fixture.metadata.put("inheritsFrom", "parent");
+            fixture.metadata.put("arguments", new JSONObject().put("game", new JSONArray().put("--username")
+                    .put("${auth_player_name}")));
+            writeJson(fixture.versionJson, fixture.metadata);
+            fails(new Checked() { public void run() throws Exception {
+                LaunchInvocationPreparer.prepare(fixture.request());
+            }}, "malformed parent arguments cannot be masked by a valid child");
+        } finally { fixture.close(); }
+    }
+
+    private static void testUnknownLegacyPlaceholderRejected() throws Exception {
+        final Fixture fixture = new Fixture(true);
+        try {
+            fixture.metadata.remove("arguments");
+            fixture.metadata.put("minecraftArguments", "--username ${unknown_placeholder}");
+            writeJson(fixture.versionJson, fixture.metadata);
+            fails(new Checked() { public void run() throws Exception {
+                LaunchInvocationPreparer.prepare(fixture.request());
+            }}, "unsupported legacy placeholder is rejected");
         } finally { fixture.close(); }
     }
 
