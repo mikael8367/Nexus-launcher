@@ -10,6 +10,7 @@ import java.util.Iterator;
  */
 public final class GameInputQueue implements GameInputSink {
     public static final int DEFAULT_CAPACITY = 4096;
+    public static final int MAX_CAPACITY = 65536;
 
     public enum Type { POINTER_MOVE, MOUSE_BUTTON, SCROLL, KEY, JOYSTICK_AXIS, GAMEPAD_BUTTON }
 
@@ -47,7 +48,9 @@ public final class GameInputQueue implements GameInputSink {
     public GameInputQueue() { this(DEFAULT_CAPACITY); }
 
     public GameInputQueue(int capacity) {
-        if (capacity < 8) throw new IllegalArgumentException("capacity must be at least 8");
+        if (capacity < 8 || capacity > MAX_CAPACITY) {
+            throw new IllegalArgumentException("capacity must be between 8 and " + MAX_CAPACITY);
+        }
         this.capacity = capacity;
         this.events = new ArrayDeque<Event>(capacity);
     }
