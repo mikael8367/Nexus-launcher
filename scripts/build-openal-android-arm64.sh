@@ -50,6 +50,18 @@ READELF="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
 HEADER="$("$READELF" -h "$LIB")"
 grep -q 'Class:.*ELF64' <<<"$HEADER"
 grep -q 'Machine:.*AArch64' <<<"$HEADER"
+DYNAMIC="$("$READELF" -d "$LIB")"
+grep -q 'libOpenSLES.so' <<<"$DYNAMIC" || {
+  echo "OpenAL binary is missing the required OpenSL ES dependency." >&2
+  exit 6
+}
+if grep -qi 'liboboe' <<<"$DYNAMIC"; then
+  echo "OpenAL binary unexpectedly depends on Oboe." >&2
+  exit 7
+fi
+SYMBOLS="$("$READELF" --dyn-syms "$LIB")"
+grep -q 'alcOpenDevice' <<<"$SYMBOLS"
+grep -q 'alSourcePlay' <<<"$SYMBOLS"
 
 DEST="${OPENAL_OUTPUT_DIR:-$ROOT/app/src/main/jniLibs/arm64-v8a}"
 mkdir -p "$DEST"
