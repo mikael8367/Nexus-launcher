@@ -42,7 +42,7 @@ public final class GameWindowSurface extends SurfaceView implements SurfaceHolde
     private EGLSurface surface;
     private volatile int surfaceWidth;
     private volatile int surfaceHeight;
-    private boolean released;
+    private volatile boolean released;
 
     private volatile float clearRed = 0.05f;
     private volatile float clearGreen = 0.07f;
