@@ -17,7 +17,7 @@ public final class ProcessTableSelfTest {
         check(ProcessTable.findPid(rows, "br.com.nexuslauncher:missing") == -1, "absent name");
         check(ProcessTable.findPid(rows, null) == -1, "null name");
         check(ProcessTable.findPid(null, "x") == -1, "null rows");
-        check(ProcessTable.findPid(Arrays.asList(
+        check(ProcessTable.findPid(Arrays.<String[]>asList(
                 new String[] { "bad", "not-a-pid" }), "bad") == -1, "malformed pid");
         check(ProcessTable.findPid(Arrays.asList(
                 new String[] { null, "5" },
