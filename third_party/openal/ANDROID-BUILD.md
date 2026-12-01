@@ -39,7 +39,7 @@ reprodução em aparelho físico ainda são necessários.
 
 ## Licenças
 
-OpenAL Soft é LGPL-2.0-or-later. Preserve fonte e avisos correspondentes
+OpenAL Soft distribui o texto LGPL versão 2 em `COPYING`. Preserve fonte e avisos correspondentes
 quando distribuir a biblioteca. PFFFT e fmt têm avisos próprios preservados
 no repositório. Oboe não é dependência desta compilação. Este documento não
 é parecer jurídico.
