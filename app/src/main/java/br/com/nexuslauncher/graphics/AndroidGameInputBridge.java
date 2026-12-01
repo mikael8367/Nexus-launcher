@@ -5,27 +5,38 @@ import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
+
 /**
- * Android View adapter for mouse-like touch, keyboard, mouse wheel and gamepad
- * input. It is deliberately independent from the renderer: the renderer/JNI
- * layer supplies a GameInputSink when its game surface is ready.
+ * Android View adapter for touch, mouse, hardware keyboard and gamepad input.
+ * The supplied sink must enqueue events; the game/render thread consumes them
+ * and translates them into the active LWJGL/GLFW input implementation.
  */
 public final class AndroidGameInputBridge implements View.OnTouchListener,
-        View.OnKeyListener, View.OnGenericMotionListener {
+        View.OnKeyListener, View.OnGenericMotionListener, View.OnFocusChangeListener {
     private static final int MOUSE_LEFT = 0;
     private static final int MOUSE_RIGHT = 1;
     private static final int MOUSE_MIDDLE = 2;
 
     private final GameInputSink sink;
     private final TouchPointerTracker pointerTracker = new TouchPointerTracker();
-    private boolean touchPressed;\n    private boolean mousePositionKnown;\n    private float lastMouseX;\n    private float lastMouseY;
+    private final Set<Integer> pressedMouseButtons = new HashSet<Integer>();
+    private final Set<Integer> pressedKeys = new HashSet<Integer>();
+    private final Set<Long> pressedGamepadButtons = new HashSet<Long>();
+    private final Map<Long, AxisIdentity> activeAxes = new HashMap<Long, AxisIdentity>();
+    private boolean mousePositionKnown;
+    private float lastMouseX;
+    private float lastMouseY;
 
     public AndroidGameInputBridge(GameInputSink sink) {
         if (sink == null) throw new IllegalArgumentException("input sink is required");
         this.sink = sink;
     }
 
-    /** Attach listeners and request focus so hardware keyboard events can arrive. */
+    /** Attach to the dedicated game surface/view and request hardware-key focus. */
     public void attach(View view) {
         if (view == null) throw new IllegalArgumentException("game view is required");
         view.setFocusable(true);
@@ -33,29 +44,40 @@ public final class AndroidGameInputBridge implements View.OnTouchListener,
         view.setOnTouchListener(this);
         view.setOnKeyListener(this);
         view.setOnGenericMotionListener(this);
+        view.setOnFocusChangeListener(this);
         view.requestFocus();
     }
 
-    /** Reset pointer/button state when the game surface loses focus. */
+    /** Release held input when the game view loses focus or its session stops. */
     public void reset() {
         pointerTracker.cancel();
         mousePositionKnown = false;
-        if (touchPressed) {
-            touchPressed = false;
-            sink.onMouseButton(MOUSE_LEFT, false);
+        for (Integer button : pressedMouseButtons) sink.onMouseButton(button, false);
+        pressedMouseButtons.clear();
+        for (Integer key : pressedKeys) sink.onKey(key, 0, 0, false, 0);
+        pressedKeys.clear();
+        for (Long encoded : pressedGamepadButtons) {
+            sink.onGamepadButton((int) (encoded >> 32), (int) (long) encoded, false);
         }
+        pressedGamepadButtons.clear();
+        for (AxisIdentity axis : activeAxes.values()) {
+            sink.onJoystickAxis(axis.deviceId, axis.axis, 0f);
+        }
+        activeAxes.clear();
+    }
+
+    @Override public void onFocusChange(View view, boolean hasFocus) {
+        if (!hasFocus) reset();
     }
 
     @Override public boolean onTouch(View view, MotionEvent event) {
         final int action = event.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN) {
             pointerTracker.cancel();
-            touchPressed = true;
-            sink.onMouseButton(MOUSE_LEFT, true);
+            emitMouseButton(MOUSE_LEFT, true);
         }
         if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
-            if (touchPressed) sink.onMouseButton(MOUSE_LEFT, false);
-            touchPressed = false;
+            emitMouseButton(MOUSE_LEFT, false);
             pointerTracker.cancel();
             return true;
         }
@@ -86,15 +108,19 @@ public final class AndroidGameInputBridge implements View.OnTouchListener,
         if (event.getAction() != KeyEvent.ACTION_DOWN && event.getAction() != KeyEvent.ACTION_UP) {
             return false;
         }
-        if (isSystemKey(keyCode)) return false;
-        if (isGamepadKey(keyCode)) {
-            sink.onGamepadButton(event.getDeviceId(), keyCode,
-                    event.getAction() == KeyEvent.ACTION_DOWN);
+        if (isVolumeOrPowerKey(keyCode)) return false;
+        boolean pressed = event.getAction() == KeyEvent.ACTION_DOWN;
+        if (KeyEvent.isGamepadButton(keyCode)) {
+            emitGamepadButton(event.getDeviceId(), keyCode, pressed);
             return true;
         }
+        // Android's system Back key is the Minecraft Escape key while the game
+        // view owns focus, allowing the pause menu to work on touch devices.
+        int gameKeyCode = keyCode == KeyEvent.KEYCODE_BACK ? KeyEvent.KEYCODE_ESCAPE : keyCode;
         int unicode = event.getUnicodeChar(event.getMetaState());
-        sink.onKey(keyCode, unicode, event.getMetaState(),
-                event.getAction() == KeyEvent.ACTION_DOWN, event.getRepeatCount());
+        if (pressed) pressedKeys.add(gameKeyCode);
+        else pressedKeys.remove(gameKeyCode);
+        sink.onKey(gameKeyCode, unicode, event.getMetaState(), pressed, event.getRepeatCount());
         return true;
     }
 
@@ -115,7 +141,7 @@ public final class AndroidGameInputBridge implements View.OnTouchListener,
                     || event.getAction() == MotionEvent.ACTION_BUTTON_RELEASE) {
                 int button = mapMouseButton(event.getActionButton());
                 if (button >= 0) {
-                    sink.onMouseButton(button, event.getAction() == MotionEvent.ACTION_BUTTON_PRESS);
+                    emitMouseButton(button, event.getAction() == MotionEvent.ACTION_BUTTON_PRESS);
                     return true;
                 }
             }
@@ -141,28 +167,43 @@ public final class AndroidGameInputBridge implements View.OnTouchListener,
         return false;
     }
 
-    /** Gamepad buttons are delivered through the key listener. */
+    /** Explicit route for a host that dispatches gamepad keys outside View.OnKeyListener. */
     public boolean onGamepadKey(int deviceId, int keyCode, KeyEvent event) {
         if (event == null || (event.getAction() != KeyEvent.ACTION_DOWN
-                && event.getAction() != KeyEvent.ACTION_UP)) return false;
-        if (!isGamepadKey(keyCode)) return false;
-        sink.onGamepadButton(deviceId, keyCode, event.getAction() == KeyEvent.ACTION_DOWN);
+                && event.getAction() != KeyEvent.ACTION_UP) || !KeyEvent.isGamepadButton(keyCode)) {
+            return false;
+        }
+        emitGamepadButton(deviceId, keyCode, event.getAction() == KeyEvent.ACTION_DOWN);
         return true;
+    }
+
+    private void emitMouseButton(int button, boolean pressed) {
+        if (pressed) pressedMouseButtons.add(button);
+        else pressedMouseButtons.remove(button);
+        sink.onMouseButton(button, pressed);
+    }
+
+    private void emitGamepadButton(int deviceId, int keyCode, boolean pressed) {
+        long encoded = (((long) deviceId) << 32) | (keyCode & 0xffffffffL);
+        if (pressed) pressedGamepadButtons.add(encoded);
+        else pressedGamepadButtons.remove(encoded);
+        sink.onGamepadButton(deviceId, keyCode, pressed);
     }
 
     private void emitAxis(MotionEvent event, int deviceId, int axis) {
         float value = event.getAxisValue(axis);
-        if (!Float.isNaN(value) && !Float.isInfinite(value)) {
-            sink.onJoystickAxis(deviceId, axis, clamp(value));
-        }
+        if (Float.isNaN(value) || Float.isInfinite(value)) return;
+        long key = (((long) deviceId) << 32) | (axis & 0xffffffffL);
+        activeAxes.put(key, new AxisIdentity(deviceId, axis));
+        sink.onJoystickAxis(deviceId, axis, clamp(value));
     }
 
-    private static float clamp(float value) {
-        return Math.max(-1f, Math.min(1f, value));
+    private static int clamp(float value) {
+        return Math.max(-1, Math.min(1, Math.round(value * 1000000f))) / 1000000;
     }
 
-    private static boolean isSystemKey(int keyCode) {
-        return keyCode == KeyEvent.KEYCODE_BACK || keyCode == KeyEvent.KEYCODE_VOLUME_UP
+    private static boolean isVolumeOrPowerKey(int keyCode) {
+        return keyCode == KeyEvent.KEYCODE_VOLUME_UP
                 || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN
                 || keyCode == KeyEvent.KEYCODE_POWER;
     }
@@ -174,7 +215,13 @@ public final class AndroidGameInputBridge implements View.OnTouchListener,
         return -1;
     }
 
-    private static boolean isGamepadKey(int keyCode) {
-        return KeyEvent.isGamepadButton(keyCode);
+    private static float clamp(float value) {
+        return Math.max(-1f, Math.min(1f, value));
+    }
+
+    private static final class AxisIdentity {
+        final int deviceId;
+        final int axis;
+        AxisIdentity(int deviceId, int axis) { this.deviceId = deviceId; this.axis = axis; }
     }
 }
