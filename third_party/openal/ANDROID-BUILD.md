@@ -1,35 +1,40 @@
 # OpenAL Soft Android ARM64
 
-O projeto compila OpenAL Soft 1.24.3 a partir do arquivo-fonte upstream fixado.
+O projeto compila OpenAL Soft 1.24.3 diretamente da tag upstream `1.24.3`.
 Não redistribui o AAR nem o binário do wrapper MojoLauncher auditado em
-`REDISTRIBUTION-AUDIT.md`. O backend Oboe fica desabilitado.
+`REDISTRIBUTION-AUDIT.md`. O backend Oboe fica desabilitado; OpenSL ES é
+exigido pelo CMake.
 
 ## Compilação
 
-Requisitos: Android NDK, CMake, Ninja, tar, sha256sum e llvm-readelf/readelf.
-Defina `ANDROID_NDK_HOME` e execute:
+Requisitos: Android NDK, CMake, Ninja e Git. Defina `ANDROID_NDK_HOME` e
+execute:
 
 ```sh
-scripts/build-openal-android-arm64.sh
+bash scripts/build-openal-android-arm64.sh
 ```
 
-O script confere SHA-256 da fonte, compila para Android API 23 / arm64-v8a,
-exige o backend OpenSL ES, desabilita Oboe e backends desktop, valida ELF64
+O script clona somente a tag `1.24.3`, verifica que o checkout corresponde
+exatamente à tag, compila para Android API 23 / `arm64-v8a`, exige o backend
+OpenSL ES, desabilita Oboe e ferramentas/exemplos de desktop, valida ELF64
 AArch64 e instala o resultado em
 `app/src/main/jniLibs/arm64-v8a/libopenal.so`.
 
 O binário gerado é artefato de build e não deve ser versionado automaticamente.
+A workflow `Build OpenAL Android ARM64` publica o binário como artefato do
+GitHub Actions para inspeção; ela não gera APK.
 
 ## Integração no jogo
 
 `OpenALRuntime.load()` é o carregador explícito Android. Ele precisa ser
 chamado somente depois que o processo do jogo e o caminho de bibliotecas
 nativas estiverem preparados. Isso não conecta sozinho a API OpenAL do LWJGL
-nem comprova reprodução de áudio. A resolução do binding LWJGL e o teste em
-aparelho físico ainda são necessários.
+nem comprova reprodução de áudio. A resolução do binding LWJGL e o teste de
+reprodução em aparelho físico ainda são necessários.
 
 ## Licenças
 
-OpenAL Soft é LGPL-2.0-or-later. Preserve fonte e avisos correspondentes.
-PFFFT e fmt têm avisos próprios preservados no repositório. Oboe não é
-dependência desta compilação. Este documento não é parecer jurídico.
+OpenAL Soft é LGPL-2.0-or-later. Preserve fonte e avisos correspondentes
+quando distribuir a biblioteca. PFFFT e fmt têm avisos próprios preservados
+no repositório. Oboe não é dependência desta compilação. Este documento não
+é parecer jurídico.
