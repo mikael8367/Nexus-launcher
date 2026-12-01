@@ -39,6 +39,7 @@ public final class AndroidGameInputBridge implements View.OnTouchListener,
     /** Reset pointer/button state when the game surface loses focus. */
     public void reset() {
         pointerTracker.cancel();
+        mousePositionKnown = false;
         if (touchPressed) {
             touchPressed = false;
             sink.onMouseButton(MOUSE_LEFT, false);
