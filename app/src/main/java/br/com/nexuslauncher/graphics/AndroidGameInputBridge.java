@@ -18,7 +18,7 @@ public final class AndroidGameInputBridge implements View.OnTouchListener,
 
     private final GameInputSink sink;
     private final TouchPointerTracker pointerTracker = new TouchPointerTracker();
-    private boolean touchPressed;
+    private boolean touchPressed;\n    private boolean mousePositionKnown;\n    private float lastMouseX;\n    private float lastMouseY;
 
     public AndroidGameInputBridge(GameInputSink sink) {
         if (sink == null) throw new IllegalArgumentException("input sink is required");
@@ -100,10 +100,23 @@ public final class AndroidGameInputBridge implements View.OnTouchListener,
     @Override public boolean onGenericMotion(View view, MotionEvent event) {
         int source = event.getSource();
         if ((source & InputDevice.SOURCE_MOUSE) == InputDevice.SOURCE_MOUSE) {
-            if (event.getAction() == MotionEvent.ACTION_HOVER_MOVE) {
-                sink.onPointerMove(event.getAxisValue(MotionEvent.AXIS_RELATIVE_X),
-                        event.getAxisValue(MotionEvent.AXIS_RELATIVE_Y));
+            if (event.getAction() == MotionEvent.ACTION_HOVER_MOVE
+                    || event.getAction() == MotionEvent.ACTION_MOVE) {
+                float x = event.getX();
+                float y = event.getY();
+                if (mousePositionKnown) sink.onPointerMove(x - lastMouseX, y - lastMouseY);
+                lastMouseX = x;
+                lastMouseY = y;
+                mousePositionKnown = true;
                 return true;
+            }
+            if (event.getAction() == MotionEvent.ACTION_BUTTON_PRESS
+                    || event.getAction() == MotionEvent.ACTION_BUTTON_RELEASE) {
+                int button = mapMouseButton(event.getActionButton());
+                if (button >= 0) {
+                    sink.onMouseButton(button, event.getAction() == MotionEvent.ACTION_BUTTON_PRESS);
+                    return true;
+                }
             }
             if (event.getAction() == MotionEvent.ACTION_SCROLL) {
                 sink.onScroll(event.getAxisValue(MotionEvent.AXIS_HSCROLL),
@@ -153,7 +166,14 @@ public final class AndroidGameInputBridge implements View.OnTouchListener,
                 || keyCode == KeyEvent.KEYCODE_POWER;
     }
 
+    private static int mapMouseButton(int androidButton) {
+        if (androidButton == MotionEvent.BUTTON_PRIMARY) return MOUSE_LEFT;
+        if (androidButton == MotionEvent.BUTTON_SECONDARY) return MOUSE_RIGHT;
+        if (androidButton == MotionEvent.BUTTON_TERTIARY) return MOUSE_MIDDLE;
+        return -1;
+    }
+
     private static boolean isGamepadKey(int keyCode) {
-        return keyCode >= KeyEvent.KEYCODE_BUTTON_A && keyCode <= KeyEvent.KEYCODE_BUTTON_MODE;
+        return KeyEvent.isGamepadButton(keyCode);
     }
 }
