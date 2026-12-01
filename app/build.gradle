@@ -2,6 +2,10 @@ plugins {
     id 'com.android.application'
 }
 
+dependencies {
+    implementation 'org.tukaani:xz:1.12'
+}
+
 android {
     namespace 'br.com.nexuslauncher'
     compileSdk 35
