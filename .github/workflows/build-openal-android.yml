@@ -1,0 +1,43 @@
+name: Build OpenAL Android ARM64
+
+on:
+  push:
+    branches:
+      - feature/audio-controls-integration
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  openal-arm64:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Install Android NDK and CMake
+        run: sdkmanager "ndk;27.2.12479018" "cmake;3.22.1"
+      - name: Build OpenAL Soft ARM64 from pinned source
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.2.12479018
+        run: scripts/build-openal-android-arm64.sh
+      - name: Verify generated library
+        run: |
+          set -eu
+          LIB=app/src/main/jniLibs/arm64-v8a/libopenal.so
+          test -s "$LIB"
+          "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -h "$LIB" | grep -E 'Class:.*ELF64|Machine:.*AArch64'
+          sha256sum "$LIB"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: openal-soft-android-arm64
+          path: app/src/main/jniLibs/arm64-v8a/libopenal.so
+          if-no-files-found: error
+          retention-days: 7
