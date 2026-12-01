@@ -4,6 +4,7 @@ import android.opengl.EGL14;
 import android.opengl.EGLConfig;
 import android.opengl.EGLContext;
 import android.opengl.EGLDisplay;
+import android.opengl.EGLExt;
 import android.opengl.EGLSurface;
 import android.view.Surface;
 
@@ -58,7 +59,7 @@ public final class EglCore implements AutoCloseable {
         EGL14.eglGetConfigAttrib(display, config, EGL14.EGL_RENDERABLE_TYPE, renderable, 0);
         clientApiMask = 0;
         if ((renderable[0] & EGL14.EGL_OPENGL_ES2_BIT) != 0) clientApiMask |= GraphicsPreflight.EGL_API_ES2;
-        if ((renderable[0] & EGL14.EGL_OPENGL_ES3_BIT) != 0) clientApiMask |= GraphicsPreflight.EGL_API_ES3;
+        if ((renderable[0] & EGLExt.EGL_OPENGL_ES3_BIT_KHR) != 0) clientApiMask |= GraphicsPreflight.EGL_API_ES3;
     }
 
     /** Client API bits supported by the chosen config; see GraphicsPreflight. */

@@ -95,20 +95,20 @@ public final class Gl4esProbeBridge {
         /** Names of required symbols the library does not export. */
         public List<String> missingSymbols() {
             List<String> missing = new ArrayList<String>();
-            addIfMissing(missing, SYM_GL_GET_STRING, "glGetString");
-            addIfMissing(missing, SYM_GL_CLEAR_COLOR, "glClearColor");
-            addIfMissing(missing, SYM_GL_CLEAR, "glClear");
-            addIfMissing(missing, SYM_GL_VIEWPORT, "glViewport");
-            addIfMissing(missing, SYM_GL_GEN_TEXTURES, "glGenTextures");
-            addIfMissing(missing, SYM_GL_DELETE_TEXTURES, "glDeleteTextures");
-            addIfMissing(missing, SYM_GL_TEX_IMAGE_2D, "glTexImage2D");
-            addIfMissing(missing, SYM_GL_BIND_TEXTURE, "glBindTexture");
-            addIfMissing(missing, SYM_GL_BEGIN, "glBegin");
-            addIfMissing(missing, SYM_GL_END, "glEnd");
+            addIfMissing(missing, symbolMask, SYM_GL_GET_STRING, "glGetString");
+            addIfMissing(missing, symbolMask, SYM_GL_CLEAR_COLOR, "glClearColor");
+            addIfMissing(missing, symbolMask, SYM_GL_CLEAR, "glClear");
+            addIfMissing(missing, symbolMask, SYM_GL_VIEWPORT, "glViewport");
+            addIfMissing(missing, symbolMask, SYM_GL_GEN_TEXTURES, "glGenTextures");
+            addIfMissing(missing, symbolMask, SYM_GL_DELETE_TEXTURES, "glDeleteTextures");
+            addIfMissing(missing, symbolMask, SYM_GL_TEX_IMAGE_2D, "glTexImage2D");
+            addIfMissing(missing, symbolMask, SYM_GL_BIND_TEXTURE, "glBindTexture");
+            addIfMissing(missing, symbolMask, SYM_GL_BEGIN, "glBegin");
+            addIfMissing(missing, symbolMask, SYM_GL_END, "glEnd");
             return missing;
         }
 
-        private static void addIfMissing(List<String> missing, int bit, String name) {
+        private static void addIfMissing(List<String> missing, int symbolMask, int bit, String name) {
             if ((symbolMask & bit) == 0) missing.add(name);
         }
     }
