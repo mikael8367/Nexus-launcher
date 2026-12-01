@@ -444,9 +444,9 @@ public final class MojoVerifiedPairRuntimeInstaller {
                 && file.length() > 0 && file.length() <= maxLength;
     }
 
-    /** Minimal ELF identity check: ELF64, little-endian, current version, ET_EXEC/ET_DYN, EM_AARCH64. */
+    /** Minimal ELF identity/header check only; this does not establish loadability. */
     private static boolean isAarch64Elf(File file) throws IOException {
-        byte[] header = new byte[20];
+        byte[] header = new byte[64];
         try (InputStream input = new FileInputStream(file)) {
             int offset = 0;
             while (offset < header.length) {
@@ -463,7 +463,9 @@ public final class MojoVerifiedPairRuntimeInstaller {
         int machine = (header[18] & 255) | ((header[19] & 255) << 8);
         return (header[0] & 255) == 0x7f && header[1] == 'E' && header[2] == 'L'
                 && header[3] == 'F' && (header[4] & 255) == 2 && (header[5] & 255) == 1
-                && (header[6] & 255) == 1 && (type == 2 || type == 3) && machine == 183;
+                && (header[6] & 255) == 1 && (type == 2 || type == 3) && machine == 183
+                && (header[20] & 255) == 1 && header[21] == 0 && header[22] == 0 && header[23] == 0
+                && (header[52] & 255) == 64 && header[53] == 0;
     }
 
     private static boolean isSymbolicLinkNoFollow(File file) {
