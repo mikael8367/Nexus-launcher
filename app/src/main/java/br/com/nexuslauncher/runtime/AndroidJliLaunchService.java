@@ -145,7 +145,17 @@ public final class AndroidJliLaunchService extends Service {
                 sendResult(reply, -1, true); stopSelf(); return;
             }
             String[] argv = values.toArray(new String[values.size()]);
-            int result = JliLaunchBridge.launch(jli, data.getString(KEY_DIGEST), argv);
+            // The launched JVM inherits this process's stdout/stderr; tee both into a
+            // bounded log so the launcher can diagnose real game output and report the
+            // last lines in its final diagnostics. Capture is stopped in all paths.
+            JliOutputCapture.clearTail();
+            JliOutputCapture.start(new File(getFilesDir(), "jli-launch-output.log"));
+            int result;
+            try {
+                result = JliLaunchBridge.launch(jli, data.getString(KEY_DIGEST), argv);
+            } finally {
+                JliOutputCapture.stop();
+            }
             sendResult(reply, result, false);
         } catch (IOException | RuntimeException failure) {
             // Do not forward exception text: paths and command-line arguments can be sensitive.
