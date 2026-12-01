@@ -64,7 +64,8 @@ final class RegisteredJliLaunchGate {
                 || manifestCheck.registeredEntry.javaMajor != requiredJavaMajor
                 || !runtimeId.equals(manifestCheck.manifestReport.runtimeId)
                 || manifestCheck.manifestReport.javaMajor != requiredJavaMajor) {
-            registry.revokeAfterPreflightFailure(runtimeId);
+            // inspectRegistered owns revocation within the registry package. This redundant
+            // boundary check still denies the handoff if an inconsistent report ever appears.
             throw new IOException("O manifesto validado pertence a outro runtime.");
         }
 
