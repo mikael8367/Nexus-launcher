@@ -16,9 +16,10 @@ honestos: nada aqui renderiza Minecraft e nada aqui esta conectado a uma JVM.
   (ES2/ES3) da configuracao escolhida.
 - GameWindowSurface: SurfaceView com thread de render dedicada
   (nexus-gl-render) que e a unica dona do contexto EGL. Ciclo de vida completo
-  (created/changed/destroyed/pause/resume), frame de diagnostico (clear + swap)
-  que prova o caminho display-config-contexto-superficie-swap em dispositivo
-  real, e desbloqueio sincronizado no surfaceDestroyed.
+  (created/changed/destroyed), frame de diagnostico (clear + viewport + swap),
+  teardown executado na thread EGL e espera que preserva a interrupcao sem
+  liberar a Surface antes do fim do teardown. Isso ainda precisa de validacao
+  em dispositivo; nao prova renderizacao do Minecraft.
 - Gl4esProbeBridge + graphics_gl4es_probe.cpp: carrega a libgl4es_114.so
   empacotada via dlopen e verifica, por dlsym + dladdr + inode, quais pontos
   de entrada OpenGL obrigatorios ela exporta. Nenhuma funcao GL e chamada:
@@ -39,6 +40,16 @@ honestos: nada aqui renderiza Minecraft e nada aqui esta conectado a uma JVM.
   a referencia do MojoLauncher preservada em third_party.
 - Chamadas OpenGL do jogo: o GL4ES traduz desktop-GL para GLES, mas ainda nao
   ha linkage entre a JVM/LWJGL e a libgl4es_114.so.
+- Empacotamento nativo: o CMake atual compila somente `nexus_jvm_probe` e nao
+  liga EGL/GLESv2/Android nem fornece a biblioteca GL4ES. A arvore consultada
+  tambem nao contem `jniLibs/arm64-v8a/libgl4es_114.so`. O probe nao substitui
+  o backend; sem o artefato ARM64 licenciado/verificado e sem o linkage, nao
+  existe caminho de renderizacao desktop-GL funcional.
+- Janela/eventos e input: nao ha adaptador GLFW/LWJGL conectado. O tracker de
+  ponteiro e apenas logica pura; teclado, mouse, toque e gamepad ainda nao
+  chegam a uma fila de eventos consumida pelo jogo.
+- Audio: o verificador de pre-requisitos OpenAL existente nao empacota nem
+  integra OpenAL Soft, nao inicializa o dispositivo e nao prova som no jogo.
 - Diagnostico na interface: GameWindowSurface ainda nao e instanciado pela
   LauncherActivity; o proximo passo natural e uma entrada de diagnostico
   grafico na aba de configuracoes.
@@ -50,6 +61,17 @@ OpenGL ES em dispositivos moveis. Na pratica isso cobre Minecraft ate a 1.16.5
 (que roda com o runtime Java 8 inspecionado no projeto). Versoes 1.17+ exigem
 GL 3.2 e uma estrategia diferente (por exemplo Zink sobre Vulkan), fora do
 escopo desta fase e coerente com os runtimes Java 17/21 apenas preservados.
+
+## Alteracoes desta branch
+
+- `GameWindowSurface` agora aplica `glViewport` ao tamanho reportado pela
+  Surface, executa teardown sincronizado na thread proprietaria do EGL e nao
+  abandona a espera de `surfaceDestroyed` por causa de uma interrupcao.
+- `release()` tornou-se idempotente e evita aguardar a si proprio quando
+  chamado pela thread de renderizacao. Eventos tardios apos `RELEASED` sao
+  ignorados.
+- Essas alteracoes endurecem o host EGL de diagnostico; nao conectam JVM,
+  GLFW/LWJGL, GL4ES, audio ou input ao Minecraft.
 
 ## Como validar
 
@@ -63,4 +85,9 @@ escopo desta fase e coerente com os runtimes Java 17/21 apenas preservados.
 2. Definir a estrategia de janela (LWJGL substituido por implementacao
    GLFW-like Android, reaproveitando a referencia do MojoLauncher).
 3. Vincular makeCurrent ao thread da JVM futura, com pre-flights obrigatorios.
-4. Decidir renderer por faixa de versao (gl4es ate 1.16.5; Zink para 1.17+).
+4. Empacotar e validar GL4ES ARM64 de origem/licenca verificadas e implementar
+   o backend LWJGL/GLFW Android com chamadas GL no contexto EGL da thread do jogo.
+5. Integrar eventos de entrada e backend de audio real; adicionar testes Android
+   instrumentados e validar em aparelho ARM64.
+6. Decidir renderer por faixa de versao (GL4ES para alvo OpenGL 2.1; backend
+   moderno separado para versoes que exigem OpenGL 3.2+).
