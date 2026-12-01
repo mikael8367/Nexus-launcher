@@ -96,14 +96,11 @@ public final class GameInputQueue implements GameInputSink {
         // Coalesce adjacent/nearby high-frequency events so slow frames do not
         // accumulate thousands of obsolete pointer/axis samples.
         if (isCoalescible(next.type)) {
-            Iterator<Event> iterator = events.descendingIterator();
-            while (iterator.hasNext()) {
-                Event previous = iterator.next();
-                if (sameCoalescingKey(previous, next)) {
-                    iterator.remove();
-                    events.addLast(merge(previous, next));
-                    return;
-                }
+            Event previous = events.peekLast();
+            if (previous != null && sameCoalescingKey(previous, next)) {
+                events.removeLast();
+                events.addLast(merge(previous, next));
+                return;
             }
         }
         if (events.size() >= capacity) {
