@@ -100,6 +100,14 @@ public final class LaunchInvocationPreparer {
         validateNatives(metadata, libraries, natives, r.extractedNativeFiles, r.platform, r.features);
         Map<String,String> vars = placeholders(r, id, assetId, game, assets, natives, libraries, classpath);
         List<String> jvm = arguments(metadata, "jvm", r.platform, r.features, vars);
+        String loggingArgument = loggingArgument(metadata, assets);
+        if (loggingArgument != null) {
+            for (String arg : jvm) {
+                if (arg.startsWith("-Dlog4j.configurationFile"))
+                    throw new IOException("Conflicting logging configuration in JVM arguments");
+            }
+            jvm.add(loggingArgument);
+        }
         List<String> gameArgs;
         JSONObject modern = metadata.optJSONObject("arguments");
         boolean hasModernGame = modern != null && modern.has("game");
@@ -492,6 +500,35 @@ public final class LaunchInvocationPreparer {
         while(m.find()) { String replacement=vars.get(m.group(1)); if(replacement==null) throw new IOException("Unsupported launch placeholder: ${"+m.group(1)+"}"); m.appendReplacement(out,Matcher.quoteReplacement(replacement)); }
         m.appendTail(out); if(out.length()>MAX_ARGUMENT_LENGTH||out.indexOf("${")>=0) throw new IOException("Malformed launch placeholder"); return out.toString();
     }
+    /** Resolves the official client logging configuration without downloading or executing it.
+     * Hashes check consistency with metadata, not authenticity; callers must trust metadata separately. */
+    private static String loggingArgument(JSONObject metadata, File assets) throws IOException {
+        if (!metadata.has("logging")) return null;
+        Object raw = metadata.opt("logging");
+        if (!(raw instanceof JSONObject)) throw new IOException("Malformed logging metadata");
+        JSONObject logging = (JSONObject) raw;
+        Object clientValue = logging.opt("client");
+        if (!(clientValue instanceof JSONObject)) throw new IOException("Missing client logging metadata");
+        JSONObject client = (JSONObject) clientValue;
+        if (!"log4j2-xml".equals(client.opt("type")) ||
+                !"-Dlog4j.configurationFile=${path}".equals(client.opt("argument")))
+            throw new IOException("Unsupported client logging configuration");
+        Object fileValue = client.opt("file");
+        if (!(fileValue instanceof JSONObject)) throw new IOException("Malformed logging file metadata");
+        JSONObject descriptor = (JSONObject) fileValue;
+        Object idValue = descriptor.opt("id");
+        if (!(idValue instanceof String) || !ID.matcher((String) idValue).matches())
+            throw new IOException("Invalid logging file id");
+        if (!descriptor.has("sha1") || !descriptor.has("size"))
+            throw new IOException("Logging file integrity metadata required");
+        File file = relativeFile(assets, "log_configs/" + (String) idValue, "logging configuration");
+        verifyArtifact(file, descriptor, "logging configuration", MAX_JSON, false);
+        String result = "-Dlog4j.configurationFile=" + file.getCanonicalPath();
+        if (result.length() > MAX_ARGUMENT_LENGTH || result.contains("${"))
+            throw new IOException("Invalid logging configuration path");
+        return result;
+    }
+
     private static void rejectUnsafeJvm(List<String> args, String classpath) throws IOException {
         for(int i=0;i<args.size();i++) { String a=args.get(i), low=a.toLowerCase(Locale.US);
             if(a.startsWith("@")||low.startsWith("-javaagent")||low.startsWith("-agentlib")||low.startsWith("-agentpath")
