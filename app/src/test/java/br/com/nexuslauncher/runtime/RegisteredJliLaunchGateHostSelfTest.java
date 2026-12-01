@@ -18,6 +18,7 @@ public final class RegisteredJliLaunchGateHostSelfTest {
     private RegisteredJliLaunchGateHostSelfTest() { }
 
     public static void main(String[] args) throws Exception {
+        testArgumentEncodingLimits();
         testJavaLayouts(8, "lib/aarch64/jli/libjli.so");
         testJavaLayouts(8, "jre/lib/aarch64/jli/libjli.so");
         testJavaLayouts(17, "lib/libjli.so");
@@ -26,6 +27,31 @@ public final class RegisteredJliLaunchGateHostSelfTest {
         testManifestIsMandatoryAndMismatchRevokes();
         testWrongDigestAndInvalidArgumentsFailClosed();
         System.out.println("RegisteredJliLaunchGateHostSelfTest: PASS (" + assertions + " assertions)");
+    }
+
+    private static void testArgumentEncodingLimits() throws Exception {
+        RegisteredJliLaunchGate.validateArguments(new String[] {"java", repeat('a', 65532)});
+        RegisteredJliLaunchGate.validateArguments(new String[] {"java", repeat('a', 65530), "é"});
+        RegisteredJliLaunchGate.validateArguments(new String[] {"java", repeat('a', 65528), "😀"});
+        RegisteredJliLaunchGate.validateArguments(new String[] {"java", "✓", "😀", ""});
+        expectFailure(new Action() { @Override public void run() throws Exception {
+            RegisteredJliLaunchGate.validateArguments(new String[] {"java", repeat('a', 65533)});
+        }}, "combined UTF-8 payload above 65536 bytes rejected");
+        expectFailure(new Action() { @Override public void run() throws Exception {
+            RegisteredJliLaunchGate.validateArguments(new String[] {"java", repeat('a', 65531), "é"});
+        }}, "multibyte payload counted by UTF-8 bytes");
+        expectFailure(new Action() { @Override public void run() throws Exception {
+            RegisteredJliLaunchGate.validateArguments(new String[] {"java", "arg\u0000bad"});
+        }}, "embedded NUL rejected");
+        expectFailure(new Action() { @Override public void run() throws Exception {
+            RegisteredJliLaunchGate.validateArguments(new String[] {"java", "\ud800"});
+        }}, "unpaired high surrogate rejected");
+        expectFailure(new Action() { @Override public void run() throws Exception {
+            RegisteredJliLaunchGate.validateArguments(new String[] {"java", "\udc00"});
+        }}, "unpaired low surrogate rejected");
+        expectFailure(new Action() { @Override public void run() throws Exception {
+            RegisteredJliLaunchGate.validateArguments(new String[] {"java", "\ud800x"});
+        }}, "invalid surrogate pair rejected");
     }
 
     private static void testJavaLayouts(int major, String jliRelativePath) throws Exception {

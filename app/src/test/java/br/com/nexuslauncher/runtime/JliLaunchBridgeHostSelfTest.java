@@ -13,6 +13,7 @@ public final class JliLaunchBridgeHostSelfTest {
     public static void main(final String[] args) throws Exception {
         if (args.length != 3) throw new IllegalArgumentException("fake JLI, missing-symbol and invalid ELF paths required");
         final File fake = new File(args[0]);
+        testArgumentValidation();
         expectFailure(new Action() { @Override public void run() throws Exception {
             JliLaunchBridge.launch(fake, repeat('0', 64), new String[] {"java.fake"});
         }}, "digest mismatch must fail before dlopen");
@@ -43,6 +44,31 @@ public final class JliLaunchBridgeHostSelfTest {
                 new String[] {"java.fake", "-Xmx512m", "✓", "sample.Main"});
         check(status == 73, "fake JLI must observe argc/argv and return its sentinel");
         System.out.println("JliLaunchBridgeHostSelfTest: OK");
+    }
+
+    private static void testArgumentValidation() throws Exception {
+        JliLaunchBridge.validateArguments(new String[] {"java", repeat('a', 65532)});
+        JliLaunchBridge.validateArguments(new String[] {"java", repeat('a', 65530), "é"});
+        JliLaunchBridge.validateArguments(new String[] {"java", repeat('a', 65528), "😀"});
+        JliLaunchBridge.validateArguments(new String[] {"java", "✓", "😀", ""});
+        expectFailure(new Action() { @Override public void run() throws Exception {
+            JliLaunchBridge.validateArguments(new String[] {"java", repeat('a', 65533)});
+        }}, "combined UTF-8 payload above 65536 bytes must be rejected");
+        expectFailure(new Action() { @Override public void run() throws Exception {
+            JliLaunchBridge.validateArguments(new String[] {"java", repeat('a', 65531), "é"});
+        }}, "multibyte payload must be counted by encoded byte length");
+        expectFailure(new Action() { @Override public void run() throws Exception {
+            JliLaunchBridge.validateArguments(new String[] {"java", "bad\u0000arg"});
+        }}, "embedded NUL must be rejected");
+        expectFailure(new Action() { @Override public void run() throws Exception {
+            JliLaunchBridge.validateArguments(new String[] {"java", "\ud800"});
+        }}, "unpaired high surrogate must be rejected");
+        expectFailure(new Action() { @Override public void run() throws Exception {
+            JliLaunchBridge.validateArguments(new String[] {"java", "\udc00"});
+        }}, "unpaired low surrogate must be rejected");
+        expectFailure(new Action() { @Override public void run() throws Exception {
+            JliLaunchBridge.validateArguments(new String[] {"java", "\ud800x"});
+        }}, "high surrogate followed by non-low surrogate must be rejected");
     }
 
     private static String sha256(File file) throws Exception {
