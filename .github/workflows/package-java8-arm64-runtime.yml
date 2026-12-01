@@ -1,0 +1,37 @@
+name: Package Java 8 ARM64 Android runtime
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package-java8-arm64:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+      - name: Install archive and ELF tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y binutils unzip xz-utils zip
+      - name: Prepare and inspect Java 8 ARM64 runtime
+        run: |
+          set -eu
+          mkdir -p build/java8-arm64
+          bash scripts/prepare-java8-arm64-runtime.sh build/java8-arm64
+          unzip -t build/java8-arm64/java8-arm64-runtime.zip
+          (cd build/java8-arm64 && sha256sum --check java8-arm64-runtime.zip.sha256)
+          test -s build/java8-arm64/java8-arm64-runtime.json
+      - name: Upload Java 8 ARM64 runtime package
+        uses: actions/upload-artifact@v4
+        with:
+          name: Nexus-Java8-Android-ARM64
+          path: |
+            build/java8-arm64/java8-arm64-runtime.zip
+            build/java8-arm64/java8-arm64-runtime.zip.sha256
+            build/java8-arm64/java8-arm64-runtime.json
+          if-no-files-found: error
+          retention-days: 14
