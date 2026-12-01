@@ -31,7 +31,7 @@ jobs:
       - name: Verify generated library
         run: |
           set -eu
-          LIB=app/src/main/jniLibs/arm64-v8a/libopenal.so
+          LIB=build/openal-arm64/libopenal.so
           test -s "$LIB"
           READELF="$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
           "$READELF" -h "$LIB" | grep -E 'Class:.*ELF64|Machine:.*AArch64'
@@ -46,6 +46,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: openal-soft-android-arm64
-          path: app/src/main/jniLibs/arm64-v8a/libopenal.so
+          path: build/openal-arm64/libopenal.so
           if-no-files-found: error
           retention-days: 7
