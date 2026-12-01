@@ -198,10 +198,6 @@ public final class AndroidGameInputBridge implements View.OnTouchListener,
         sink.onJoystickAxis(deviceId, axis, clamp(value));
     }
 
-    private static int clamp(float value) {
-        return Math.max(-1, Math.min(1, Math.round(value * 1000000f))) / 1000000;
-    }
-
     private static boolean isVolumeOrPowerKey(int keyCode) {
         return keyCode == KeyEvent.KEYCODE_VOLUME_UP
                 || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN
