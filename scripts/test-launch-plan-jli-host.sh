@@ -34,7 +34,12 @@ public final class Build {
 }
 JAVA
 
+set --
+if [ -f "$ROOT/app/src/main/java/br/com/nexuslauncher/game/runtime/RuntimeInstallProgress.java" ]; then
+    set -- "$ROOT/app/src/main/java/br/com/nexuslauncher/game/runtime/RuntimeInstallProgress.java"
+fi
 "$JAVA_HOME/bin/javac" -source 1.8 -target 1.8 -encoding UTF-8 -d "$CLASSES" \
+    "$@" \
     "$STUB_DIR/Build.java" \
     "$ROOT/app/src/main/java/br/com/nexuslauncher/game/launch/LaunchPlan.java" \
     "$ROOT/app/src/main/java/br/com/nexuslauncher/game/runtime/VerifiedRuntimeInstaller.java" \
@@ -44,7 +49,11 @@ JAVA
     "$ROOT/app/src/main/java/br/com/nexuslauncher/game/runtime/RegisteredRuntimeLibraryPreflight.java" \
     "$ROOT/app/src/main/java/br/com/nexuslauncher/runtime/RegisteredJliLaunchGate.java" \
     "$ROOT/app/src/main/java/br/com/nexuslauncher/runtime/LaunchPlanJliCoordinator.java" \
-    "$ROOT/app/src/test/java/br/com/nexuslauncher/runtime/LaunchPlanJliCoordinatorHostSelfTest.java"
+    "$ROOT/app/src/main/java/br/com/nexuslauncher/runtime/JliLaunchRequest.java" \
+    "$ROOT/app/src/test/java/br/com/nexuslauncher/runtime/LaunchPlanJliCoordinatorHostSelfTest.java" \
+    "$ROOT/app/src/test/java/br/com/nexuslauncher/runtime/JliLaunchRequestHostSelfTest.java"
 
 "$JAVA_HOME/bin/java" -cp "$CLASSES" \
     br.com.nexuslauncher.runtime.LaunchPlanJliCoordinatorHostSelfTest
+"$JAVA_HOME/bin/java" -cp "$CLASSES" \
+    br.com.nexuslauncher.runtime.JliLaunchRequestHostSelfTest
