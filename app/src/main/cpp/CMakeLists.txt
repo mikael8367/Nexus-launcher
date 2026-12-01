@@ -23,8 +23,20 @@ set(ALSOFT_INSTALL_EXAMPLES OFF CACHE BOOL "Disable OpenAL example install" FORC
 
 FetchContent_Declare(openal_soft
         GIT_REPOSITORY https://github.com/kcat/openal-soft.git
-        GIT_TAG dc7d7054a5b4f3bec1dc23a42fd616a0847af948)
+        GIT_TAG 1.24.3
+        GIT_SHALLOW TRUE)
 FetchContent_MakeAvailable(openal_soft)
+
+find_package(Git REQUIRED)
+execute_process(
+        COMMAND "${GIT_EXECUTABLE}" -C "${openal_soft_SOURCE_DIR}" rev-parse HEAD
+        RESULT_VARIABLE OPENAL_GIT_RESULT
+        OUTPUT_VARIABLE OPENAL_GIT_COMMIT
+        OUTPUT_STRIP_TRAILING_WHITESPACE)
+if(NOT OPENAL_GIT_RESULT EQUAL 0 OR
+        NOT OPENAL_GIT_COMMIT STREQUAL "dc7d7054a5b4f3bec1dc23a42fd616a0847af948")
+    message(FATAL_ERROR "OpenAL Soft 1.24.3 resolved to an unexpected source commit: ${OPENAL_GIT_COMMIT}")
+endif()
 
 if(TARGET OpenAL)
     set_target_properties(OpenAL PROPERTIES OUTPUT_NAME openal)
