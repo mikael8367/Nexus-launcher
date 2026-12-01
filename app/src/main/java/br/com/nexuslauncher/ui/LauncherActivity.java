@@ -50,6 +50,8 @@ import br.com.nexuslauncher.game.install.ModLoaderPreparer;
 import br.com.nexuslauncher.game.install.ModLoaderInstallerDownloader;
 import br.com.nexuslauncher.game.runtime.RuntimeManager;
 import br.com.nexuslauncher.game.runtime.RuntimeRegistry;
+import br.com.nexuslauncher.game.launch.LaunchFlowController;
+import br.com.nexuslauncher.runtime.JliRuntimeTerminator;
 
 import java.io.File;
 import java.io.IOException;
@@ -153,6 +155,9 @@ public final class LauncherActivity extends Activity {
     private int installGeneration = 0;
     private final TextView[] navItems = new TextView[6];
     private OfflineAccountStore offlineAccounts;
+    private boolean launchInProgress;
+    private AlertDialog launchDialog;
+    private ExecutorService launchWorker;
     private AccountSignInUi accountSignInUi;
     private List<VersionEntry> versions = new ArrayList<>();
     private List<LoaderEntry> loaderVersions = new ArrayList<>();
@@ -403,10 +408,10 @@ public final class LauncherActivity extends Activity {
         play.setTextSize(16);
         play.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         play.setMinHeight(dp(54));
-        play.setContentDescription("Jogar. Não disponível: o protótipo não inicia o Minecraft.");
-        play.setOnClickListener(v -> showNotImplemented());
+        play.setContentDescription("Jogar. Inicia o fluxo experimental vanilla: valida os arquivos, seleciona o runtime verificado e despacha a JVM no processo isolado.");
+        play.setOnClickListener(v -> confirmVanillaLaunch());
         playColumn.addView(play, new LinearLayout.LayoutParams(-1, dp(54)));
-        TextView playNote = text("AINDA NÃO DISPONÍVEL", 8, MUTED, true);
+        TextView playNote = text("VANILLA EXPERIMENTAL", 8, MUTED, true);
         playNote.setGravity(Gravity.CENTER);
         playColumn.addView(playNote, new LinearLayout.LayoutParams(-1, dp(16)));
         LinearLayout.LayoutParams playParams = new LinearLayout.LayoutParams(0, dp(74), 0.88f);
@@ -1194,7 +1199,7 @@ public final class LauncherActivity extends Activity {
                 shown++;
             }
         }
-        text.append("\n\nJOGAR: bloqueado. A descoberta nunca autoriza execução; este app não inicia a JVM nem implementa o adaptador Android necessário.");
+        text.append("\n\nJOGAR: o despacho experimental JLI está conectado; a descoberta nunca autoriza execução por si só e o resultado depende de um runtime verificado nesta sessão.");
         return text.toString();
     }
 
@@ -1831,7 +1836,7 @@ public final class LauncherActivity extends Activity {
         installTask = null;
         installInProgress = false;
         installMessage = "Arquivos de " + result.versionId + " preparados (" + result.libraryPaths.size()
-                + " bibliotecas, " + result.assetObjectCount + " recursos). Ainda não executável: runtime Java ARM64 e integração Android/renderização ausentes.";
+                + " bibliotecas, " + result.assetObjectCount + " recursos). Para executar: instale um runtime Java ARM64 verificado e use o fluxo experimental JOGAR (renderização/entrada ainda não integradas).";
         if (!result.unsupportedNativeLibraries.isEmpty())
             installMessage += " Bibliotecas nativas desktop foram omitidas.";
         updateInstallControls();
@@ -1871,6 +1876,115 @@ public final class LauncherActivity extends Activity {
         if (detail == null || detail.trim().isEmpty()) detail = error == null ? "erro desconhecido" : error.getClass().getSimpleName();
         detail = detail.replace('\n', ' ').replace('\r', ' ').trim();
         return detail.length() > 180 ? detail.substring(0, 177) + "…" : detail;
+    }
+
+    private void confirmVanillaLaunch() {
+        if (launchInProgress) {
+            Toast.makeText(this, "Uma inicialização já está em andamento.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (offlineAccounts.getSelectedProfile() == null) {
+            showStyledDialog(new AlertDialog.Builder(this).setTitle("Perfil necessário")
+                    .setMessage("Crie e selecione um perfil offline na aba Contas antes de jogar.")
+                    .setPositiveButton("Entendi", null).create());
+            return;
+        }
+        if (selectedGameVersion == null || selectedGameVersion.isEmpty()) {
+            showStyledDialog(new AlertDialog.Builder(this).setTitle("Versão necessária")
+                    .setMessage("Selecione uma versão do Minecraft na aba Versões e prepare os arquivos dela primeiro.")
+                    .setPositiveButton("Entendi", null).create());
+            return;
+        }
+        showStyledDialog(new AlertDialog.Builder(this).setTitle("Iniciar Minecraft (experimental)")
+                .setMessage("O fluxo vanilla vai validar os arquivos instalados, selecionar o runtime verificado e despachar a JVM no processo isolado. A execução é experimental: uma falha pode encerrar o processo de execução (a interface continua). Continuar?")
+                .setPositiveButton("Iniciar", (dialog, which) -> startVanillaLaunch())
+                .setNegativeButton("Cancelar", null).create());
+    }
+
+    private void startVanillaLaunch() {
+        if (launchInProgress || runtimeManager == null) return;
+        launchInProgress = true;
+        launchWorker = Executors.newSingleThreadExecutor();
+        final ExecutorService worker = launchWorker;
+        final java.util.concurrent.atomic.AtomicReference<LaunchFlowController.Handle> handleRef =
+                new java.util.concurrent.atomic.AtomicReference<>();
+        launchDialog = new AlertDialog.Builder(this)
+                .setTitle("Iniciando Minecraft")
+                .setMessage("Preparando a inicialização…")
+                .setCancelable(false)
+                .setNegativeButton("Cancelar", (dialog, which) -> {
+                    LaunchFlowController.Handle handle = handleRef.get();
+                    if (handle != null) handle.cancel();
+                    JliRuntimeTerminator.terminate(this);
+                })
+                .create();
+        launchDialog.show();
+        Handler mainHandler = new Handler(Looper.getMainLooper());
+        Executor mainExecutor = mainHandler::post;
+        try {
+            LaunchFlowController.Inputs inputs = new LaunchFlowController.Inputs(
+                    selectedGameVersion,
+                    new File(getFilesDir(), "minecraft"),
+                    runtimeManager.registry(),
+                    new LaunchFlowController.RuntimeSelectionSource() {
+                        @Override public RuntimeRegistry.Entry select(int requiredJavaMajor) throws IOException {
+                            return selectRuntimeForLaunch(requiredJavaMajor);
+                        }
+                    },
+                    offlineAccounts.getSelectedProfile().name,
+                    null,
+                    true,
+                    true,
+                    1024, 1280, 720);
+            handleRef.set(LaunchFlowController.launch(this, inputs, worker, mainExecutor,
+                    new LaunchFlowController.Listener() {
+                        @Override public void onStage(String stage) {
+                            if (launchDialog != null && launchDialog.isShowing()) {
+                                ((AlertDialog) launchDialog).setMessage("Etapa: " + stage);
+                            }
+                        }
+
+                        @Override public void onFinished(LaunchFlowController.LaunchResult result) {
+                            finishVanillaLaunch(result);
+                        }
+                    }));
+        } catch (RuntimeException invalidInputs) {
+            resetLaunchUi();
+            showStyledDialog(new AlertDialog.Builder(this).setTitle("Entradas inválidas")
+                    .setMessage(shortError(invalidInputs))
+                    .setPositiveButton("Fechar", null).create());
+        }
+    }
+
+    private RuntimeRegistry.Entry selectRuntimeForLaunch(int requiredJavaMajor) throws IOException {
+        RuntimeRegistry.Entry preferred = null;
+        for (RuntimeRegistry.Entry entry : runtimeEntries) {
+            if (entry != null && entry.javaMajor == requiredJavaMajor
+                    && entry.validatedForUse && entry.deviceCompatible) {
+                preferred = entry;
+                break;
+            }
+        }
+        if (preferred == null) {
+            throw new IOException("Nenhum runtime Java " + requiredJavaMajor
+                    + " verificado e compatível nesta sessão. Instale um runtime verificado antes de jogar.");
+        }
+        return runtimeManager.registry().select(preferred.id, requiredJavaMajor);
+    }
+
+    private void finishVanillaLaunch(LaunchFlowController.LaunchResult result) {
+        resetLaunchUi();
+        boolean failure = result.error != null || (result.jliExitCode != null && result.jliExitCode.intValue() != 0);
+        showStyledDialog(new AlertDialog.Builder(this)
+                .setTitle(failure ? "Falha na inicialização" : "Despacho concluído")
+                .setMessage(result.diagnostics)
+                .setPositiveButton("Fechar", null).create());
+    }
+
+    private void resetLaunchUi() {
+        launchInProgress = false;
+        if (launchDialog != null) { launchDialog.dismiss(); launchDialog = null; }
+        if (launchWorker != null) { launchWorker.shutdownNow(); launchWorker = null; }
     }
 
     private void showNotImplemented() {
