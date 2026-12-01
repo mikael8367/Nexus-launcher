@@ -1,5 +1,27 @@
-# OpenAL: estágio experimental
+# OpenAL: integração independente em andamento
 
-A dependência MojoLauncher `com.github.MojoLauncher:alsoft-android-aar:f369161d5f` foi obtida e sua biblioteca OpenAL Soft ARM64 foi inspecionada estaticamente. O binário e os arquivos de fontes levantados nessa investigação não estão publicados neste repositório. Ainda é necessário verificar e disponibilizar o conjunto completo de fontes e a receita de build correspondente, bem como a situação de licença do wrapper, antes de redistribuir o binário.
+O AAR e o binário do wrapper MojoLauncher continuam fora da redistribuição.
+A auditoria em `third_party/openal/REDISTRIBUTION-AUDIT.md` identificou
+incertezas de licença sobre o wrapper e a combinação OpenAL Soft/Oboe; este
+projeto não copia nem utiliza esses artefatos.
 
-Não há integração OpenAL/LWJGL com o aplicativo, nem validação de carregamento ou áudio em um aparelho Android. Não foi gerado APK ou executado Minecraft.
+## Implementação Nexus
+
+- O projeto compila OpenAL Soft 1.24.3 diretamente da tag upstream.
+- Backend OpenSL ES habilitado e obrigatório.
+- Backend Oboe desabilitado.
+- O target CMake `OpenAL` é integrado ao build nativo Android para empacotar
+  `libopenal.so` em ARM64 junto com o aplicativo.
+- `scripts/build-openal-android-arm64.sh` também oferece build isolado
+  reproduzível por tag para CI/diagnóstico e valida ELF64 AArch64.
+- `LaunchInvocationPreparer` inclui o diretório de bibliotecas nativas do app
+  em `java.library.path`, além dos natives da instância.
+- `AndroidJliLaunchService` tenta carregar OpenAL no processo dedicado e
+  registra aviso se a biblioteca não estiver disponível.
+
+## Limitações ainda abertas
+
+Carregar a biblioteca não prova que o binding OpenAL do LWJGL 2 resolve todos
+os símbolos nem que o dispositivo reproduz áudio corretamente. Ainda é
+necessário validar o carregamento pelo JVM HotSpot e reprodução em aparelho
+Android físico. Não afirmar áudio funcional até esse teste.
