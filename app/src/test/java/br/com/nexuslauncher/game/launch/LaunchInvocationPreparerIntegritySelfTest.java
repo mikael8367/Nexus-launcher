@@ -48,6 +48,9 @@ public final class LaunchInvocationPreparerIntegritySelfTest {
         Fixture fixture = new Fixture(true);
         try {
             File appNativeLibraries = fixture.mkdir("app-native-libraries");
+            fixture.metadata.getJSONObject("arguments").put("jvm",
+                    new JSONArray().put("-Djava.library.path=${natives_directory}"));
+            writeJson(fixture.versionJson, fixture.metadata);
             LaunchPlan plan = LaunchInvocationPreparer.prepare(fixture.request(appNativeLibraries));
             String expected = "-Djava.library.path=" + appNativeLibraries.getCanonicalPath()
                     + File.pathSeparator + new File(fixture.root, "natives").getCanonicalPath();
