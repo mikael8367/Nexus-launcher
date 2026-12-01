@@ -156,16 +156,16 @@ public final class AndroidGameInputBridge implements View.OnTouchListener,
                 && event.getAction() == MotionEvent.ACTION_MOVE) {
             InputDevice device = event.getDevice();
             if (device == null) return false;
-            emitAxis(event, device.getId(), MotionEvent.AXIS_X);
-            emitAxis(event, device.getId(), MotionEvent.AXIS_Y);
-            emitAxis(event, device.getId(), MotionEvent.AXIS_Z);
-            emitAxis(event, device.getId(), MotionEvent.AXIS_RX);
-            emitAxis(event, device.getId(), MotionEvent.AXIS_RY);
-            emitAxis(event, device.getId(), MotionEvent.AXIS_RZ);
-            emitAxis(event, device.getId(), MotionEvent.AXIS_HAT_X);
-            emitAxis(event, device.getId(), MotionEvent.AXIS_HAT_Y);
-            emitAxis(event, device.getId(), MotionEvent.AXIS_LTRIGGER);
-            emitAxis(event, device.getId(), MotionEvent.AXIS_RTRIGGER);
+            emitAxis(event, device, MotionEvent.AXIS_X);
+            emitAxis(event, device, MotionEvent.AXIS_Y);
+            emitAxis(event, device, MotionEvent.AXIS_Z);
+            emitAxis(event, device, MotionEvent.AXIS_RX);
+            emitAxis(event, device, MotionEvent.AXIS_RY);
+            emitAxis(event, device, MotionEvent.AXIS_RZ);
+            emitAxis(event, device, MotionEvent.AXIS_HAT_X);
+            emitAxis(event, device, MotionEvent.AXIS_HAT_Y);
+            emitAxis(event, device, MotionEvent.AXIS_LTRIGGER);
+            emitAxis(event, device, MotionEvent.AXIS_RTRIGGER);
             return true;
         }
         return false;
@@ -194,9 +194,15 @@ public final class AndroidGameInputBridge implements View.OnTouchListener,
         sink.onGamepadButton(deviceId, keyCode, pressed);
     }
 
-    private void emitAxis(MotionEvent event, int deviceId, int axis) {
+    private void emitAxis(MotionEvent event, InputDevice device, int axis) {
         float value = event.getAxisValue(axis);
         if (Float.isNaN(value) || Float.isInfinite(value)) return;
+        InputDevice.MotionRange range = device.getMotionRange(axis, event.getSource());
+        float flat = range == null ? 0f : Math.max(0f, Math.min(0.95f, range.getFlat()));
+        float magnitude = Math.abs(value);
+        if (magnitude <= flat) value = 0f;
+        else value = Math.signum(value) * ((magnitude - flat) / (1f - flat));
+        int deviceId = device.getId();
         long key = (((long) deviceId) << 32) | (axis & 0xffffffffL);
         activeAxes.put(key, new AxisIdentity(deviceId, axis));
         sink.onJoystickAxis(deviceId, axis, clamp(value));
