@@ -68,11 +68,11 @@ public final class RuntimeRegistry {
             String id = child.getName();
             try {
                 File canonical = child.getCanonicalFile();
-                if (!root.equals(canonical.getParentFile())) {
+                if (!root.equals(canonical.getParentFile()) || !id.equals(canonical.getName())) {
                     entries.remove(id);
                     trustedFingerprints.remove(id);
                     trustedArchiveDigests.remove(id);
-                    found.add(unavailable(id, canonical, "Runtime fora da pasta autorizada."));
+                    found.add(unavailable(id, canonical, "Runtime fora da pasta autorizada ou redirecionado."));
                     continue;
                 }
                 Validation validation = validate(canonical, -1, false);
@@ -147,7 +147,10 @@ public final class RuntimeRegistry {
             throw new IOException("A versão Java instalada não corresponde à exigida.");
         }
         File home = new File(root, runtimeId).getCanonicalFile();
-        if (!root.equals(home.getParentFile())) throw new IOException("Caminho do runtime inválido.");
+        if (!root.equals(home.getParentFile()) || !runtimeId.equals(home.getName())) {
+            revokeAfterPreflightFailure(runtimeId);
+            throw new IOException("Caminho do runtime inválido ou redirecionado.");
+        }
         Validation validation = validate(home, requiredJavaMajor, true);
         if (!validation.problems.isEmpty() || validation.fingerprint == null
                 || !trusted.equals(validation.fingerprint) || !known.javaHome.equals(home)) {
