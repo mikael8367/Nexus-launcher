@@ -1,11 +1,13 @@
 package br.com.nexuslauncher.runtime;
 
+import android.os.Build;
+
 /**
  * Explicit loader for the OpenAL Soft Android native library.
  *
- * <p>Call only after the game runtime has prepared its native-library path.
- * This class does not claim that Minecraft's LWJGL OpenAL bindings are wired;
- * it only provides a deterministic load/error boundary for libopenal.so.
+ * <p>Call only after the game process/native-library path is prepared. Loading
+ * this library does not by itself connect LWJGL's OpenAL binding or prove audio
+ * playback; callers must still verify the binding and an actual audio device.
  */
 public final class OpenALRuntime {
     private static boolean loaded;
@@ -15,15 +17,16 @@ public final class OpenALRuntime {
 
     public static synchronized boolean load() {
         if (loaded) return true;
-        if (failure != null) return false;
-        if (!"arm64-v8a".equals(android.os.Build.SUPPORTED_ABIS.length == 0
-                ? "" : android.os.Build.SUPPORTED_ABIS[0])) {
-            failure = "OpenAL Android está preparado somente para ARM64 (arm64-v8a).";
+        if (!supportsArm64()) {
+            failure = "OpenAL Android foi compilado somente para ARM64 (arm64-v8a).";
             return false;
         }
+        // Do not make a failed early attempt permanent: native search paths may
+        // be prepared later by the runtime bootstrap, so a subsequent call retries.
         try {
             System.loadLibrary("openal");
             loaded = true;
+            failure = null;
             return true;
         } catch (UnsatisfiedLinkError error) {
             failure = "Não foi possível carregar libopenal.so: " + safeMessage(error);
@@ -36,6 +39,13 @@ public final class OpenALRuntime {
 
     public static synchronized boolean isLoaded() { return loaded; }
     public static synchronized String getFailure() { return failure; }
+
+    private static boolean supportsArm64() {
+        for (String abi : Build.SUPPORTED_ABIS) {
+            if ("arm64-v8a".equals(abi)) return true;
+        }
+        return false;
+    }
 
     private static String safeMessage(Throwable error) {
         String message = error.getMessage();
