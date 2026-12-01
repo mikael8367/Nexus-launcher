@@ -32,6 +32,11 @@ public final class RuntimePackageMetadataSelectorSelfTest {
         check(selected.orderedAssets().size() == 2, "selection is exactly two payloads");
         check(!selected.installable, "selection must never imply installability");
         check(selected.diagnostic.contains("não instalável"), "diagnostic explains non-installability");
+        List<RuntimePackageMetadataSelector.AssetMetadata> rootUrl = Arrays.asList(
+                new RuntimePackageMetadataSelector.AssetMetadata("universal.tar.xz", "https://example.invalid", HASH_A),
+                asset("bin-arm64.tar.xz", HASH_B));
+        check(!RuntimePackageMetadataSelector.selectPojavArm64(rootUrl, 8).installable,
+                "HTTPS URL with empty path remains valid metadata");
 
         List<RuntimePackageMetadataSelector.AssetMetadata> alias = Arrays.asList(
                 asset("UNIVERSAL.TAR.XZ", HASH_A), asset("bin-aarch64.tar.xz", HASH_B));
@@ -54,6 +59,21 @@ public final class RuntimePackageMetadataSelectorSelfTest {
         expectFailure(Arrays.asList(new RuntimePackageMetadataSelector.AssetMetadata("universal.tar.xz",
                 "http://example.invalid/universal.tar.xz", HASH_A), asset("bin-arm64.tar.xz", HASH_B)),
                 8, "non-HTTPS rejected");
+        expectFailure(Arrays.asList(new RuntimePackageMetadataSelector.AssetMetadata("universal.tar.xz",
+                "https://user@example.invalid/universal.tar.xz", HASH_A), asset("bin-arm64.tar.xz", HASH_B)),
+                8, "userinfo in URL rejected");
+        expectFailure(Arrays.asList(new RuntimePackageMetadataSelector.AssetMetadata("universal.tar.xz",
+                "https://example.invalid:65536/universal.tar.xz", HASH_A), asset("bin-arm64.tar.xz", HASH_B)),
+                8, "out-of-range URL port rejected");
+        expectFailure(Arrays.asList(new RuntimePackageMetadataSelector.AssetMetadata("universal.tar.xz",
+                "https://example.invalid/universal.tar.xz#fragment", HASH_A), asset("bin-arm64.tar.xz", HASH_B)),
+                8, "fragment in download URL rejected");
+        expectFailure(Arrays.asList(new RuntimePackageMetadataSelector.AssetMetadata("universal.tar.xz",
+                "https://example.invalid/universal.tar.xz\r\nInjected: value", HASH_A), asset("bin-arm64.tar.xz", HASH_B)),
+                8, "control characters in download URL rejected");
+        expectFailure(Arrays.asList(new RuntimePackageMetadataSelector.AssetMetadata("universal.tar.xz",
+                "https://example.invalid/" + repeat('x', 4097), HASH_A), asset("bin-arm64.tar.xz", HASH_B)),
+                8, "oversized URL rejected");
         expectFailure(Arrays.asList(asset("../universal.tar.xz", HASH_A), asset("bin-arm64.tar.xz", HASH_B)),
                 8, "path-like asset rejected");
         expectFailure(Arrays.asList(asset("universal.tar.xz", HASH_A), asset("bin-arm64.tar.xz", HASH_B)),
