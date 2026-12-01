@@ -40,4 +40,8 @@ jobs:
             echo "OpenAL unexpectedly depends on Oboe" >&2
             exit 1
           fi
-          echo "Verified ARM64 OpenAL target: $LIB"
+          nm -D "$LIB" | grep -E 'alcOpenDevice|alcCloseDevice'
+          PROBE="$(find app/build/intermediates/cxx -name libnexus_jvm_probe.so -print -quit)"
+          test -n "$PROBE" && test -s "$PROBE"
+          nm -D "$PROBE" | grep -F 'Java_br_com_nexuslauncher_runtime_OpenALRuntime_nativeProbeDevice'
+          echo "Verified ARM64 OpenAL target and JNI device probe: $LIB"
