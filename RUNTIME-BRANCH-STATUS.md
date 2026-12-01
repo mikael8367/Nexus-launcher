@@ -1,3 +1,5 @@
 # Estado da branch experimental
 
-Esta branch remota está incompleta. Por enquanto, ela contém documentação e o script de teste, mas os arquivos principais do instalador e seus testes ainda não foram enviados ao GitHub. O trabalho local permanece separado em feature/runtime-installation-complete. Não usar esta branch como sistema funcional. A JVM ainda não foi validada no Android.
+O instalador experimental, os verificadores, os testes e os scripts foram enviados para esta branch. A implementação permanece incompleta: registro persistente, seleção e validação real de carregamento da JVM no Android ainda não foram concluídos. Não há autorização de inicialização do jogo.
+
+Os dois scripts novos foram publicados sem bit executável; execute-os usando `sh scripts/NOME-DO-SCRIPT.sh`. Os testes de host não comprovam compatibilidade Android.

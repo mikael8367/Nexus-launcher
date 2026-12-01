@@ -15,7 +15,7 @@ The accepted package verifier pins the original manifests, artifact digests, cer
 
 ## Host test
 
-`./scripts/test-mojo-verified-pair-installer-host.sh` compiles with JDK 8 and requires the already-cached `org.tukaani:xz:1.12` jar (`XZ_JAR=/path/to/xz-1.12.jar` may select it). The script intentionally performs no network requests. Host fixtures are tiny text/empty-byte payloads; the success-path test injects a package-private test verifier solely to exercise the transaction and must **not** be read as evidence of pinned package authentication. Production authenticity remains enforced only by `install(...)` and the pinned upstream verifier. No Android build/device evidence is claimed.
+`sh scripts/test-mojo-verified-pair-installer-host.sh` compiles with JDK 8 and requires the already-cached `org.tukaani:xz:1.12` jar (`XZ_JAR=/path/to/xz-1.12.jar` may select it). The script intentionally performs no network requests. Host fixtures are tiny text/empty-byte payloads; the success-path test injects a package-private test verifier solely to exercise the transaction and must **not** be read as evidence of pinned package authentication. Production authenticity remains enforced only by `install(...)` and the pinned upstream verifier. No Android build/device evidence is claimed.
 
 ## Integration status
 
