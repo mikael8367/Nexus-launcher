@@ -23,8 +23,7 @@ set(ALSOFT_INSTALL_EXAMPLES OFF CACHE BOOL "Disable OpenAL example install" FORC
 
 FetchContent_Declare(openal_soft
         GIT_REPOSITORY https://github.com/kcat/openal-soft.git
-        GIT_TAG 1.24.3
-        GIT_SHALLOW TRUE)
+        GIT_TAG dc7d7054a5b4f3bec1dc23a42fd616a0847af948)
 FetchContent_MakeAvailable(openal_soft)
 
 if(TARGET OpenAL)
