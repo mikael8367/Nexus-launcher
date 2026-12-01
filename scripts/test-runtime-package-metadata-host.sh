@@ -32,5 +32,8 @@ JAVA
     "$STUB_DIR/Build.java" \
     "$ROOT/app/src/main/java/br/com/nexuslauncher/game/runtime/RuntimePackageMetadataSelector.java" \
     "$ROOT/app/src/main/java/br/com/nexuslauncher/game/runtime/VerifiedRuntimeInstaller.java" \
+    "$ROOT/app/src/main/java/br/com/nexuslauncher/game/runtime/MojoRuntimePackageVerifier.java" \
+    "$ROOT/app/src/test/java/br/com/nexuslauncher/game/runtime/MojoRuntimePackageVerifierSelfTest.java" \
     "$ROOT/app/src/test/java/br/com/nexuslauncher/game/runtime/RuntimePackageMetadataSelectorSelfTest.java"
 "$JAVA_HOME/bin/java" -cp "$CLASSES" br.com.nexuslauncher.game.runtime.RuntimePackageMetadataSelectorSelfTest
+"$JAVA_HOME/bin/java" -cp "$CLASSES" br.com.nexuslauncher.game.runtime.MojoRuntimePackageVerifierSelfTest "$ROOT"
