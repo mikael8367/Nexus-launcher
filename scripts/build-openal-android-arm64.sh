@@ -24,6 +24,12 @@ git -C "$SOURCE" describe --tags --exact-match | grep -Fx "1.24.3" >/dev/null ||
   echo "The checked out OpenAL Soft source is not the expected 1.24.3 tag." >&2
   exit 3
 }
+EXPECTED_COMMIT="dc7d7054a5b4f3bec1dc23a42fd616a0847af948"
+ACTUAL_COMMIT="$(git -C "$SOURCE" rev-parse HEAD)"
+[[ "$ACTUAL_COMMIT" == "$EXPECTED_COMMIT" ]] || {
+  echo "OpenAL Soft tag resolved to an unexpected commit: $ACTUAL_COMMIT" >&2
+  exit 3
+}
 
 cmake -S "$SOURCE" -B "$BUILD" -G Ninja \
   -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
