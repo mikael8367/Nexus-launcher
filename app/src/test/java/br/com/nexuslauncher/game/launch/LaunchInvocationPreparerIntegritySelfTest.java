@@ -49,8 +49,8 @@ public final class LaunchInvocationPreparerIntegritySelfTest {
         try {
             File appNativeLibraries = fixture.mkdir("app-native-libraries");
             LaunchPlan plan = LaunchInvocationPreparer.prepare(fixture.request(appNativeLibraries));
-            String expected = "-Djava.library.path=" + new File(fixture.root, "natives").getCanonicalPath()
-                    + File.pathSeparator + appNativeLibraries.getCanonicalPath();
+            String expected = "-Djava.library.path=" + appNativeLibraries.getCanonicalPath()
+                    + File.pathSeparator + new File(fixture.root, "natives").getCanonicalPath();
             check(plan.jvmArguments.contains(expected),
                     "packaged Android native libraries are appended to the checked game natives path");
         } finally { fixture.close(); }
