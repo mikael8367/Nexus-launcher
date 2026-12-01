@@ -197,7 +197,12 @@ public final class RuntimeRegistry {
         String[] jvmRelativePaths = {
                 "lib/server/libjvm.so",
                 "lib/aarch64/server/libjvm.so",
-                "jre/lib/aarch64/server/libjvm.so"
+                "lib/client/libjvm.so",
+                "lib/aarch64/client/libjvm.so",
+                "lib/arm64-v8a/server/libjvm.so",
+                "lib/arm64-v8a/client/libjvm.so",
+                "jre/lib/aarch64/server/libjvm.so",
+                "jre/lib/aarch64/client/libjvm.so"
         };
         List<File> jvmCandidates = new ArrayList<File>();
         for (String relativePath : jvmRelativePaths) {
