@@ -30,6 +30,7 @@ public final class LaunchInvocationPreparerIntegritySelfTest {
         testAmbiguousModernArgumentsRejectedEvenWithLegacyFallback();
         testMalformedInheritedArgumentsCannotBeHidden();
         testUnknownLegacyPlaceholderRejected();
+        testJniArgumentVectorValidation();
         testLoggingConfiguration();
         System.out.println("PASS: " + checks + " preparation assertions (integrity, inheritance, modern/legacy arguments, placeholders)");
     }
@@ -248,6 +249,30 @@ public final class LaunchInvocationPreparerIntegritySelfTest {
                 LaunchInvocationPreparer.prepare(fixture.request());
             }}, "unsupported legacy placeholder is rejected");
         } finally { fixture.close(); }
+    }
+
+    private static void testJniArgumentVectorValidation() throws Exception {
+        final Fixture control = new Fixture(true);
+        try {
+            control.metadata.put("arguments", new JSONObject()
+                    .put("jvm", new JSONArray())
+                    .put("game", new JSONArray().put("--username").put("${auth_player_name}")
+                            .put("bad" + (char) 0 + "argument")));
+            writeJson(control.versionJson, control.metadata);
+            fails(new Checked() { public void run() throws Exception {
+                LaunchInvocationPreparer.prepare(control.request());
+            }}, "NUL in an argument is rejected during preparation");
+        } finally { control.close(); }
+
+        final Fixture empty = new Fixture(true);
+        try {
+            empty.metadata.put("arguments", new JSONObject()
+                    .put("jvm", new JSONArray())
+                    .put("game", new JSONArray().put("--username").put("${auth_player_name}").put("")));
+            writeJson(empty.versionJson, empty.metadata);
+            check(LaunchInvocationPreparer.prepare(empty.request()).gameArguments.contains(""),
+                    "empty metadata argument remains valid");
+        } finally { empty.close(); }
     }
 
     private static void testLoggingConfiguration() throws Exception {
