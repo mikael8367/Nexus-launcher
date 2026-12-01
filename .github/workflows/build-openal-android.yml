@@ -33,7 +33,8 @@ jobs:
           set -eu
           LIB=app/src/main/jniLibs/arm64-v8a/libopenal.so
           test -s "$LIB"
-          "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -h "$LIB" | grep -E 'Class:.*ELF64|Machine:.*AArch64'
+          READELF="$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          "$READELF" -h "$LIB" | grep -E 'Class:.*ELF64|Machine:.*AArch64'
           sha256sum "$LIB"
       - uses: actions/upload-artifact@v4
         with:
