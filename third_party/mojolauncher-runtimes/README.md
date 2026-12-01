@@ -1,6 +1,8 @@
 # Runtimes Java ARM64 do MojoLauncher
 
-**Estado: os arquivos binários ainda não estão neste repositório.** Há apenas este documento, o certificado e os manifestos de assinatura originais. Os arquivos Java 17 e 21 foram baixados e suas assinaturas RSA/SHA-256 verificadas, mas o envio para o GitHub não foi concluído.
+**Estado da publicação:** os dois pacotes do Java 17 estão neste repositório em java17/. Para o Java 21, apenas o manifesto está em java21/; o envio dos binários ainda não foi concluído.
+
+Os arquivos de Java 17 e 21 foram baixados e suas assinaturas RSA/SHA-256 verificadas usando o certificado oficial do MojoLauncher. Os objetos Git dos arquivos Java 17 publicados correspondem aos arquivos de origem.
 
 Fonte oficial dos pacotes (commit fixado): https://github.com/MojoLauncher/jre-download/tree/faac2844d29d8d1419bf8bd9e291317641dbca47/components
 
