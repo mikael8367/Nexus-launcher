@@ -1,7 +1,8 @@
 package br.com.nexuslauncher.game.runtime;
 
 import java.io.IOException;
-import java.net.URL;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -68,15 +69,25 @@ public final class RuntimePackageMetadataSelector {
         if (!SHA256.matcher(asset.sha256 == null ? "" : asset.sha256).matches()) {
             throw new IOException("SHA-256 ausente ou inválido em " + asset.name + ".");
         }
+        if (asset.downloadUrl == null || asset.downloadUrl.length() == 0
+                || asset.downloadUrl.length() > 4096) {
+            throw new IOException("URL do asset ausente ou excede o limite.");
+        }
+        final URI uri;
         try {
-            URL url = new URL(asset.downloadUrl);
-            if (!"https".equalsIgnoreCase(url.getProtocol()) || url.getHost() == null
-                    || url.getHost().length() == 0 || url.getUserInfo() != null) {
-                throw new IOException("Asset deve usar URL HTTPS sem credenciais.");
-            }
-        } catch (Exception e) {
-            if (e instanceof IOException) throw (IOException) e;
+            uri = new URI(asset.downloadUrl);
+        } catch (URISyntaxException e) {
             throw new IOException("URL do asset inválida.", e);
+        }
+        String scheme = uri.getScheme();
+        int port = uri.getPort();
+        if (!uri.isAbsolute() || uri.isOpaque() || scheme == null
+                || !"https".equalsIgnoreCase(scheme) || uri.getHost() == null
+                || uri.getHost().length() == 0 || uri.getRawAuthority() == null
+                || uri.getUserInfo() != null || uri.getRawPath() == null
+                || uri.getFragment() != null
+                || port == 0 || port > 65535) {
+            throw new IOException("Asset deve usar URL HTTPS absoluta, válida e sem credenciais ou fragmento.");
         }
     }
 
