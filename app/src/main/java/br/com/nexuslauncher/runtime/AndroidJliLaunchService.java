@@ -150,6 +150,10 @@ public final class AndroidJliLaunchService extends Service {
             // last lines in its final diagnostics. Capture is stopped in all paths.
             JliOutputCapture.clearTail();
             JliOutputCapture.start(new File(getFilesDir(), "jli-launch-output.log"));
+            boolean openAlLoaded = OpenALRuntime.load();
+            System.out.println("[Nexus audio] OpenAL Android native library "
+                    + (openAlLoaded ? "loaded" : "unavailable")
+                    + (openAlLoaded ? "" : ": " + OpenALRuntime.getFailure()));
             int result;
             try {
                 result = JliLaunchBridge.launch(jli, data.getString(KEY_DIGEST), argv);
