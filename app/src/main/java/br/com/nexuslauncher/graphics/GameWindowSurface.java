@@ -37,6 +37,7 @@ public final class GameWindowSurface extends SurfaceView implements SurfaceHolde
     private final HandlerThread renderThread;
     private final Handler renderHandler;
     private final Listener listener;
+    private final GameInputController inputController;
 
     private EglCore core;
     private EGLSurface surface;
@@ -51,10 +52,31 @@ public final class GameWindowSurface extends SurfaceView implements SurfaceHolde
     public GameWindowSurface(Context context, Listener listener) {
         super(context);
         this.listener = listener;
+        this.inputController = new GameInputController();
+        this.inputController.attach(this);
         renderThread = new HandlerThread("nexus-gl-render");
         renderThread.start();
         renderHandler = new Handler(renderThread.getLooper());
         getHolder().addCallback(this);
+    }
+
+    /**
+     * Drain normalized Android input on the Minecraft/LWJGL game thread.
+     * The caller must translate each event into the active LWJGL input backend;
+     * this surface intentionally does not fake GLFW callbacks.
+     */
+    public int drainGameInput(GameInputQueue.EventConsumer consumer, int maxEvents) {
+        return inputController.drainTo(consumer, maxEvents);
+    }
+
+    /** Forward gamepad keys from a host Activity dispatchKeyEvent override. */
+    public boolean onGamepadKey(int deviceId, int keyCode, android.view.KeyEvent event) {
+        return inputController.onGamepadKey(deviceId, keyCode, event);
+    }
+
+    /** Release held keys/buttons/axes before a game session or surface is destroyed. */
+    public void resetGameInput() {
+        inputController.reset();
     }
 
     /** Updates the diagnostic clear color; safe from any thread. */
@@ -86,6 +108,7 @@ public final class GameWindowSurface extends SurfaceView implements SurfaceHolde
 
     @Override
     public void surfaceDestroyed(SurfaceHolder holder) {
+        inputController.reset();
         // EGL teardown must finish before Android invalidates this Surface.
         runOnRenderThreadAndWait(new Runnable() {
             @Override public void run() { teardownEgl(); }
@@ -103,6 +126,7 @@ public final class GameWindowSurface extends SurfaceView implements SurfaceHolde
             if (released) return;
             released = true;
         }
+        inputController.reset();
         runOnRenderThreadAndWait(new Runnable() {
             @Override public void run() { teardownEgl(); }
         });
