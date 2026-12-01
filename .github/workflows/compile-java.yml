@@ -31,7 +31,7 @@ jobs:
       - name: Verificar OpenAL ARM64 empacotável
         run: |
           set -eu
-          LIB="$(find app/build/intermediates/cxx -type f -name libopenal.so -print -quit)"
+          LIB="$(find app/build/intermediates/cxx -name libopenal.so -print -quit)"
           test -n "$LIB" && test -s "$LIB"
           readelf -h "$LIB" | grep -E 'Class:.*ELF64|Machine:.*AArch64'
           readelf -d "$LIB" | grep -F 'libOpenSLES.so'
