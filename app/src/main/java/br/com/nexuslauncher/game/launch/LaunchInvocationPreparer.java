@@ -103,7 +103,9 @@ public final class LaunchInvocationPreparer {
             File additional = dir(r.additionalNativeLibraryDirectory, "additional native library directory");
             String additionalPath = additional.getCanonicalPath();
             if (!javaLibraryPath.equals(additionalPath)) {
-                javaLibraryPath += File.pathSeparator + additionalPath;
+                // The app's Android ARM64 libraries must win over desktop natives
+                // that may contain an incompatible libopenal.so with the same name.
+                javaLibraryPath = additionalPath + File.pathSeparator + javaLibraryPath;
             }
         }
         Map<String,String> vars = placeholders(r, id, assetId, game, assets, natives, libraries, classpath);
