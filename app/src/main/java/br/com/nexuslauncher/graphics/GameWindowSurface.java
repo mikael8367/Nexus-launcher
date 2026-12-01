@@ -37,6 +37,8 @@ public final class GameWindowSurface extends SurfaceView implements SurfaceHolde
     private final HandlerThread renderThread;
     private final Handler renderHandler;
     private final Listener listener;
+    private final CountDownLatch releaseComplete = new CountDownLatch(1);
+    private volatile boolean released;
 
     private EglCore core;
     private EGLSurface surface;
@@ -56,72 +58,102 @@ public final class GameWindowSurface extends SurfaceView implements SurfaceHolde
 
     /** Updates the diagnostic clear color; safe from any thread. */
     public void setDiagnosticClearColor(float red, float green, float blue) {
-        clearRed = red;
-        clearGreen = green;
-        clearBlue = blue;
-        if (states.state() == EglSurfaceStateMachine.State.RENDERING) {
-            renderHandler.post(new Runnable() { @Override public void run() { renderDiagnosticFrame(); } });
+        synchronized (this) {
+            if (released) return;
+            clearRed = red;
+            clearGreen = green;
+            clearBlue = blue;
+            if (states.state() == EglSurfaceStateMachine.State.RENDERING) {
+                renderHandler.post(new Runnable() { @Override public void run() { renderDiagnosticFrame(); } });
+            }
         }
     }
 
     @Override
     public void surfaceCreated(SurfaceHolder holder) {
-        if (states.state() == EglSurfaceStateMachine.State.SURFACE_AVAILABLE) return;
-        states.surfaceCreated();
-        renderHandler.post(new Runnable() { @Override public void run() { prepareEgl(); } });
+        synchronized (this) {
+            if (released || states.state() == EglSurfaceStateMachine.State.RELEASED
+                    || states.state() == EglSurfaceStateMachine.State.SURFACE_AVAILABLE) return;
+            states.surfaceCreated();
+            if (!renderHandler.post(new Runnable() { @Override public void run() { prepareEgl(); } })) {
+                states.surfaceDestroyed();
+            }
+        }
     }
 
     @Override
     public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
-        if (states.state() == EglSurfaceStateMachine.State.RENDERING) {
-            renderHandler.post(new Runnable() { @Override public void run() { renderDiagnosticFrame(); } });
+        synchronized (this) {
+            if (!released && states.state() == EglSurfaceStateMachine.State.RENDERING) {
+                renderHandler.post(new Runnable() { @Override public void run() { renderDiagnosticFrame(); } });
+            }
         }
     }
 
     @Override
     public void surfaceDestroyed(SurfaceHolder holder) {
-        // Android requires that the Surface not be touched after this callback
-        // returns; the render thread must finish releasing it before we proceed.
-        final CountDownLatch released = new CountDownLatch(1);
-        renderHandler.post(new Runnable() {
-            @Override public void run() {
-                try {
-                    teardownEgl();
-                } finally {
-                    released.countDown();
+        // Android invalidates the Surface on return. Wait for the EGL owner,
+        // unless its looper has already stopped; rejected posts are never awaited.
+        boolean completed = runOnRenderThreadAndWait(new Runnable() {
+            @Override public void run() { teardownEgl(); }
+        });
+        boolean waitForRelease;
+        synchronized (this) {
+            waitForRelease = !completed && released;
+            if (!waitForRelease) {
+                EglSurfaceStateMachine.State current = states.state();
+                if (current != EglSurfaceStateMachine.State.IDLE
+                        && current != EglSurfaceStateMachine.State.RELEASED) {
+                    states.surfaceDestroyed();
                 }
             }
-        });
-        try {
-            released.await();
-        } catch (InterruptedException interrupted) {
-            Thread.currentThread().interrupt();
         }
-        if (states.state() != EglSurfaceStateMachine.State.IDLE) states.surfaceDestroyed();
+        if (waitForRelease) RenderThreadTaskRunner.awaitUninterruptibly(releaseComplete);
     }
 
-    /** Permanent teardown; idempotent. */
+    /** Permanent teardown; idempotent and serialized on the EGL owner thread. */
     public void release() {
-        final CountDownLatch done = new CountDownLatch(1);
-        renderHandler.post(new Runnable() {
-            @Override public void run() {
-                try {
-                    teardownEgl();
-                } finally {
-                    done.countDown();
-                }
-            }
-        });
-        try {
-            done.await();
-        } catch (InterruptedException interrupted) {
-            Thread.currentThread().interrupt();
+        boolean alreadyReleased;
+        synchronized (this) {
+            alreadyReleased = released;
+            if (!alreadyReleased) released = true;
         }
-        states.release();
-        renderThread.quitSafely();
+        if (alreadyReleased) {
+            if (Looper.myLooper() == renderThread.getLooper()) {
+                teardownEgl();
+                return;
+            }
+            RenderThreadTaskRunner.awaitUninterruptibly(releaseComplete);
+            return;
+        }
+
+        try {
+            runOnRenderThreadAndWait(new Runnable() {
+                @Override public void run() { teardownEgl(); }
+            });
+        } finally {
+            try {
+                synchronized (this) {
+                    if (states.state() != EglSurfaceStateMachine.State.RELEASED) states.release();
+                }
+            } finally {
+                renderThread.quitSafely();
+                releaseComplete.countDown();
+            }
+        }
+    }
+
+    private boolean runOnRenderThreadAndWait(final Runnable task) {
+        return RenderThreadTaskRunner.runAndWait(new RenderThreadTaskRunner.Executor() {
+            @Override public boolean post(Runnable runnable) { return renderHandler.post(runnable); }
+            @Override public boolean isCurrentThread() {
+                return Looper.myLooper() == renderThread.getLooper();
+            }
+        }, task);
     }
 
     private void prepareEgl() {
+        if (released || states.state() != EglSurfaceStateMachine.State.SURFACE_AVAILABLE) return;
         try {
             core = new EglCore();
             core.create();
@@ -167,7 +199,8 @@ public final class GameWindowSurface extends SurfaceView implements SurfaceHolde
     }
 
     private void renderDiagnosticFrame() {
-        if (states.state() != EglSurfaceStateMachine.State.RENDERING) return;
+        if (released || core == null || surface == null
+                || states.state() != EglSurfaceStateMachine.State.RENDERING) return;
         GLES20.glClearColor(clearRed, clearGreen, clearBlue, 1f);
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);
         if (!core.swapBuffers(surface)) {
