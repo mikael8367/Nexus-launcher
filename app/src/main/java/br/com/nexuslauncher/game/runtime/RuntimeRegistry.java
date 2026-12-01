@@ -168,8 +168,10 @@ public final class RuntimeRegistry {
     /**
      * Withdraws in-session authorization when a downstream static handoff check fails. This only
      * changes the in-memory catalog; installed files are deliberately left untouched.
+     * Public so the preflight gate in the runtime package can revoke trust across package boundaries;
+     * this method cannot grant authorization or modify installed files.
      */
-    synchronized void revokeAfterPreflightFailure(String runtimeId) {
+    public synchronized void revokeAfterPreflightFailure(String runtimeId) {
         if (runtimeId == null) return;
         entries.remove(runtimeId);
         trustedFingerprints.remove(runtimeId);
