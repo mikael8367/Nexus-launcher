@@ -280,7 +280,8 @@ public final class LaunchFlowController {
                 offlineIdentity(inputs.offlinePlayerName),
                 Collections.<String, Boolean>emptyMap(),
                 Collections.<File>emptyList(),
-                inputs.memoryMb, inputs.width, inputs.height, "release");
+                inputs.memoryMb, inputs.width, inputs.height, "release",
+                new File(context.getApplicationInfo().nativeLibraryDir));
         final LaunchPlan plan = LaunchInvocationPreparer.prepare(request);
         if (cancelRequested.get()) throw cancelled(stage);
 
