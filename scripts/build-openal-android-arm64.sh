@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # Build OpenAL Soft 1.24.3 for Android ARM64 without the MojoLauncher wrapper or Oboe.
 set -euo pipefail
-ROOT="$(cd "$(dirname "\${BASH_SOURCE[0]}")/.." && pwd)"
-NDK="\${ANDROID_NDK_HOME:-\${ANDROID_NDK_ROOT:-}}"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+NDK="${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}"
 [[ -n "$NDK" && -f "$NDK/build/cmake/android.toolchain.cmake" ]] || { echo "Set ANDROID_NDK_HOME to an installed Android NDK." >&2; exit 2; }
 SOURCE_ARCHIVE="$ROOT/third_party/openal/openal-soft-1.24.3-source.tar.gz"
 EXPECTED_SHA="304fadc32dfee8f7cf2e08636e4fa940b9f27f8df205fcd352c792105bd8c345"
 [[ -f "$SOURCE_ARCHIVE" ]] || { echo "Missing pinned OpenAL Soft source archive." >&2; exit 2; }
 printf '%s  %s\n' "$EXPECTED_SHA" "$SOURCE_ARCHIVE" | sha256sum --check --status || { echo "OpenAL source SHA-256 mismatch." >&2; exit 3; }
-WORK="\${OPENAL_BUILD_DIR:-$ROOT/.build/openal-arm64}"
+WORK="${OPENAL_BUILD_DIR:-$ROOT/.build/openal-arm64}"
 rm -rf "$WORK"
 mkdir -p "$WORK/source" "$WORK/build" "$WORK/stage"
 tar -xzf "$SOURCE_ARCHIVE" -C "$WORK/source" --strip-components=1
@@ -35,7 +35,7 @@ READELF="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
 HEADER="$("$READELF" -h "$LIB")"
 grep -q 'Class:.*ELF64' <<<"$HEADER"
 grep -q 'Machine:.*AArch64' <<<"$HEADER"
-DEST="\${OPENAL_OUTPUT_DIR:-$ROOT/app/src/main/jniLibs/arm64-v8a}"
+DEST="${OPENAL_OUTPUT_DIR:-$ROOT/app/src/main/jniLibs/arm64-v8a}"
 mkdir -p "$DEST"
 install -m 0644 "$LIB" "$DEST/libopenal.so"
 echo "Built OpenAL Soft ARM64 with OpenSL ES; ELF64/AArch64 verified: $DEST/libopenal.so"
