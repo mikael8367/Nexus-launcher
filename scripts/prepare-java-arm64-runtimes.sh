@@ -60,6 +60,26 @@ MAX_FILE = 256 * 1024 * 1024
 MAX_TOTAL = 768 * 1024 * 1024
 MAX_ENTRIES = 40000
 merged = {}
+deferred_links = []
+
+def safe_link_target(name, linkname, is_symlink):
+    if not linkname or linkname.startswith("/") or "\\" in linkname or ":" in linkname:
+        raise SystemExit("Link TAR com destino absoluto ou inválido.")
+    if any(ord(ch) < 0x20 or ord(ch) > 0x7e for ch in linkname):
+        raise SystemExit("Destino de link TAR fora do conjunto ASCII.")
+    parts = [] if not is_symlink else list(pathlib.PurePosixPath(name).parent.parts)
+    for part in linkname.split("/"):
+        if part in ("", "."):
+            continue
+        if part == "..":
+            if not parts:
+                raise SystemExit("Link TAR escapa da raiz do runtime.")
+            parts.pop()
+        else:
+            parts.append(part)
+    if not parts:
+        raise SystemExit("Link TAR aponta para a raiz do runtime.")
+    return pathlib.PurePosixPath(*parts).as_posix()
 
 for archive in sys.argv[1:3]:
     local = set()
@@ -82,38 +102,49 @@ for archive in sys.argv[1:3]:
             raw_parts = raw.split("/")
             if raw.startswith("/") or any(part in ("", ".", "..") for part in raw_parts):
                 raise SystemExit("Caminho TAR inseguro.")
-            p = pathlib.PurePosixPath(raw)
             if any(ord(ch) < 0x20 or ord(ch) > 0x7e for ch in raw):
                 raise SystemExit("Nome TAR fora do conjunto ASCII permitido.")
-            name = p.as_posix()
+            name = pathlib.PurePosixPath(raw).as_posix()
             if name in local:
                 raise SystemExit("Caminho duplicado dentro do TAR.")
             local.add(name)
-            if not (member.isdir() or member.isreg()):
-                raise SystemExit("Links e arquivos especiais TAR não são aceitos.")
+
+            is_link = member.issym() or member.islnk()
+            if not (member.isdir() or member.isreg() or is_link):
+                raise SystemExit("Tipo de entrada TAR não permitido.")
             if member.size < 0 or member.size > MAX_FILE:
                 raise SystemExit("Arquivo TAR excede o limite permitido.")
-            if member.isdir() and member.size != 0:
-                raise SystemExit("Diretório TAR contém dados.")
+            if (member.isdir() or is_link) and member.size != 0:
+                raise SystemExit("Diretório/link TAR contém dados.")
+            if member.isdir():
+                kind = "dir"
+            elif is_link:
+                kind = "link"
+            else:
+                kind = "file"
+
             total_bytes += member.size
             if total_bytes > MAX_TOTAL:
                 raise SystemExit("Runtime expandido excede 768 MiB.")
 
-            target = root.joinpath(*p.parts)
+            target = root.joinpath(*pathlib.PurePosixPath(name).parts)
             resolved = target.resolve()
             if resolved != root and root not in resolved.parents:
                 raise SystemExit("Caminho TAR sai da pasta de staging.")
             prior = merged.get(name)
             if prior is not None:
-                if prior != "dir" or not member.isdir():
-                    raise SystemExit("Conflito entre pacotes universal e ARM64.")
+                if prior != "dir" or kind != "dir":
+                    raise SystemExit("Conflito entre os pacotes universal e ARM64.")
             else:
-                merged[name] = "dir" if member.isdir() else "file"
+                merged[name] = kind
 
             if member.isdir():
                 target.mkdir(parents=True, exist_ok=True)
                 if not target.is_dir():
                     raise SystemExit("Conflito de diretório durante extração.")
+            elif is_link:
+                resolved_link = safe_link_target(name, member.linkname, member.issym())
+                deferred_links.append((name, resolved_link, member.mode & 0o777, member.issym()))
             else:
                 target.parent.mkdir(parents=True, exist_ok=True)
                 if target.exists():
@@ -124,8 +155,30 @@ for archive in sys.argv[1:3]:
                 with source, target.open("xb") as output:
                     shutil.copyfileobj(source, output, length=1024 * 1024)
                 os.chmod(target, member.mode & 0o777)
-PY
 
+# Materialize only safe, relative links whose final targets are files already present
+# in this runtime. No symlink is left in the installed package.
+pending = list(deferred_links)
+while pending:
+    remaining = []
+    progress = False
+    for name, target_name, mode, is_symlink in pending:
+        output = root.joinpath(*pathlib.PurePosixPath(name).parts)
+        target = root.joinpath(*pathlib.PurePosixPath(target_name).parts)
+        if target.is_file() and not target.is_symlink():
+            output.parent.mkdir(parents=True, exist_ok=True)
+            if output.exists():
+                raise SystemExit("Conflito ao materializar link TAR.")
+            shutil.copyfile(target, output)
+            os.chmod(output, mode)
+            progress = True
+        else:
+            remaining.append((name, target_name, mode, is_symlink))
+    if not progress:
+        names = ", ".join(item[0] for item in remaining[:5])
+        raise SystemExit("Links TAR não resolvidos ou apontando para diretórios: " + names)
+    pending = remaining
+PY
   python3 - "$root" "$major" <<'PY'
 import os, pathlib, re, sys
 root = pathlib.Path(sys.argv[1])
