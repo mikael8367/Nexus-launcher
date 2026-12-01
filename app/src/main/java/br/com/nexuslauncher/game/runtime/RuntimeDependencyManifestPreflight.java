@@ -92,7 +92,13 @@ public final class RuntimeDependencyManifestPreflight {
             }
             try {
                 if (manifest == null) throw new IOException("Manifesto ausente.");
+                if (!entry.id.equals(runtimeId) || entry.javaMajor != requiredJavaMajor) {
+                    throw new IOException("O registro retornou outro runtime ou versão Java.");
+                }
                 Report report = verify(entry.javaHome, manifest, entry.id, entry.javaMajor);
+                if (!entry.id.equals(report.runtimeId) || entry.javaMajor != report.javaMajor) {
+                    throw new IOException("O manifesto validado pertence a outro runtime.");
+                }
                 return RegisteredReport.passed(entry, report);
             } catch (IOException | SecurityException e) {
                 registry.revokeAfterPreflightFailure(entry.id);
