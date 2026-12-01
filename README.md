@@ -1,29 +1,88 @@
-# Nexus Launcher — base Android
+# Nexus Launcher
 
-Protótipo nativo Java para Android, em paisagem, com navegação inferior (Início, Versões, Mod loaders, Contas e Configurações), preferências locais persistentes e uma primeira integração com o contrato do catálogo.
+Launcher nativo para Android ARM64, em desenvolvimento, com foco em preparar e futuramente executar Minecraft Java Edition. O projeto ainda **não inicia o Minecraft**: a interface, os instaladores, os validadores de runtime e a ponte JNI estão em diferentes níveis de implementação e ainda precisam ser conectados e validados em conjunto.
 
-A aba **Contas** permite criar, selecionar e editar vários perfis Offline locais. Os nomes aceitos seguem o formato de jogador do Minecraft (3–16 caracteres ASCII: letras, números e `_`); o app deriva o UUID offline convencional do nome e salva os perfis em preferências privadas. Há interfaces experimentais para login Microsoft (navegador oficial com authorization code + PKCE) e Ely.by; a autenticação real ainda não foi validada. O login Microsoft abre diretamente ao tocar no botão somente quando o desenvolvedor configurar o client ID público e o redirect Android registrados no Microsoft Entra em `app/src/main/res/values/microsoft_oauth.xml`. Enquanto estiverem vazios, o app informa que a configuração do launcher está pendente; jogadores não devem inserir esses identificadores. Nunca inclua client secret no APK. As contas ainda não estão ligadas à execução do jogo. Perfil Offline não autentica nem permite afirmar que o jogo ou servidores funcionarão. Há cadastro local de nomes e URLs HTTPS de servidores personalizados; isso não implementa autenticação Yggdrasil nem integração Authlib e não testa a compatibilidade do servidor. MCP não é um protocolo de autenticação configurado neste projeto.
+> **Estado atual:** o botão **Jogar** permanece desativado. Nenhuma versão do Minecraft, mod loader ou runtime está declarada como funcional no dispositivo.
 
-## Estado honesto
+## Funcionalidades presentes
 
-- A interface integra o `CatalogClient` e os modelos em `br.com.nexuslauncher.data`: consulta o manifesto do Minecraft e oferece builds de Fabric, Quilt e Forge. NeoForge não está integrado; conectividade e resultados ainda precisam de validação dentro do app.
-- A aba **Versões** e a tela **Início** têm a ação explícita **Preparar versão selecionada**. Só versões do tipo `release` presentes no catálogo são aceitas. Após confirmação clara, `VanillaInstaller` baixa dados oficiais vanilla (manifesto/JSON, cliente, bibliotecas compatíveis com suas regras e recursos), para o armazenamento privado do app, usando verificações e limites implementados pelo próprio instalador. Há progresso por etapa, erros e cancelamento; a atividade bloqueia instalações concorrentes e cancela o trabalho ao ser destruída. Não se estima tamanho antes de iniciar, então o aviso informa que pode chegar a vários GB.
-- A preparação é **somente download de dados**, não instalação executável: o instalador omite bibliotecas nativas desktop para Android e não baixa/configura runtime Java ARM64, LWJGL, GLFW/OpenAL, renderer/bridge Android ou autenticação. Perfis offline não mudam essa limitação. Nenhuma versão ou loader está validado para jogar.
-- O botão **Jogar** continua sem ação de lançamento e não baixa arquivos. Informa explicitamente que runtime Java ARM64, ponte de execução Android e renderizador compatível não estão configurados; os fluxos Microsoft/Ely.by também seguem sem validação real.
-- A integração visual com `VanillaInstaller`, o comportamento de cancelamento/progresso e a compilação ainda não foram validados em Android/dispositivo. Não há teste afirmado como executado.
-- O repositório contém o binário GL4ES ARM64 do MojoLauncher e arquivos de runtime Mojo Java 17/21, além de snapshots de fontes GLFW e SDL. A presença dos arquivos não significa integração funcional. Java 8, LWJGL 2/3 para Android, GLFW/SDL compilados, OpenAL, Zink, Caciocavallo e as demais pontes nativas ainda precisam ser incluídos ou integrados e validados. O GL4ES ainda não está conectado ao renderizador e não foi testado em Android.
-- Nenhum APK foi gerado.
+- Interface Android nativa em orientação paisagem, com navegação inferior e telas para início, versões, mod loaders, contas, mods e configurações.
+- Catálogo de versões do Minecraft e consulta de metadados de loaders, incluindo Fabric, Quilt, Forge e NeoForge.
+- Preparação de downloads de versões vanilla release: manifesto, metadados, cliente, bibliotecas compatíveis com as regras do instalador e recursos. O fluxo possui progresso, cancelamento e prevenção de instalações simultâneas.
+- Perfis Offline locais. Também existem implementações experimentais de autenticação Microsoft por authorization code + PKCE e Ely.by; os fluxos ainda precisam de validação ponta a ponta e não estão ligados à execução do jogo.
+- Ferramentas para consulta de mods e integração com fontes como CurseForge/Modrinth, sujeitas à configuração e validação das APIs.
+- Componentes de diagnóstico e testes independentes para catálogo, downloads, metadados, integridade de arquivos, runtimes e preparação de argumentos.
 
-## Construir e testar
+## O que ainda impede iniciar o Minecraft
 
-Com Android Studio/SDK instalado, abrir a pasta do projeto e sincronizar Gradle; compilar com `./gradlew assembleDebug` quando houver Gradle Wrapper, ou pelo Android Studio. O SDK Android 35 e o plugin Android Gradle 8.7.3 são declarados no projeto. Instalar em emulador/dispositivo e verificar: orientação paisagem; cinco abas; perfis Offline; catálogo; preferências; aviso de confirmação antes de qualquer download; download de uma release, progresso, erro, cancelamento e prevenção de tarefas duplicadas; e que **Jogar** nunca tenta iniciar o jogo. Testar também pouca conexão, armazenamento insuficiente, saída/recriação da Activity e retomada após cancelamento.
+### Runtime Java Android ARM64
 
-O módulo `data` e suas assinaturas estão presentes, mas a compilação e a execução ainda precisam ser validadas. Este repositório não inclui Gradle Wrapper, runtime ou credenciais; o projeto evita dependências externas além do plugin Android Gradle declarado.
+O projeto contém verificadores, inventário de dependências, pré-voos e componentes experimentais de preparação de pacotes. Os pacotes oficiais MojoLauncher Java 17 e Java 21 estão preservados em `third_party/mojolauncher-runtimes/`; sua presença no repositório não significa que estejam instalados ou registrados pelo launcher.
+
+Há código para analisar e preparar pares TAR.XZ/TAR de runtime com limites de segurança. Esse staging não equivale a uma instalação autorizada: autenticação do pacote, promoção final, registro e integração com o fluxo de execução ainda precisam ser concluídos e testados em conjunto. A verificação de metadados Java 25 documentada em `JAVA25-RUNTIME-VERIFICATION.md` permanece experimental e não habilita instalação.
+
+### Execução da JVM e Minecraft
+
+- Existe uma base JNI/JLI e serviços de pré-voo, mas a ponte ainda não está habilitada como um caminho de lançamento completo e validado.
+- `RuntimeRegistry.Entry.isLaunchable()` retorna `false` intencionalmente. Encontrar ou inspecionar arquivos de runtime não autoriza sua execução.
+- `LaunchInvocationPreparer` prepara e valida argumentos e classpath; não inicia a JVM.
+- O botão **Jogar** mostra que o lançamento ainda não está disponível e não tenta iniciar o jogo.
+
+### Gráficos, áudio e entrada
+
+O repositório inclui o binário GL4ES ARM64 e referências de código-fonte do MojoLauncher, GLFW e SDL. GL4ES ainda não está integrado a uma superfície de jogo funcional. As bibliotecas e adaptações Android necessárias para LWJGL, GLFW/SDL, OpenAL, entrada por toque/teclado/controle e ciclo de vida da janela ainda precisam ser integradas e validadas. Arquivos de referência ou bibliotecas presentes isoladamente não comprovam compatibilidade.
+
+## Uso do MojoLauncher
+
+O MojoLauncher é uma referência técnica importante para a arquitetura Android/JVM e para os formatos de runtime. O código-fonte de referência preservado em `third_party/mojolauncher/` está fixado a uma revisão upstream e **não constitui uma integração completa**. A adaptação identificada em `THIRD_PARTY_NOTICES.md` é limitada; o subconjunto JNI copiado é apenas referência e não deve ser tratado como pronto para compilar ou executar.
+
+Antes de reutilizar, modificar ou distribuir componentes de terceiros, consulte `THIRD_PARTY_NOTICES.md`, os arquivos de licença e a licença da versão exata de cada componente. Preserve avisos, atribuições e obrigações aplicáveis. Não remova os avisos de licença dos componentes upstream.
+
+## Compilar e validar
+
+Requisitos e versões estão detalhados em [BUILDING.md](BUILDING.md):
+
+- JDK 17 para o Android Gradle Plugin.
+- Android SDK API 35.
+- Gradle Wrapper 8.9.
+- NDK e CMake 3.22.1 para compilar a ponte nativa.
+- ABI Android empacotada: `arm64-v8a`; `minSdk 23`.
+
+Para compilar somente as fontes Java, sem gerar APK:
+
+```sh
+sh ./gradlew --no-daemon :app:compileDebugJavaWithJavac
+```
+
+Para executar os testes independentes disponíveis com JDK 8:
+
+```sh
+sh scripts/run-jdk8-self-tests.sh
+```
+
+Os workflows do GitHub Actions têm finalidades distintas:
+
+- **Validation:** executa os testes independentes em push, pull request ou acionamento manual.
+- **Verificar código Android:** compila as fontes Java quando acionado manualmente; não gera APK.
+- **Build Android debug APK:** só é executado manualmente em Actions e gera um artefato Debug. Este README não executa esse workflow.
+
+A compilação ou aprovação de testes host não substitui testes em Android real. Não há, neste momento, declaração de que o launcher tenha iniciado Minecraft em um dispositivo.
+
+## Documentação técnica
+
+- [BUILDING.md](BUILDING.md) — requisitos e validação de compilação.
+- [RUNTIME-INSTALLER.md](RUNTIME-INSTALLER.md) — estado do instalador de runtimes.
+- [RUNTIME-PACKAGE-FORMATS.md](RUNTIME-PACKAGE-FORMATS.md) — formatos e limitações dos pacotes.
+- [JAVA8-RUNTIME-INSPECTION.md](JAVA8-RUNTIME-INSPECTION.md) — inspeção experimental de runtime Java 8.
+- [JAVA25-RUNTIME-VERIFICATION.md](JAVA25-RUNTIME-VERIFICATION.md) — verificação experimental de metadados Java 25.
+- [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) — atribuições e licenças de terceiros.
 
 ## Próximas etapas
 
-1. Integrar e validar o cliente de catálogo e seus modelos, incluindo versões indisponíveis/erros e cobertura de testes.
-2. Definir autenticação legítima e segura e política de armazenamento de tokens.
-3. Projetar runtime Java compatível com Android e validar dispositivos, memória, controles e desempenho antes de prometer execução.
-4. Validar em Android o fluxo de download vanilla já conectado; depois ampliar instalação segura/cancelável para loaders e recuperação de falhas, sem pedir permissões desnecessárias.
-5. Fazer testes em dispositivos reais e em cada versão/loader efetivamente suportado.
+1. Concluir e testar o fluxo seguro de instalação e registro de um runtime Android ARM64.
+2. Integrar uma estratégia JNI/JVM real, com isolamento de falhas e pré-voos obrigatórios.
+3. Integrar renderer, bibliotecas gráficas, áudio, janela e entrada Android.
+4. Conectar catálogo, versão instalada, loader, conta, runtime e plano de lançamento em um fluxo único.
+5. Fazer testes de ponta a ponta em dispositivos reais, começando por uma combinação específica de Minecraft, Java e mod loader, antes de declarar suporte.
+
+**Não há promessa de compatibilidade até que cada combinação seja efetivamente testada.**
