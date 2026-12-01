@@ -41,6 +41,28 @@ Este documento descreve a cadeia real de inicialização e seus limites honestos
 
 ## O que NÃO está comprovado
 
+## Bloqueios identificados na auditoria de integração
+
+- **Nativos ainda não são extraídos:** `LaunchFlowController` prepara `natives/`,
+  mas passa uma lista vazia de arquivos nativos para `LaunchInvocationPreparer`.
+  O preparador valida os JARs nativos, porém exige que os arquivos `.so` já
+  tenham sido extraídos. Em versões com natives obrigatórios, como o alvo
+  Minecraft 1.12.2, o fluxo para antes do JLI com
+  `Required natives have not been extracted`.
+- **Instalação de runtime não está ligada à interface:** a tela atual oferece
+  varredura/diagnóstico local; não chama `RuntimeManager.installAsync`.
+  A descoberta local não concede confiança persistente e o registro autoriza
+  apenas runtimes instalados/verificados na sessão atual. Portanto, ainda não
+  existe um caminho completo na interface para instalar, registrar e selecionar
+  Java ARM64.
+- **Ambiente gráfico não está ligado à JVM:** a branch gráfica confirma que
+  ainda faltam GL4ES ARM64 empacotado, backend GLFW/LWJGL Android, áudio OpenAL
+  real e encaminhamento de eventos de toque/teclado/gamepad.
+
+Esses bloqueios são anteriores à validação em aparelho: o pipeline atual pode
+preparar e despachar uma solicitação JLI em condições controladas, mas não
+constitui ainda uma cadeia funcional que mostre Minecraft 1.12.2 na tela.
+
 - Nada aqui comprova que o Minecraft renderiza: um código de retorno 0 prova
   o despacho no processo isolado, não um jogo visível. Renderização/entrada
   (IA 3) ainda não estão integradas.
