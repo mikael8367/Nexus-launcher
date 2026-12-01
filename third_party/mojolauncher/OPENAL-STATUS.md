@@ -7,7 +7,7 @@ projeto não copia nem utiliza esses artefatos.
 
 ## Implementação Nexus
 
-- O projeto compila OpenAL Soft 1.24.3 diretamente da tag upstream.
+- O projeto compila OpenAL Soft 1.24.3 do commit fixado `dc7d7054a5b4f3bec1dc23a42fd616a0847af948` (tag upstream `1.24.3`).
 - Backend OpenSL ES habilitado e obrigatório.
 - Backend Oboe desabilitado.
 - O target CMake `OpenAL` é integrado ao build nativo Android para empacotar
