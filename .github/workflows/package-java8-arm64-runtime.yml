@@ -1,15 +1,18 @@
-name: Package Java 8 ARM64 Android runtime
+name: Package Java 8 17 21 and 25 ARM64 Android runtimes
 
 on:
+  push:
+    branches:
+      - feature/java8-arm64-runtime-only
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  package-java8-arm64:
+  package-runtimes:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 45
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
@@ -17,21 +20,21 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y binutils unzip xz-utils zip
-      - name: Prepare and inspect Java 8 ARM64 runtime
+      - name: Prepare and validate the four ARM64 runtimes
         run: |
           set -eu
-          mkdir -p build/java8-arm64
-          bash scripts/prepare-java8-arm64-runtime.sh build/java8-arm64
-          unzip -t build/java8-arm64/java8-arm64-runtime.zip
-          (cd build/java8-arm64 && sha256sum --check java8-arm64-runtime.zip.sha256)
-          test -s build/java8-arm64/java8-arm64-runtime.json
-      - name: Upload Java 8 ARM64 runtime package
+          mkdir -p build/java-arm64-runtimes
+          bash scripts/prepare-java-arm64-runtimes.sh build/java-arm64-runtimes
+          for version in 8 17 21 25; do
+            archive="java${version}-arm64-android.zip"
+            unzip -t "build/java-arm64-runtimes/$archive"
+            (cd build/java-arm64-runtimes && sha256sum --check "$archive.sha256")
+            test -s "build/java-arm64-runtimes/java${version}-arm64-android.json"
+          done
+      - name: Upload separate runtime packages
         uses: actions/upload-artifact@v4
         with:
-          name: Nexus-Java8-Android-ARM64
-          path: |
-            build/java8-arm64/java8-arm64-runtime.zip
-            build/java8-arm64/java8-arm64-runtime.zip.sha256
-            build/java8-arm64/java8-arm64-runtime.json
+          name: Nexus-Android-ARM64-Java-Runtimes-8-17-21-25
+          path: build/java-arm64-runtimes/
           if-no-files-found: error
           retention-days: 14
