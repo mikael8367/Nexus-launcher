@@ -320,6 +320,12 @@ public final class VerifiedRuntimeInstaller {
     }
 
     private static void validateRuntime(File home, int expectedMajor) throws IOException {
+        if (expectedMajor == 8) {
+            // Pojav's Android Java 8 ARM64 layout keeps the VM under lib/aarch64/.
+            // The dedicated inspector also requires libjli and rt.jar/rt.jar.pack.
+            Java8AndroidRuntimeInspector.inspect(home);
+            return;
+        }
         File release = new File(home, "release");
         if (!release.isFile() || release.length() > 65536) throw new IOException("Runtime sem arquivo release válido.");
         long releaseLength = release.length();
