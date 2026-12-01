@@ -3,6 +3,7 @@ package br.com.nexuslauncher.runtime;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
+import java.io.PrintStream;
 import java.nio.charset.Charset;
 import java.util.List;
 
