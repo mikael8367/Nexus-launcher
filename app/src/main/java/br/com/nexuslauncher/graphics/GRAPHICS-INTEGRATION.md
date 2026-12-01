@@ -50,8 +50,11 @@ honestos: nada aqui renderiza Minecraft e nada aqui esta conectado a uma JVM.
 - Janela/eventos e input: nao ha adaptador GLFW/LWJGL conectado. O tracker de
   ponteiro e apenas logica pura; teclado, mouse, toque e gamepad ainda nao
   chegam a uma fila de eventos consumida pelo jogo.
-- Audio: o verificador de pre-requisitos OpenAL existente nao empacota nem
-  integra OpenAL Soft, nao inicializa o dispositivo e nao prova som no jogo.
+- Audio: OpenAL Soft 1.24.3 agora e compilado pelo CMake para ARM64 com backend
+  OpenSL ES e sem Oboe; a versao de origem e validada por commit SHA. O processo
+  JLI tenta carregar libopenal.so antes de iniciar a JVM. Isso confirma a
+  biblioteca nativa no build, mas ainda nao liga o binding OpenAL do LWJGL,
+  nao abre um dispositivo de audio e nao prova reproducao no Minecraft.
 - Integração de jogo: o item em Configurações instancia GameWindowSurface
   apenas para o teste gráfico opt-in. Ele continua fora do fluxo normal do
   launcher e não é fornecido à JVM nem ao GLFW/LWJGL.
@@ -89,7 +92,10 @@ escopo desta fase e coerente com os runtimes Java 17/21 apenas preservados.
 3. Vincular makeCurrent ao thread da JVM futura, com pre-flights obrigatorios.
 4. Empacotar e validar GL4ES ARM64 de origem/licenca verificadas e implementar
    o backend LWJGL/GLFW Android com chamadas GL no contexto EGL da thread do jogo.
-5. Integrar eventos de entrada e backend de audio real; adicionar testes Android
-   instrumentados e validar em aparelho ARM64.
+5. Ligar drainGameInput() ao backend GLFW/LWJGL e validar toque, mouse, teclado
+   e gamepad no Minecraft real.
+6. Ligar o binding OpenAL do LWJGL ao OpenAL Soft, abrir/fechar o dispositivo
+   Android corretamente e validar som real no jogo.
+7. Adicionar testes Android instrumentados e validar em aparelho ARM64.
 6. Decidir renderer por faixa de versao (GL4ES para alvo OpenGL 2.1; backend
    moderno separado para versoes que exigem OpenGL 3.2+).
