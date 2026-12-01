@@ -77,9 +77,12 @@ for archive in sys.argv[1:3]:
                 if not member.isdir():
                     raise SystemExit("Entrada TAR aponta para a raiz.")
                 continue
-            p = pathlib.PurePosixPath(raw)
-            if p.is_absolute() or any(part in ("", ".", "..") for part in p.parts):
+            if member.isdir() and raw.endswith("/"):
+                raw = raw[:-1]
+            raw_parts = raw.split("/")
+            if raw.startswith("/") or any(part in ("", ".", "..") for part in raw_parts):
                 raise SystemExit("Caminho TAR inseguro.")
+            p = pathlib.PurePosixPath(raw)
             if any(ord(ch) < 0x20 or ord(ch) > 0x7e for ch in raw):
                 raise SystemExit("Nome TAR fora do conjunto ASCII permitido.")
             name = p.as_posix()
