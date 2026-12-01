@@ -102,13 +102,17 @@ public final class LaunchInvocationPreparer {
         List<String> jvm = arguments(metadata, "jvm", r.platform, r.features, vars);
         List<String> gameArgs;
         JSONObject modern = metadata.optJSONObject("arguments");
-        if (modern != null && modern.optJSONArray("game") != null)
+        boolean hasModernGame = modern != null && modern.has("game");
+        if (hasModernGame && metadata.has("minecraftArguments"))
+            throw new IOException("Ambiguous modern and legacy Minecraft arguments");
+        if (hasModernGame) {
             gameArgs = arguments(metadata, "game", r.platform, r.features, vars);
-        else {
-            String legacy = metadata.optString("minecraftArguments", null);
-            if (legacy == null) throw new IOException("No modern or legacy Minecraft arguments");
+        } else {
+            Object legacyValue = metadata.opt("minecraftArguments");
+            if (!(legacyValue instanceof String))
+                throw new IOException("No valid modern or legacy Minecraft arguments");
             gameArgs = new ArrayList<String>();
-            for (String token : splitLegacy(legacy)) gameArgs.add(expand(token, vars));
+            for (String token : splitLegacy((String) legacyValue)) gameArgs.add(expand(token, vars));
         }
         rejectUnsafeJvm(jvm, classpath);
         List<String> finalJvm = new ArrayList<String>();
@@ -141,6 +145,7 @@ public final class LaunchInvocationPreparer {
         String canonical = file.getCanonicalPath();
         if (!visited.add(canonical)) throw new IOException("Version inheritance cycle detected");
         JSONObject child = readJson(file, "version metadata");
+        validateArgumentMetadata(child);
         String id = string(child, "id", "version id"); validId(id);
         String parentId = child.optString("inheritsFrom", null);
         JSONObject result;
@@ -156,6 +161,98 @@ public final class LaunchInvocationPreparer {
         }
         visited.remove(canonical);
         return result;
+    }
+
+    /** Validate both modern and legacy argument schemas before inheritance can hide malformed data. */
+    private static void validateArgumentMetadata(JSONObject metadata) throws IOException {
+        JSONObject modern = metadata.optJSONObject("arguments");
+        if (metadata.has("minecraftArguments") && modern != null && modern.has("game"))
+            throw new IOException("Ambiguous modern and legacy Minecraft arguments");
+        if (metadata.has("minecraftArguments")) {
+            Object legacy = metadata.opt("minecraftArguments");
+            if (!(legacy instanceof String) || ((String) legacy).length() > 256 * 1024)
+                throw new IOException("Malformed legacy Minecraft arguments");
+        }
+        if (!metadata.has("arguments")) return;
+        Object raw = metadata.opt("arguments");
+        if (!(raw instanceof JSONObject)) throw new IOException("Malformed modern arguments metadata");
+        JSONObject args = (JSONObject) raw;
+        validateArgumentList(args, "jvm");
+        validateArgumentList(args, "game");
+    }
+
+    private static void validateArgumentList(JSONObject args, String key) throws IOException {
+        if (!args.has(key)) return;
+        Object raw = args.opt(key);
+        if (!(raw instanceof JSONArray)) throw new IOException("Malformed " + key + " arguments metadata");
+        JSONArray list = (JSONArray) raw;
+        if (list.length() > MAX_ARGUMENTS) throw new IOException("Too many metadata arguments");
+        for (int i = 0; i < list.length(); i++) {
+            Object item = list.opt(i);
+            if (item instanceof String) {
+                if (((String) item).length() > MAX_ARGUMENT_LENGTH)
+                    throw new IOException("Metadata argument is too long");
+                continue;
+            }
+            if (!(item instanceof JSONObject)) throw new IOException("Argument must be string or rule object");
+            JSONObject conditional = (JSONObject) item;
+            if (!conditional.has("value")) throw new IOException("Conditional argument has no value");
+            Object value = conditional.opt("value");
+            if (value instanceof String) {
+                if (((String) value).length() > MAX_ARGUMENT_LENGTH)
+                    throw new IOException("Metadata argument is too long");
+            } else if (value instanceof JSONArray) {
+                JSONArray values = (JSONArray) value;
+                if (values.length() > MAX_ARGUMENTS) throw new IOException("Too many conditional arguments");
+                for (int j = 0; j < values.length(); j++) {
+                    Object one = values.opt(j);
+                    if (!(one instanceof String) || ((String) one).length() > MAX_ARGUMENT_LENGTH)
+                        throw new IOException("Argument list must contain bounded strings");
+                }
+            } else throw new IOException("Conditional argument value must be a string or string array");
+            validateRules(conditional);
+        }
+    }
+
+    private static void validateRules(JSONObject conditional) throws IOException {
+        if (!conditional.has("rules")) return;
+        Object raw = conditional.opt("rules");
+        if (!(raw instanceof JSONArray)) throw new IOException("Malformed argument rules");
+        JSONArray rules = (JSONArray) raw;
+        if (rules.length() > 128) throw new IOException("Too many argument rules");
+        for (int i = 0; i < rules.length(); i++) {
+            JSONObject rule = rules.optJSONObject(i);
+            if (rule == null) throw new IOException("Malformed argument rule");
+            String action = rule.optString("action", null);
+            if (!"allow".equals(action) && !"disallow".equals(action))
+                throw new IOException("Malformed argument rule action");
+            if (rule.has("os")) {
+                JSONObject os = rule.optJSONObject("os");
+                if (os == null) throw new IOException("Malformed operating-system rule");
+                validateRulePattern(os, "arch");
+                validateRulePattern(os, "version");
+                if (os.has("name") && !(os.opt("name") instanceof String))
+                    throw new IOException("Malformed operating-system name rule");
+            }
+            if (rule.has("features")) {
+                JSONObject features = rule.optJSONObject("features");
+                if (features == null) throw new IOException("Malformed feature rule");
+                JSONArray names = features.names();
+                for (int j = 0; j < features.length(); j++) {
+                    String name = names == null ? null : names.optString(j, null);
+                    if (name == null || !(features.opt(name) instanceof Boolean))
+                        throw new IOException("Malformed feature rule value");
+                }
+            }
+        }
+    }
+
+    private static void validateRulePattern(JSONObject os, String key) throws IOException {
+        if (!os.has(key)) return;
+        Object raw = os.opt(key);
+        if (!(raw instanceof String)) throw new IOException("Malformed operating-system pattern");
+        try { Pattern.compile((String) raw); }
+        catch (RuntimeException e) { throw new IOException("Invalid operating-system pattern", e); }
     }
 
     /** Child scalar values override parent; ordered library/argument lists are inherited then appended. */
@@ -174,12 +271,15 @@ public final class LaunchInvocationPreparer {
             if (pl != null || cl != null) out.put("libraries", concat(pl, cl));
             if (pa != null || ca != null) {
                 JSONObject args = pa == null ? new JSONObject() : copy(pa);
+                if (child.has("minecraftArguments")) args.remove("game");
                 if (ca != null) for (int i=0; i<ca.length(); i++) {
                     String key=ca.names().getString(i); JSONArray a=args.optJSONArray(key), b=ca.optJSONArray(key);
                     if (a != null && b != null) args.put(key, concat(a,b)); else args.put(key, ca.get(key));
                 }
                 out.put("arguments", args);
             }
+            // A child game argument list replaces an inherited legacy argument string.
+            if (ca != null && ca.has("game")) out.remove("minecraftArguments");
             // Legacy arguments are inherited only if the child did not define its own.
             if (child.has("minecraftArguments")) out.put("minecraftArguments", child.get("minecraftArguments"));
             return out;
