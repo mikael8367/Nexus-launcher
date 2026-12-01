@@ -98,16 +98,9 @@ public final class LaunchInvocationPreparer {
         jars.add(0, client);
         String classpath = join(jars, r.platform.classpathSeparator);
         validateNatives(metadata, libraries, natives, r.extractedNativeFiles, r.platform, r.features);
-        String javaLibraryPath = natives.getCanonicalPath();
-        if (r.additionalNativeLibraryDirectory != null) {
-            File additional = dir(r.additionalNativeLibraryDirectory, "additional native library directory");
-            String additionalPath = additional.getCanonicalPath();
-            if (!javaLibraryPath.equals(additionalPath)) {
-                // The app's Android ARM64 libraries must win over desktop natives
-                // that may contain an incompatible libopenal.so with the same name.
-                javaLibraryPath = additionalPath + File.pathSeparator + javaLibraryPath;
-            }
-        }
+        File additionalNativeLibraries = r.additionalNativeLibraryDirectory == null ? null
+                : dir(r.additionalNativeLibraryDirectory, "additional native library directory");
+        String javaLibraryPath = GameNativeLibraryPath.compose(natives, additionalNativeLibraries);
         Map<String,String> vars = placeholders(r, id, assetId, game, assets, natives, libraries, classpath);
         List<String> jvm = arguments(metadata, "jvm", r.platform, r.features, vars);
         String loggingArgument = loggingArgument(metadata, assets);
