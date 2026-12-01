@@ -1,0 +1,73 @@
+package br.com.nexuslauncher.runtime;
+
+import br.com.nexuslauncher.game.launch.LaunchPlan;
+import br.com.nexuslauncher.game.runtime.RuntimeDependencyManifest;
+
+import java.io.IOException;
+import java.util.regex.Pattern;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+/**
+ * Immutable, one-shot handoff assembled from an explicitly acknowledged launch plan.
+ * This request is not a trust token: the manifest and libjli digest are still revalidated by the
+ * registered-runtime gate immediately before the isolated service is bound.
+ */
+public final class JliLaunchRequest {
+    private static final Pattern SHA256 = Pattern.compile("(?i)[0-9a-f]{64}");
+
+    private final String runtimeId;
+    private final int requiredJavaMajor;
+    private final String independentlyTrustedLibJliSha256;
+    private final String[] argv;
+    private final RuntimeDependencyManifest manifest;
+    private final AtomicBoolean dispatched = new AtomicBoolean(false);
+
+    private JliLaunchRequest(String runtimeId, int requiredJavaMajor,
+            String independentlyTrustedLibJliSha256, String[] argv,
+            RuntimeDependencyManifest manifest) {
+        this.runtimeId = runtimeId;
+        this.requiredJavaMajor = requiredJavaMajor;
+        this.independentlyTrustedLibJliSha256 = independentlyTrustedLibJliSha256;
+        this.argv = argv.clone();
+        this.manifest = manifest;
+    }
+
+    /**
+     * Prepares a launch handoff only after the caller explicitly acknowledges the JLI process-exit
+     * risk. This method checks digest syntax only. The caller must establish independent provenance;
+     * the service compares contents but cannot authenticate the supplied manifest or digest.
+     */
+    public static JliLaunchRequest prepare(LaunchPlan plan, String runtimeId,
+            String independentlyTrustedLibJliSha256, RuntimeDependencyManifest manifest,
+            boolean explicitRiskAcknowledgement) throws IOException {
+        if (!explicitRiskAcknowledgement) {
+            throw new IOException("A inicialização JLI exige confirmação explícita do risco de encerramento do processo.");
+        }
+        if (plan == null || runtimeId == null || runtimeId.length() == 0) {
+            throw new IOException("Plano ou identidade do runtime ausente.");
+        }
+        if (manifest == null) throw new IOException("Manifesto independente do runtime ausente.");
+        if (!runtimeId.equals(manifest.runtimeId) || plan.requiredJavaMajor != manifest.javaMajor) {
+            throw new IOException("O manifesto não corresponde ao runtime e à versão Java solicitados.");
+        }
+        if (!SHA256.matcher(independentlyTrustedLibJliSha256 == null
+                ? "" : independentlyTrustedLibJliSha256).matches()) {
+            throw new IOException("É obrigatório fornecer o SHA-256 independente de libjli.so.");
+        }
+        String[] argv = LaunchPlanJliCoordinator.composeArgv(plan);
+        return new JliLaunchRequest(runtimeId, plan.requiredJavaMajor,
+                independentlyTrustedLibJliSha256, argv, manifest);
+    }
+
+    String consumeForDispatch() throws IOException {
+        if (!dispatched.compareAndSet(false, true)) {
+            throw new IOException("Esta solicitação JLI já foi despachada.");
+        }
+        return runtimeId;
+    }
+
+    int requiredJavaMajor() { return requiredJavaMajor; }
+    String independentlyTrustedLibJliSha256() { return independentlyTrustedLibJliSha256; }
+    RuntimeDependencyManifest manifest() { return manifest; }
+    String[] copyArgv() { return argv.clone(); }
+}
