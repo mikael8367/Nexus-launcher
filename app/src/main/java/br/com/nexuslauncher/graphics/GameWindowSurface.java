@@ -183,6 +183,11 @@ public final class GameWindowSurface extends SurfaceView implements SurfaceHolde
         } catch (RuntimeException error) {
             report("Falha na preparacao grafica: " + error.getMessage());
             teardownEgl();
+            EglSurfaceStateMachine.State failedState = states.state();
+            if (failedState != EglSurfaceStateMachine.State.IDLE
+                    && failedState != EglSurfaceStateMachine.State.RELEASED) {
+                states.surfaceDestroyed();
+            }
         }
     }
 
