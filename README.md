@@ -11,7 +11,7 @@ A aba **Contas** permite criar, selecionar e editar vários perfis Offline locai
 - A preparação é **somente download de dados**, não instalação executável: o instalador omite bibliotecas nativas desktop para Android e não baixa/configura runtime Java ARM64, LWJGL, GLFW/OpenAL, renderer/bridge Android ou autenticação. Perfis offline não mudam essa limitação. Nenhuma versão ou loader está validado para jogar.
 - O botão **Jogar** continua sem ação de lançamento e não baixa arquivos. Informa explicitamente que runtime Java ARM64, ponte de execução Android e renderizador compatível não estão configurados; os fluxos Microsoft/Ely.by também seguem sem validação real.
 - A integração visual com `VanillaInstaller`, o comportamento de cancelamento/progresso e a compilação ainda não foram validados em Android/dispositivo. Não há teste afirmado como executado.
-- O inventário pendente inclui Java 8/17/21 ARM64, LWJGL 2/3, GLFW, OpenAL, GL4ES, Zink, Caciocavallo e bibliotecas nativas. Nenhum desses componentes está incluído ou operacional. Compatibilidade de versões, memória, armazenamento e dispositivos precisa ser avaliada.
+- O repositório contém o binário GL4ES ARM64 do MojoLauncher e arquivos de runtime Mojo Java 17/21, além de snapshots de fontes GLFW e SDL. A presença dos arquivos não significa integração funcional. Java 8, LWJGL 2/3 para Android, GLFW/SDL compilados, OpenAL, Zink, Caciocavallo e as demais pontes nativas ainda precisam ser incluídos ou integrados e validados. O GL4ES ainda não está conectado ao renderizador e não foi testado em Android.
 - Nenhum APK foi gerado.
 
 ## Construir e testar
