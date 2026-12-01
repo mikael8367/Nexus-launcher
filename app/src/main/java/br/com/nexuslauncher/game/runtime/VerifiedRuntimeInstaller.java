@@ -64,7 +64,7 @@ public final class VerifiedRuntimeInstaller {
      * @param sourceUrl HTTPS URL; HTTPS-only redirects are followed, at most five
      * @param runtimesDirectory app-private parent directory for installed runtimes
      * @param runtimeId unique safe directory name, e.g. {@code java-17-arm64-build123}; never replaced
-     * @param expectedJavaMajor exactly 8, 17, or 21
+     * @param expectedJavaMajor exactly 8, 17, 21, or 25
      * @param expectedSha256 64 hexadecimal digits, obtained from a trusted release source
      * @param archiveRoot ZIP path to runtime home, e.g. {@code jre/} or empty
      * @return immutable details about the installed files
@@ -173,7 +173,7 @@ public final class VerifiedRuntimeInstaller {
         if (id == null || !RUNTIME_ID.matcher(id).matches() || ".".equals(id) || "..".equals(id)) {
             throw new IOException("Identificador de runtime inválido.");
         }
-        if (major != 8 && major != 17 && major != 21) throw new IOException("Java deve ser 8, 17 ou 21.");
+        if (major != 8 && major != 17 && major != 21 && major != 25) throw new IOException("Java deve ser 8, 17, 21 ou 25.");
         if (sha == null || !sha.matches("(?i)[0-9a-f]{64}")) throw new IOException("SHA-256 esperado inválido.");
         normalizeArchiveRoot(root);
     }
