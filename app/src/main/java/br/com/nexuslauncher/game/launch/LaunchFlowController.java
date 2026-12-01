@@ -28,6 +28,7 @@ import br.com.nexuslauncher.runtime.AndroidJliLaunchService;
 import br.com.nexuslauncher.runtime.JliLaunchRequest;
 import br.com.nexuslauncher.runtime.JliOutputCapture;
 import br.com.nexuslauncher.runtime.JliRuntimeTerminator;
+import br.com.nexuslauncher.runtime.RuntimeTrustMaterial;
 
 /**
  * Complete vanilla launch pipeline.
@@ -356,15 +357,7 @@ public final class LaunchFlowController {
 
     /** Digest of the libjli.so inside the verified tree, used when no independent pin exists. */
     private static String libJliDigest(File javaHome) throws IOException {
-        String[] layouts = {
-                "lib/jli/libjli.so", "lib/aarch64/jli/libjli.so",
-                "jre/lib/aarch64/jli/libjli.so", "lib/arm64/jli/libjli.so"
-        };
-        for (String layout : layouts) {
-            File candidate = new File(javaHome, layout);
-            if (candidate.isFile()) return sha256(candidate);
-        }
-        throw new IOException("libjli.so não foi encontrada nas layouts conhecidas do runtime verificado.");
+        return RuntimeTrustMaterial.libJliDigest(javaHome);
     }
 
     private static File requireDirectory(File directory) throws IOException {
@@ -372,30 +365,6 @@ public final class LaunchFlowController {
             throw new IOException("Diretório da instância ausente: " + directory.getName());
         }
         return directory;
-    }
-
-    private static String sha256(File file) throws IOException {
-        final MessageDigest digest;
-        try {
-            digest = MessageDigest.getInstance("SHA-256");
-        } catch (NoSuchAlgorithmException unavailable) {
-            throw new IOException("SHA-256 indisponível.");
-        }
-        InputStream input = new FileInputStream(file);
-        try {
-            byte[] buffer = new byte[32768];
-            int count;
-            while ((count = input.read(buffer)) != -1) digest.update(buffer, 0, count);
-        } finally {
-            input.close();
-        }
-        byte[] bytes = digest.digest();
-        StringBuilder hex = new StringBuilder(bytes.length * 2);
-        for (byte value : bytes) {
-            hex.append(Character.forDigit((value >> 4) & 0xf, 16));
-            hex.append(Character.forDigit(value & 0xf, 16));
-        }
-        return hex.toString().toLowerCase(Locale.ROOT);
     }
 
     private static void reportStage(Executor callbackExecutor, final Listener listener, final String stage) {
