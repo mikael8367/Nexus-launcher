@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - feature/complete-launch-pipeline
+      - feature/audio-controls-integration
   workflow_dispatch:
 permissions:
   contents: read
