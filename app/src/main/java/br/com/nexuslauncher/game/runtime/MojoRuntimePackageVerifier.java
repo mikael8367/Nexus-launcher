@@ -56,7 +56,7 @@ public final class MojoRuntimePackageVerifier {
             "9f69d81b9aad0eb954351207a57c87c6f2634d235935cb44ae0434692035c658";
 
     private static final String JAVA17_VERSION_SHA256 =
-            "6afaa5812aaf902f0a044df44fcd9a4dc6d6d38a3c81ecedc1f0738b3b35148";
+            "6afaa5812aaf902f0a044df44fcd9a4dc6d6d38a3c81ec7edc1f0738b3b35148";
     private static final String JAVA21_VERSION_SHA256 =
             "2270c4dc5771ab0dcf2aea4bd3db90b6d10f026fbe040d8d00afb7f0cba767d9";
 
