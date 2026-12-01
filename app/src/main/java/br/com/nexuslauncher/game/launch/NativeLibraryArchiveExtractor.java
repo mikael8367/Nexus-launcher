@@ -45,6 +45,9 @@ public final class NativeLibraryArchiveExtractor {
     public static final int DEFAULT_MAX_ENTRIES = 1024;
     private static final Object COMMIT_LOCK = new Object();
     private static final int BUFFER_SIZE = 8192;
+    // Bound filesystem object creation independently of uncompressed byte limits.
+    private static final int MAX_PATH_COMPONENTS = 32;
+    private static final int MAX_OUTPUT_DIRECTORIES = 2048;
 
     private NativeLibraryArchiveExtractor() { }
 
@@ -116,6 +119,7 @@ public final class NativeLibraryArchiveExtractor {
             File snapshot = new File(stage, ".verified-archive.zip");
             copyAndVerify(archiveFile, snapshot, expected, limits.maxArchiveBytes);
             List<CentralEntry> metadata = readCentralDirectory(snapshot, limits.maxEntries);
+            validateOutputDirectoryBudget(metadata);
             Set<String> allNames = new HashSet<String>();
             Set<String> outputs = new HashSet<String>();
             Set<String> outputKeys = new HashSet<String>();
@@ -281,6 +285,23 @@ public final class NativeLibraryArchiveExtractor {
             if (part.length() == 0 || ".".equals(part) || "..".equals(part) || part.length() > 255)
                 throw new IOException("ZIP path traversal or invalid component");
         return name;
+    }
+
+    /** Count actual output parents before creating any extracted file or directory. */
+    private static void validateOutputDirectoryBudget(List<CentralEntry> entries) throws IOException {
+        Set<String> directories = new HashSet<String>();
+        for (CentralEntry entry : entries) {
+            if (entry.directory || !entry.name.endsWith(".so")) continue;
+            int components = 1;
+            for (int i = 0; i < entry.name.length(); i++) {
+                if (entry.name.charAt(i) != '/') continue;
+                if (++components > MAX_PATH_COMPONENTS)
+                    throw new IOException("Native output path is too deep");
+                directories.add(entry.name.substring(0, i));
+                if (directories.size() > MAX_OUTPUT_DIRECTORIES)
+                    throw new IOException("Too many native output directories");
+            }
+        }
     }
 
     private static void registerOutputPath(String name, Set<String> paths, Set<String> fileKeys) throws IOException {
