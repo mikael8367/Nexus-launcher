@@ -31,9 +31,8 @@ javac -source 1.8 -target 1.8 -encoding UTF-8 -d "$CLASSES" \
     "$ROOT/app/src/main/java/br/com/nexuslauncher/game/runtime/RuntimeDependencyManifest.java" \
     "$ROOT/app/src/main/java/br/com/nexuslauncher/game/runtime/RuntimeManifestCapture.java" \
     "$ROOT/app/src/main/java/br/com/nexuslauncher/runtime/JliOutputCapture.java" \
-    "$ROOT/app/src/main/java/br/com/nexuslauncher/runtime/RuntimeTrustMaterial.java" \
     "$ROOT/app/src/main/java/br/com/nexuslauncher/game/launch/JavaVersionOutput.java" \
-    "$ROOT/app/src/test/java/br/com/nexuslauncher/game/launch/JavaVersionOutputSelfTest.java"
+    "$ROOT/app/src/test/java/br/com/nexuslauncher/game/launch/JavaVersionOutputSelfTest.java" \
     "$ROOT/app/src/test/java/br/com/nexuslauncher/game/launch/LaunchSingleFlightSelfTest.java" \
     "$ROOT/app/src/test/java/br/com/nexuslauncher/game/launch/ProcessTableSelfTest.java" \
     "$ROOT/app/src/test/java/br/com/nexuslauncher/game/launch/OutputRingSelfTest.java" \
