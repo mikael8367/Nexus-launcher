@@ -25,3 +25,5 @@ jobs:
           gradle-version: 8.9
       - name: Compilar código Java sem gerar APK
         run: gradle :app:compileDebugJavaWithJavac --no-daemon
+      - name: Compilar bibliotecas nativas C++ sem gerar APK
+        run: gradle :app:externalNativeBuildDebug --no-daemon
