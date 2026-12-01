@@ -66,7 +66,7 @@ public final class AndroidJliLaunchService extends Service {
         if (Looper.myLooper() == Looper.getMainLooper()) {
             throw new IOException("O pré-voo do runtime precisa ser iniciado fora da thread principal.");
         }
-        if (Build.VERSION.SDK_INT < 23 || !supportsArm64()) {
+        if (Build.VERSION.SDK_INT < 23 || !Arm64Support.deviceSupportsArm64()) {
             throw new IOException("A execução JLI exige Android API 23+ e arm64-v8a.");
         }
         if (requiredJavaMajor != 8 && requiredJavaMajor != 17 && requiredJavaMajor != 21) {
@@ -99,11 +99,6 @@ public final class AndroidJliLaunchService extends Service {
         if (!bound) throw new IOException("Não foi possível iniciar o processo isolado de JLI.");
     }
 
-    private static boolean supportsArm64() {
-        for (String abi : Build.SUPPORTED_ABIS) if ("arm64-v8a".equals(abi)) return true;
-        return false;
-    }
-
     @Override public void onCreate() {
         super.onCreate();
         workerThread = new HandlerThread("nexus-jli-worker");
@@ -122,7 +117,7 @@ public final class AndroidJliLaunchService extends Service {
         Messenger reply = message.replyTo;
         Bundle data = message.getData();
         if (reply == null || data == null || !data.getBoolean(KEY_EXPLICIT_OPT_IN, false)
-                || Build.VERSION.SDK_INT < 23 || !supportsArm64()
+                || Build.VERSION.SDK_INT < 23 || !Arm64Support.deviceSupportsArm64()
                 || !isDedicatedServiceProcess() || !launchClaimed.compareAndSet(false, true)) {
             sendResult(reply, -1, true);
             stopSelf();

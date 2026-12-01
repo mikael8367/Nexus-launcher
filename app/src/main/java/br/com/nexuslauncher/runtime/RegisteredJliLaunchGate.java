@@ -113,19 +113,47 @@ final class RegisteredJliLaunchGate {
         return new LaunchSpec(home, jli, expected, arguments);
     }
 
-    private static void validateArguments(String[] argv) throws IOException {
+    static void validateArguments(String[] argv) throws IOException {
         if (argv == null || argv.length == 0 || argv.length > 256 || argv[0] == null
                 || argv[0].length() == 0) {
             throw new IOException("A lista de argumentos JLI é inválida.");
         }
-        long total = 0;
-        for (String arg : argv) {
-            if (arg == null || arg.indexOf('\u0000') >= 0) {
-                throw new IOException("A lista de argumentos JLI contém um valor inválido.");
+        long totalBytes = 0;
+        for (String argument : argv) {
+            long argumentBytes = utf8PayloadBytes(argument);
+            if (argumentBytes > 65536L - totalBytes) {
+                throw new IOException("Os argumentos JLI excedem o limite permitido.");
             }
-            total += arg.length();
-            if (total > 65536) throw new IOException("Os argumentos JLI excedem o limite permitido.");
+            totalBytes += argumentBytes;
         }
+    }
+
+    private static long utf8PayloadBytes(String value) throws IOException {
+        if (value == null) throw invalidArgument();
+        long bytes = 0;
+        for (int i = 0; i < value.length(); i++) {
+            char unit = value.charAt(i);
+            if (unit == '\u0000') throw invalidArgument();
+            if (unit >= '\ud800' && unit <= '\udbff') {
+                if (i + 1 >= value.length()) throw invalidArgument();
+                char low = value.charAt(++i);
+                if (low < '\udc00' || low > '\udfff') throw invalidArgument();
+                bytes += 4;
+            } else if (unit >= '\udc00' && unit <= '\udfff') {
+                throw invalidArgument();
+            } else if (unit <= 0x7f) {
+                bytes++;
+            } else if (unit <= 0x7ff) {
+                bytes += 2;
+            } else {
+                bytes += 3;
+            }
+        }
+        return bytes;
+    }
+
+    private static IOException invalidArgument() {
+        return new IOException("A lista de argumentos JLI contém um valor inválido.");
     }
 
     private static String sha256(File file) throws IOException {
