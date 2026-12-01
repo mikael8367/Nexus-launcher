@@ -90,9 +90,17 @@ public final class GameWindowSurface extends SurfaceView implements SurfaceHolde
     }
 
     @Override
+    protected void onWindowFocusChanged(boolean hasWindowFocus) {
+        super.onWindowFocusChanged(hasWindowFocus);
+        if (hasWindowFocus && !released) requestFocus();
+        else if (!hasWindowFocus) inputController.reset();
+    }
+
+    @Override
     public void surfaceCreated(SurfaceHolder holder) {
         if (released || states.state() == EglSurfaceStateMachine.State.RELEASED
                 || states.state() == EglSurfaceStateMachine.State.SURFACE_AVAILABLE) return;
+        requestFocus();
         states.surfaceCreated();
         renderHandler.post(new Runnable() { @Override public void run() { prepareEgl(); } });
     }
