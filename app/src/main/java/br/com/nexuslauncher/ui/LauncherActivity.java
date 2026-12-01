@@ -51,6 +51,8 @@ import br.com.nexuslauncher.game.install.ModLoaderInstallerDownloader;
 import br.com.nexuslauncher.game.runtime.RuntimeManager;
 import br.com.nexuslauncher.game.runtime.RuntimeRegistry;
 import br.com.nexuslauncher.game.launch.LaunchFlowController;
+import br.com.nexuslauncher.game.launch.JavaVersionOutput;
+import br.com.nexuslauncher.runtime.JliJavaVersionCheck;
 import br.com.nexuslauncher.runtime.JliRuntimeTerminator;
 
 import java.io.File;
@@ -158,6 +160,14 @@ public final class LauncherActivity extends Activity {
     private boolean launchInProgress;
     private AlertDialog launchDialog;
     private ExecutorService launchWorker;
+    private NexusActionButton runtimeInstallButton;
+    private NexusActionButton runtimeVersionButton;
+    private boolean runtimeInstallInProgress;
+    private int runtimeInstallGeneration;
+    private String runtimeInstallMessage = "";
+    private RuntimeManager.Operation runtimeInstallOperation;
+    private boolean runtimeVersionCheckInProgress;
+    private int runtimeVersionGeneration;
     private AccountSignInUi accountSignInUi;
     private List<VersionEntry> versions = new ArrayList<>();
     private List<LoaderEntry> loaderVersions = new ArrayList<>();
@@ -306,6 +316,8 @@ public final class LauncherActivity extends Activity {
         cancelInstallButton = null;
         runtimeScanButton = null;
         runtimeDiagnosticView = null;
+        runtimeInstallButton = null;
+        runtimeVersionButton = null;
         downloadLoaderButton = null;
         loaderDownloadStatusView = null;
         modSearchInput = null;
@@ -1093,7 +1105,15 @@ public final class LauncherActivity extends Activity {
         runtimeScanButton.setEnabled(!runtimeScanInProgress);
         runtimeScanButton.setOnClickListener(v -> refreshRuntimeDiagnostics());
         box.addView(runtimeScanButton, margin(matchWrap(), 0, 6, 0, 0));
-        runtimeDiagnosticView = text(runtimeDiagnostics(), 11, MUTED, false);
+        runtimeInstallButton = quietButton("Instalar runtime (URL + SHA-256)");
+        runtimeInstallButton.setEnabled(!runtimeInstallInProgress);
+        runtimeInstallButton.setOnClickListener(v -> showRuntimeInstallDialog());
+        box.addView(runtimeInstallButton, margin(matchWrap(), 0, 6, 0, 0));
+        runtimeVersionButton = quietButton("Testar java -version (runtime verificado)");
+        runtimeVersionButton.setEnabled(!runtimeVersionCheckInProgress);
+        runtimeVersionButton.setOnClickListener(v -> runJavaVersionCheck());
+        box.addView(runtimeVersionButton, margin(matchWrap(), 0, 5, 0, 0));
+        runtimeDiagnosticView = text(runtimeStatusText(), 11, MUTED, false);
         runtimeDiagnosticView.setMaxLines(32);
         runtimeDiagnosticView.setEllipsize(TextUtils.TruncateAt.END);
         box.addView(runtimeDiagnosticView, margin(matchWrap(), 0, 5, 0, 0));
@@ -1150,7 +1170,217 @@ public final class LauncherActivity extends Activity {
             runtimeScanButton.setEnabled(!runtimeScanInProgress);
             runtimeScanButton.setText(runtimeScanInProgress ? "Verificando runtimes…" : "Atualizar diagnóstico");
         }
-        if (runtimeDiagnosticView != null) runtimeDiagnosticView.setText(runtimeDiagnostics());
+        if (runtimeInstallButton != null) {
+            runtimeInstallButton.setEnabled(!runtimeInstallInProgress);
+            runtimeInstallButton.setText(runtimeInstallInProgress ? "Instalando runtime…" : "Instalar runtime (URL + SHA-256)");
+        }
+        if (runtimeVersionButton != null) {
+            runtimeVersionButton.setEnabled(!runtimeVersionCheckInProgress);
+            runtimeVersionButton.setText(runtimeVersionCheckInProgress ? "Executando java -version…" : "Testar java -version (runtime verificado)");
+        }
+        if (runtimeDiagnosticView != null) runtimeDiagnosticView.setText(runtimeStatusText());
+    }
+
+    private String runtimeStatusText() {
+        StringBuilder status = new StringBuilder(runtimeDiagnostics());
+        if (runtimeInstallMessage != null && runtimeInstallMessage.length() > 0) {
+            status.append("\n\nINSTALAÇÃO: ").append(runtimeInstallMessage);
+        }
+        if (runtimeVersionCheckInProgress) {
+            status.append("\nVERIFICAÇÃO: executando java -version no processo isolado…");
+        }
+        return status.toString();
+    }
+
+    private void showRuntimeInstallDialog() {
+        if (runtimeInstallInProgress || isFinishing() || isDestroyed()) return;
+        try {
+            if (runtimeManager == null) runtimeManager = new RuntimeManager(new File(getFilesDir(), "runtimes"));
+        } catch (IOException | RuntimeException error) {
+            runtimeInstallMessage = "Não foi possível abrir o registro local: " + shortError(error);
+            updateRuntimeControls();
+            return;
+        }
+        LinearLayout form = new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
+        int pad = dp(16);
+        form.setPadding(pad, pad / 2, pad, 0);
+        final EditText urlField = new EditText(this);
+        urlField.setHint("URL HTTPS do pacote ZIP (OpenJDK-style ARM64)");
+        urlField.setSingleLine(true);
+        form.addView(urlField);
+        final EditText digestField = new EditText(this);
+        digestField.setHint("SHA-256 do pacote (hex, 64 caracteres)");
+        digestField.setSingleLine(true);
+        form.addView(digestField);
+        final EditText idField = new EditText(this);
+        idField.setHint("ID do runtime (ex.: java8-arm64)");
+        idField.setSingleLine(true);
+        form.addView(idField);
+        final EditText majorField = new EditText(this);
+        majorField.setHint("Versão Java exigida (8, 17 ou 21)");
+        majorField.setSingleLine(true);
+        majorField.setInputType(InputType.TYPE_CLASS_NUMBER);
+        form.addView(majorField);
+        final EditText rootField = new EditText(this);
+        rootField.setHint("Pasta raiz dentro do ZIP (opcional)");
+        rootField.setSingleLine(true);
+        form.addView(rootField);
+        showStyledDialog(new AlertDialog.Builder(this)
+                .setTitle("Instalar runtime Java ARM64")
+                .setMessage("O pacote precisa ser um ZIP com release, bin/java e libjvm.so, e o SHA-256 deve vir de fonte independente que você confira. O projeto ainda não publica um pacote Java 8 pronto (o MojoLauncher não o distribui). A instalação registrada nesta sessão habilita o runtime para o fluxo JOGAR.")
+                .setView(form)
+                .setPositiveButton("Instalar", (dialog, which) -> startRuntimeInstall(
+                        urlField.getText().toString().trim(),
+                        digestField.getText().toString().trim(),
+                        idField.getText().toString().trim(),
+                        majorField.getText().toString().trim(),
+                        rootField.getText().toString().trim()))
+                .setNegativeButton("Cancelar", null).create());
+    }
+
+    private void startRuntimeInstall(String url, String digest, String id, String majorText, String root) {
+        if (runtimeInstallInProgress) return;
+        if (!url.startsWith("https://") || url.length() > 2048) {
+            runtimeInstallMessage = "URL inválida: use HTTPS.";
+            updateRuntimeControls();
+            return;
+        }
+        if (!digest.matches("[0-9a-fA-F]{64}")) {
+            runtimeInstallMessage = "SHA-256 inválido: informe 64 dígitos hexadecimais.";
+            updateRuntimeControls();
+            return;
+        }
+        if (!id.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,79}")) {
+            runtimeInstallMessage = "ID inválido: use letras, números, ponto, hífen ou sublinhado.";
+            updateRuntimeControls();
+            return;
+        }
+        int major;
+        try {
+            major = Integer.parseInt(majorText);
+        } catch (NumberFormatException badMajor) {
+            major = -1;
+        }
+        if (major != 8 && major != 17 && major != 21) {
+            runtimeInstallMessage = "Versão Java inválida: use 8, 17 ou 21.";
+            updateRuntimeControls();
+            return;
+        }
+        runtimeInstallInProgress = true;
+        runtimeInstallMessage = "Baixando e verificando o runtime " + id + "…";
+        final int generation = ++runtimeInstallGeneration;
+        updateRuntimeControls();
+        try {
+            runtimeInstallOperation = runtimeManager.installAsync(url, id, major, digest, root,
+                    MAIN_EXECUTOR,
+                    new RuntimeManager.Callback<RuntimeRegistry.Entry>() {
+                        @Override public void onComplete(RuntimeRegistry.Entry entry, Exception error) {
+                            onRuntimeInstallComplete(generation, id, entry, error);
+                        }
+                    });
+        } catch (RuntimeException rejected) {
+            runtimeInstallInProgress = false;
+            runtimeInstallOperation = null;
+            runtimeInstallMessage = "A instalação não pôde ser iniciada: " + shortError(rejected);
+            updateRuntimeControls();
+        }
+    }
+
+    private void onRuntimeInstallComplete(int generation, String id,
+            RuntimeRegistry.Entry entry, Exception error) {
+        if (isFinishing() || isDestroyed() || generation != runtimeInstallGeneration) return;
+        runtimeInstallOperation = null;
+        runtimeInstallInProgress = false;
+        if (error != null) {
+            runtimeInstallMessage = "Instalação falhou: " + shortError(error);
+        } else {
+            runtimeInstallMessage = "Runtime " + id + " instalado e registrado nesta sessão; já pode ser selecionado pelo fluxo JOGAR e testado com java -version.";
+            boolean present = false;
+            for (RuntimeRegistry.Entry existing : runtimeEntries) {
+                if (existing != null && id.equals(existing.id)) present = true;
+            }
+            if (!present && entry != null) runtimeEntries.add(entry);
+        }
+        updateRuntimeControls();
+    }
+
+    private void runJavaVersionCheck() {
+        if (runtimeVersionCheckInProgress || isFinishing() || isDestroyed()) return;
+        if (runtimeManager == null) {
+            runtimeInstallMessage = "Atualize o diagnóstico antes de testar o runtime.";
+            updateRuntimeControls();
+            return;
+        }
+        RuntimeRegistry.Entry target = null;
+        for (RuntimeRegistry.Entry entry : runtimeEntries) {
+            if (entry != null && entry.validatedForUse && entry.deviceCompatible) {
+                target = entry;
+                break;
+            }
+        }
+        if (target == null) {
+            runtimeInstallMessage = "Nenhum runtime verificado nesta sessão. Instale e registre um runtime primeiro.";
+            updateRuntimeControls();
+            return;
+        }
+        runtimeVersionCheckInProgress = true;
+        final int generation = ++runtimeVersionGeneration;
+        final RuntimeRegistry.Entry selected = target;
+        updateRuntimeControls();
+        final ExecutorService worker = Executors.newSingleThreadExecutor();
+        try {
+            worker.execute(new Runnable() {
+                @Override public void run() {
+                    try {
+                        JliJavaVersionCheck.run(LauncherActivity.this, runtimeManager.registry(),
+                                selected, MAIN_EXECUTOR,
+                                new JliJavaVersionCheck.Listener() {
+                                    @Override public void onComplete(JavaVersionOutput result) {
+                                        onJavaVersionComplete(generation, worker, result);
+                                    }
+                                });
+                    } catch (IOException | RuntimeException failure) {
+                        IOException error = failure instanceof IOException
+                                ? (IOException) failure
+                                : new IOException(String.valueOf(failure.getMessage()));
+                        onJavaVersionComplete(generation, worker, JavaVersionOutput.parse(null, null, error));
+                    }
+                }
+            });
+        } catch (RuntimeException rejected) {
+            worker.shutdownNow();
+            runtimeVersionCheckInProgress = false;
+            updateRuntimeControls();
+        }
+    }
+
+    private void onJavaVersionComplete(int generation, ExecutorService worker, JavaVersionOutput result) {
+        worker.shutdownNow();
+        if (isFinishing() || isDestroyed() || generation != runtimeVersionGeneration) return;
+        runtimeVersionCheckInProgress = false;
+        updateRuntimeControls();
+        StringBuilder message = new StringBuilder();
+        if (result.dispatchError != null) {
+            message.append("Despacho falhou: ").append(result.dispatchError.getMessage());
+        } else if (result.jliExitCode != null) {
+            message.append("Código do processo JLI: ").append(result.jliExitCode.intValue());
+        } else {
+            message.append("O despacho não retornou um resultado.");
+        }
+        if (result.runtimeVersion != null) {
+            message.append("\nJava reportado: ").append(result.runtimeVersion);
+        } else {
+            message.append("\nVersão não identificada na saída capturada.");
+        }
+        if (!result.outputLines.isEmpty()) {
+            message.append("\n\nSaída capturada:");
+            for (String line : result.outputLines) message.append("\n| ").append(line);
+        }
+        showStyledDialog(new AlertDialog.Builder(this)
+                .setTitle(result.runtimeVersion != null ? "java -version: runtime iniciou" : "java -version: sem versão identificada")
+                .setMessage(message.toString())
+                .setPositiveButton("Fechar", null).create());
     }
 
     private String runtimeDiagnostics() {
