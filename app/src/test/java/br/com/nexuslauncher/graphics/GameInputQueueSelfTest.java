@@ -6,6 +6,7 @@ public final class GameInputQueueSelfTest {
         preservesDiscreteEventOrder();
         coalescesPointerMotionAndScroll();
         coalescesAxesPerDevice();
+        coalescesJoystickFramesWithoutGrowingQueue();
         boundsQueueAndCountsDrops();
         drainsOnlyRequestedBatchSize();
         rejectsInvalidMotionValues();
@@ -52,6 +53,20 @@ public final class GameInputQueueSelfTest {
         near(0.75f, first.x, "latest axis value");
         check(second != null && second.deviceId == 4, "second device remains independent");
         near(-0.5f, second.x, "second device value");
+    }
+
+    private static void coalescesJoystickFramesWithoutGrowingQueue() {
+        GameInputQueue queue = new GameInputQueue(16);
+        queue.onJoystickAxis(7, 0, 0.1f);
+        queue.onJoystickAxis(7, 1, 0.2f);
+        queue.onJoystickAxis(7, 0, 0.9f);
+        queue.onJoystickAxis(7, 1, 0.8f);
+        check(queue.size() == 2, "successive joystick frames coalesce each axis");
+        GameInputQueue.Event x = queue.poll();
+        GameInputQueue.Event y = queue.poll();
+        check(x.code == 0 && y.code == 1, "axis frame ordering remains stable");
+        near(0.9f, x.x, "latest x axis sample");
+        near(0.8f, y.x, "latest y axis sample");
     }
 
     private static void boundsQueueAndCountsDrops() {
