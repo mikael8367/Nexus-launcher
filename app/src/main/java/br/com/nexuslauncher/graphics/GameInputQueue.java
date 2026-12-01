@@ -85,6 +85,22 @@ public final class GameInputQueue implements GameInputSink {
     /** Returns the next event, or null when the queue is empty. */
     public synchronized Event poll() { return events.pollFirst(); }
 
+    /** Delivers at most maxEvents to a consumer on the caller's thread. */
+    public int drainTo(EventConsumer consumer, int maxEvents) {
+        if (consumer == null) throw new IllegalArgumentException("consumer is required");
+        if (maxEvents < 1) throw new IllegalArgumentException("maxEvents must be positive");
+        int delivered = 0;
+        while (delivered < maxEvents) {
+            Event event = poll();
+            if (event == null) break;
+            consumer.onEvent(event);
+            delivered++;
+        }
+        return delivered;
+    }
+
+    public interface EventConsumer { void onEvent(Event event); }
+
     public synchronized int size() { return events.size(); }
     public synchronized long getDroppedEventCount() { return droppedEventCount; }
     public synchronized long getInvalidEventCount() { return invalidEventCount; }
