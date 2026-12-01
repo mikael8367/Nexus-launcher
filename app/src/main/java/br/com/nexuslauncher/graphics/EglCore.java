@@ -25,6 +25,7 @@ public final class EglCore implements AutoCloseable {
     private EGLContext context = EGL14.EGL_NO_CONTEXT;
     private EGLConfig config;
     private int clientApiMask;
+    private int depthBits;
 
     /** Initializes the display, selects a GLES2 renderable config and creates the context. */
     public void create() {
@@ -33,23 +34,17 @@ public final class EglCore implements AutoCloseable {
         int[] version = new int[2];
         if (!EGL14.eglInitialize(display, version, 0, version, 1)) throw fail("eglInitialize");
 
-        int[] attribs = {
-                EGL14.EGL_SURFACE_TYPE, EGL14.EGL_WINDOW_BIT,
-                EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT,
-                EGL14.EGL_RED_SIZE, 8,
-                EGL14.EGL_GREEN_SIZE, 8,
-                EGL14.EGL_BLUE_SIZE, 8,
-                EGL14.EGL_ALPHA_SIZE, 8,
-                EGL14.EGL_DEPTH_SIZE, 24,
-                EGL14.EGL_STENCIL_SIZE, 0,
-                EGL14.EGL_NONE
-        };
         EGLConfig[] configs = new EGLConfig[1];
         int[] count = new int[1];
-        if (!EGL14.eglChooseConfig(display, attribs, 0, configs, 0, 1, count, 0) || count[0] < 1) {
-            throw fail("eglChooseConfig");
+        // Some mobile GPUs expose only a 16-bit depth buffer. Prefer 24-bit,
+        // then fall back to 16-bit instead of failing the entire EGL startup.
+        config = chooseConfig(configs, count, 24);
+        depthBits = 24;
+        if (config == null) {
+            config = chooseConfig(configs, count, 16);
+            depthBits = 16;
         }
-        config = configs[0];
+        if (config == null) throw fail("eglChooseConfig (depth 24/16)");
 
         int[] contextAttribs = { EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE };
         context = EGL14.eglCreateContext(display, config, EGL14.EGL_NO_CONTEXT, contextAttribs, 0);
@@ -62,10 +57,31 @@ public final class EglCore implements AutoCloseable {
         if ((renderable[0] & EGLExt.EGL_OPENGL_ES3_BIT_KHR) != 0) clientApiMask |= GraphicsPreflight.EGL_API_ES3;
     }
 
+    private EGLConfig chooseConfig(EGLConfig[] configs, int[] count, int depth) {
+        int[] attribs = {
+                EGL14.EGL_SURFACE_TYPE, EGL14.EGL_WINDOW_BIT,
+                EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT,
+                EGL14.EGL_RED_SIZE, 8,
+                EGL14.EGL_GREEN_SIZE, 8,
+                EGL14.EGL_BLUE_SIZE, 8,
+                EGL14.EGL_ALPHA_SIZE, 8,
+                EGL14.EGL_DEPTH_SIZE, depth,
+                EGL14.EGL_STENCIL_SIZE, 0,
+                EGL14.EGL_NONE
+        };
+        count[0] = 0;
+        if (!EGL14.eglChooseConfig(display, attribs, 0, configs, 0, 1, count, 0)
+                || count[0] < 1) return null;
+        return configs[0];
+    }
+
     /** Client API bits supported by the chosen config; see GraphicsPreflight. */
     public int clientApiMask() {
         return clientApiMask;
     }
+
+    /** Selected EGL depth buffer precision (24-bit preferred, 16-bit fallback). */
+    public int depthBits() { return depthBits; }
 
     /** Wraps an Android Surface in an EGL window surface. */
     public EGLSurface createWindowSurface(Surface surface) {
@@ -107,6 +123,7 @@ public final class EglCore implements AutoCloseable {
         display = EGL14.EGL_NO_DISPLAY;
         config = null;
         clientApiMask = 0;
+        depthBits = 0;
     }
 
     private void requireReady() {
