@@ -284,6 +284,11 @@ public final class LaunchFlowController {
         final LaunchPlan plan = LaunchInvocationPreparer.prepare(request);
         if (cancelRequested.get()) throw cancelled(stage);
 
+        // Metadata and an empty extraction directory are not evidence that Android-native
+        // LWJGL/GLFW/OpenAL artifacts were prepared or actually loadable. Until a real,
+        // device-validated preparer is integrated, stop here rather than reaching JLI.
+        AndroidNativeLaunchGate.requireReady();
+
         // 5) One-shot gated handoff and dispatch into the isolated JLI process.
         stage = LaunchDiagnostics.STAGE_DISPATCH;
         currentStage.set(stage);
