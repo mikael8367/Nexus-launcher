@@ -1,0 +1,82 @@
+package br.com.nexuslauncher.graphics;
+
+/** Standalone regression tests for the Android-to-game input handoff queue. */
+public final class GameInputQueueSelfTest {
+    public static void main(String[] args) {
+        preservesDiscreteEventOrder();
+        coalescesPointerMotionAndScroll();
+        coalescesAxesPerDevice();
+        boundsQueueAndCountsDrops();
+        rejectsInvalidMotionValues();
+        System.out.println("GameInputQueueSelfTest: OK");
+    }
+
+    private static void preservesDiscreteEventOrder() {
+        GameInputQueue queue = new GameInputQueue(16);
+        queue.onKey(29, 'a', 0, true, 0);
+        queue.onKey(29, 'a', 0, false, 0);
+        GameInputQueue.Event down = queue.poll();
+        GameInputQueue.Event up = queue.poll();
+        check(down != null && down.type == GameInputQueue.Type.KEY && down.pressed, "key down order");
+        check(up != null && up.type == GameInputQueue.Type.KEY && !up.pressed, "key up order");
+        check(queue.poll() == null, "queue empty");
+    }
+
+    private static void coalescesPointerMotionAndScroll() {
+        GameInputQueue queue = new GameInputQueue(16);
+        queue.onPointerMove(1.5f, 2f);
+        queue.onPointerMove(-0.5f, 3f);
+        GameInputQueue.Event move = queue.poll();
+        check(move != null && move.type == GameInputQueue.Type.POINTER_MOVE, "pointer event");
+        near(1f, move.x, "coalesced pointer x");
+        near(5f, move.y, "coalesced pointer y");
+
+        queue.onScroll(0f, 1f);
+        queue.onScroll(2f, -0.25f);
+        GameInputQueue.Event scroll = queue.poll();
+        check(scroll != null && scroll.type == GameInputQueue.Type.SCROLL, "scroll event");
+        near(2f, scroll.x, "coalesced scroll x");
+        near(0.75f, scroll.y, "coalesced scroll y");
+    }
+
+    private static void coalescesAxesPerDevice() {
+        GameInputQueue queue = new GameInputQueue(16);
+        queue.onJoystickAxis(3, 0, 0.25f);
+        queue.onJoystickAxis(3, 0, 0.75f);
+        queue.onJoystickAxis(4, 0, -0.5f);
+        GameInputQueue.Event first = queue.poll();
+        GameInputQueue.Event second = queue.poll();
+        check(first != null && first.type == GameInputQueue.Type.JOYSTICK_AXIS, "axis event");
+        check(first.deviceId == 3, "first device");
+        near(0.75f, first.x, "latest axis value");
+        check(second != null && second.deviceId == 4, "second device remains independent");
+        near(-0.5f, second.x, "second device value");
+    }
+
+    private static void boundsQueueAndCountsDrops() {
+        GameInputQueue queue = new GameInputQueue(8);
+        for (int i = 0; i < 8; i++) queue.onKey(i, 0, 0, true, 0);
+        queue.onGamepadButton(1, 96, true);
+        check(queue.size() == 8, "capacity is enforced");
+        check(queue.getDroppedEventCount() == 1L, "drop count increments");
+        check(queue.poll().code == 1, "oldest event is removed when queue is saturated with discrete input");
+    }
+
+    private static void rejectsInvalidMotionValues() {
+        GameInputQueue queue = new GameInputQueue(8);
+        queue.onPointerMove(Float.NaN, 1f);
+        queue.onJoystickAxis(1, 0, Float.POSITIVE_INFINITY);
+        check(queue.size() == 0, "invalid samples are not enqueued");
+        check(queue.getInvalidEventCount() == 2L, "invalid sample count increments");
+    }
+
+    private static void near(float expected, float actual, String message) {
+        if (Math.abs(expected - actual) > 0.0001f) {
+            throw new AssertionError(message + ": expected " + expected + " but got " + actual);
+        }
+    }
+
+    private static void check(boolean condition, String message) {
+        if (!condition) throw new AssertionError(message);
+    }
+}
