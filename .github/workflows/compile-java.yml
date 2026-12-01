@@ -28,3 +28,15 @@ jobs:
         run: gradle :app:compileDebugJavaWithJavac --no-daemon
       - name: Compilar bibliotecas nativas C++ sem gerar APK
         run: gradle :app:externalNativeBuildDebug --no-daemon
+      - name: Verificar OpenAL ARM64 empacotável
+        run: |
+          set -eu
+          LIB="$(find app/build/intermediates/cxx -type f -name libopenal.so -print -quit)"
+          test -n "$LIB" && test -s "$LIB"
+          readelf -h "$LIB" | grep -E 'Class:.*ELF64|Machine:.*AArch64'
+          readelf -d "$LIB" | grep -F 'libOpenSLES.so'
+          if readelf -d "$LIB" | grep -qi 'liboboe'; then
+            echo "OpenAL target unexpectedly depends on Oboe" >&2
+            exit 1
+          fi
+          echo "OpenAL ARM64 packaged native target verified: $LIB"
