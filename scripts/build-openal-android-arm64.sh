@@ -69,7 +69,7 @@ SYMBOLS="$("$READELF" --dyn-syms "$LIB")"
 grep -q 'alcOpenDevice' <<<"$SYMBOLS"
 grep -q 'alSourcePlay' <<<"$SYMBOLS"
 
-DEST="${OPENAL_OUTPUT_DIR:-$ROOT/app/src/main/jniLibs/arm64-v8a}"
+DEST="${OPENAL_OUTPUT_DIR:-$ROOT/build/openal-arm64}"
 mkdir -p "$DEST"
 install -m 0644 "$LIB" "$DEST/libopenal.so"
 echo "Built OpenAL Soft 1.24.3 ARM64 (OpenSL ES); ELF64/AArch64 verified: $DEST/libopenal.so"
