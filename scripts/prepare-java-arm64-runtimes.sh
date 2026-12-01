@@ -124,7 +124,7 @@ for archive in sys.argv[1:3]:
 PY
 
   python3 - "$root" "$major" <<'PY'
-import pathlib, re, sys
+import os, pathlib, re, sys
 root = pathlib.Path(sys.argv[1])
 expected = int(sys.argv[2])
 release = root / "release"
