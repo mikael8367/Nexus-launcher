@@ -31,6 +31,7 @@ JAVA
 "$JAVA_HOME/bin/javac" -source 1.8 -target 1.8 -encoding UTF-8 -d "$CLASSES" \
     "$STUB_DIR/Build.java" \
     "$ROOT/app/src/main/java/br/com/nexuslauncher/game/runtime/RuntimePackageMetadataSelector.java" \
+    "$ROOT/app/src/main/java/br/com/nexuslauncher/game/runtime/Java8AndroidRuntimeInspector.java" \
     "$ROOT/app/src/main/java/br/com/nexuslauncher/game/runtime/VerifiedRuntimeInstaller.java" \
     "$ROOT/app/src/main/java/br/com/nexuslauncher/game/runtime/MojoRuntimePackageVerifier.java" \
     "$ROOT/app/src/test/java/br/com/nexuslauncher/game/runtime/MojoRuntimePackageVerifierSelfTest.java" \
