@@ -37,3 +37,29 @@ android {
         }
     }
 }
+
+
+// Package only the pinned Java 8 Android ARM64 runtime as an APK asset.
+// This does not install/register the runtime or make Minecraft launchable.
+def java8RuntimeAssetsDir = layout.buildDirectory.dir("generated/java8Arm64Runtime/assets")
+android.sourceSets.main.assets.srcDir(java8RuntimeAssetsDir)
+
+tasks.register("prepareJava8Arm64Runtime", Exec) {
+    group = "build setup"
+    description = "Downloads, verifies and packages only the Java 8 Android ARM64 runtime."
+    inputs.property("upstreamAssetSha256",
+            "a97cf40dc2eb1e642c3b5188260d7c42908a8f603556cc52492bf29d03eab6b3")
+    outputs.files(
+            java8RuntimeAssetsDir.map { it.file("java8-arm64-runtime.zip") },
+            java8RuntimeAssetsDir.map { it.file("java8-arm64-runtime.zip.sha256") },
+            java8RuntimeAssetsDir.map { it.file("java8-arm64-runtime.json") }
+    )
+    commandLine "bash", rootProject.file("scripts/prepare-java8-arm64-runtime.sh").absolutePath,
+            java8RuntimeAssetsDir.get().asFile.absolutePath
+}
+
+tasks.configureEach {
+    if (name == "mergeDebugAssets" || name == "mergeReleaseAssets") {
+        dependsOn(tasks.named("prepareJava8Arm64Runtime"))
+    }
+}
