@@ -3,7 +3,8 @@
 O projeto compila OpenAL Soft 1.24.3 diretamente da tag upstream `1.24.3` (commit `dc7d7054a5b4f3bec1dc23a42fd616a0847af948`).
 Não redistribui o AAR nem o binário do wrapper MojoLauncher auditado em
 `REDISTRIBUTION-AUDIT.md`. O backend Oboe fica desabilitado; OpenSL ES é
-exigido pelo CMake.
+exigido pelo CMake. O backend OpenSL carrega `libOpenSLES.so` dinamicamente,
+portanto essa biblioteca do Android não precisa aparecer como `DT_NEEDED`.
 
 ## Compilação
 
