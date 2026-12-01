@@ -49,7 +49,7 @@ public final class AndroidGameInputBridge implements View.OnTouchListener,
     }
 
     /** Release held input when the game view loses focus or its session stops. */
-    public void reset() {
+    public synchronized void reset() {
         pointerTracker.cancel();
         mousePositionKnown = false;
         for (Integer button : pressedMouseButtons) sink.onMouseButton(button, false);
@@ -66,11 +66,11 @@ public final class AndroidGameInputBridge implements View.OnTouchListener,
         activeAxes.clear();
     }
 
-    @Override public void onFocusChange(View view, boolean hasFocus) {
+    @Override public void synchronized void onFocusChange(View view, boolean hasFocus) {
         if (!hasFocus) reset();
     }
 
-    @Override public boolean onTouch(View view, MotionEvent event) {
+    @Override public boolean synchronized boolean onTouch(View view, MotionEvent event) {
         final int action = event.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN) {
             pointerTracker.cancel();
@@ -104,7 +104,7 @@ public final class AndroidGameInputBridge implements View.OnTouchListener,
         return action == MotionEvent.ACTION_OUTSIDE;
     }
 
-    @Override public boolean onKey(View view, int keyCode, KeyEvent event) {
+    @Override public boolean synchronized boolean onKey(View view, int keyCode, KeyEvent event) {
         if (event.getAction() != KeyEvent.ACTION_DOWN && event.getAction() != KeyEvent.ACTION_UP) {
             return false;
         }
@@ -124,7 +124,7 @@ public final class AndroidGameInputBridge implements View.OnTouchListener,
         return true;
     }
 
-    @Override public boolean onGenericMotion(View view, MotionEvent event) {
+    @Override public boolean synchronized boolean onGenericMotion(View view, MotionEvent event) {
         int source = event.getSource();
         if ((source & InputDevice.SOURCE_MOUSE) == InputDevice.SOURCE_MOUSE) {
             if (event.getAction() == MotionEvent.ACTION_HOVER_MOVE
@@ -172,7 +172,7 @@ public final class AndroidGameInputBridge implements View.OnTouchListener,
     }
 
     /** Explicit route for a host that dispatches gamepad keys outside View.OnKeyListener. */
-    public boolean onGamepadKey(int deviceId, int keyCode, KeyEvent event) {
+    public synchronized boolean onGamepadKey(int deviceId, int keyCode, KeyEvent event) {
         if (event == null || (event.getAction() != KeyEvent.ACTION_DOWN
                 && event.getAction() != KeyEvent.ACTION_UP) || !KeyEvent.isGamepadButton(keyCode)) {
             return false;
