@@ -145,6 +145,10 @@ public final class AndroidJliLaunchService extends Service {
                 sendResult(reply, -1, true); stopSelf(); return;
             }
             String[] argv = values.toArray(new String[values.size()]);
+            boolean openAlLoaded = OpenALRuntime.load();
+            System.out.println("[Nexus audio] OpenAL Android native library "
+                    + (openAlLoaded ? "loaded" : "unavailable")
+                    + (openAlLoaded ? "" : ": " + OpenALRuntime.getFailure()));
             int result = JliLaunchBridge.launch(jli, data.getString(KEY_DIGEST), argv);
             sendResult(reply, result, false);
         } catch (IOException | RuntimeException failure) {
