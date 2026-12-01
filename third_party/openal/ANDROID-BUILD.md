@@ -18,7 +18,7 @@ O script clona a tag `1.24.3` e verifica o commit imutável
 `dc7d7054a5b4f3bec1dc23a42fd616a0847af948`, compila para Android API 23 / `arm64-v8a`, exige o backend
 OpenSL ES, desabilita Oboe e ferramentas/exemplos de desktop, valida ELF64
 AArch64 e instala o resultado em
-`app/src/main/jniLibs/arm64-v8a/libopenal.so`.
+`build/openal-arm64/libopenal.so` (saída isolada; não entra no source set do APK).
 
 O binário gerado é artefato de build e não deve ser versionado automaticamente.
 A workflow `Build OpenAL Android ARM64` publica o binário como artefato do
