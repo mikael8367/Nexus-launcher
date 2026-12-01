@@ -138,7 +138,7 @@ public final class LaunchInvocationPreparer {
                 i++; continue;
             }
             if (arg.startsWith("-Djava.library.path=")) {
-                if (!("-Djava.library.path=" + javaLibraryPath).equals(arg))
+                if (!("-Djava.library.path=" + natives.getCanonicalPath()).equals(arg))
                     throw new IOException("Metadata attempted to replace the checked native directory");
                 continue;
             }
