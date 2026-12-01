@@ -14,3 +14,11 @@ The adaptation is intentionally limited to architecture classification and does 
 
 - Artifact: `org.tukaani:xz:1.12` ([upstream](https://tukaani.org/xz/java.html)); license: 0BSD, preserved in `third_party/licenses/XZ-for-Java-0BSD.txt`.
 - Used by `MojoXzRuntimeStager` to decode bounded TAR.XZ payloads before the existing non-installable TAR staging checks. This does not authenticate or launch a runtime.
+
+## OpenAL Soft and bundled dependencies
+
+- Project: [OpenAL Soft](https://github.com/kcat/openal-soft), version 1.24.3, pinned to commit `dc7d7054a5b4f3bec1dc23a42fd616a0847af948` by the Android CMake build.
+- OpenAL Soft license: LGPL-2.0-or-later; license text preserved in `third_party/licenses/OpenAL-Soft-LGPL-2.0.txt` and app assets.
+- PFFFT license notice: BSD; preserved in `third_party/licenses/OpenAL-Soft-PFFFT-BSD.txt` and app assets.
+- fmt license notice: MIT; preserved in `third_party/licenses/OpenAL-Soft-fmt-MIT.txt` and app assets.
+- Android build enables OpenSL ES and disables Oboe. The native library is loaded before the experimental JLI call. This is not proof that LWJGL's OpenAL binding or in-game audio playback works.
