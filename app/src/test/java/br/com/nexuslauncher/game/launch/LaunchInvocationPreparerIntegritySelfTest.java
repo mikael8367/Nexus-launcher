@@ -17,6 +17,7 @@ public final class LaunchInvocationPreparerIntegritySelfTest {
 
     public static void main(String[] args) throws Exception {
         testVerifiedArtifactsAccepted();
+        testAdditionalNativeLibraryDirectoryIncluded();
         testLegacyMetadataWithoutHashesAccepted();
         testMissingAssetRejected();
         testCorruptedLibraryRejected();
@@ -40,6 +41,18 @@ public final class LaunchInvocationPreparerIntegritySelfTest {
         try {
             LaunchPlan plan = LaunchInvocationPreparer.prepare(fixture.request());
             check("fixture".equals(plan.versionId), "metadata-verified fixture prepares a non-executable plan");
+        } finally { fixture.close(); }
+    }
+
+    private static void testAdditionalNativeLibraryDirectoryIncluded() throws Exception {
+        Fixture fixture = new Fixture(true);
+        try {
+            File appNativeLibraries = fixture.mkdir("app-native-libraries");
+            LaunchPlan plan = LaunchInvocationPreparer.prepare(fixture.request(appNativeLibraries));
+            String expected = "-Djava.library.path=" + new File(fixture.root, "natives").getCanonicalPath()
+                    + File.pathSeparator + appNativeLibraries.getCanonicalPath();
+            check(plan.jvmArguments.contains(expected),
+                    "packaged Android native libraries are appended to the checked game natives path");
         } finally { fixture.close(); }
     }
 
@@ -376,7 +389,9 @@ public final class LaunchInvocationPreparerIntegritySelfTest {
                 throw new IOException("Host could not mark fixture runtime executable");
         }
 
-        LaunchInvocationPreparer.Request request() {
+        LaunchInvocationPreparer.Request request() { return request(null); }
+
+        LaunchInvocationPreparer.Request request(File additionalNativeLibraryDirectory) {
             File versions = new File(root, "versions");
             return new LaunchInvocationPreparer.Request(versionJson, versions, new File(root, "libraries"),
                     new File(root, "assets"), new File(root, "game"), new File(root, "natives"),
@@ -384,7 +399,8 @@ public final class LaunchInvocationPreparerIntegritySelfTest {
                     new LaunchInvocationPreparer.Platform("linux", "aarch64", "test", "64", ":"),
                     new LaunchInvocationPreparer.Identity("Mikael",
                             LaunchInvocationPreparer.Identity.offlineUuid("Mikael"), "0", "legacy", null, null),
-                    Collections.<String, Boolean>emptyMap(), Collections.<File>emptyList(), 1024, 1280, 720, "test");
+                    Collections.<String, Boolean>emptyMap(), Collections.<File>emptyList(), 1024, 1280, 720,
+                    "test", additionalNativeLibraryDirectory);
         }
 
         private File mkdir(String relative) throws IOException {
