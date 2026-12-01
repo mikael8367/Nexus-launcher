@@ -26,6 +26,7 @@ public final class RuntimeRegistrySelfTest {
         testDiscoverySelectionAndVersionGates();
         testTamperingAndPermissions();
         testReleaseSizeLimits();
+        testElfHeaderValidation();
         testSymlinkAndTraversal();
         testRootAliasRejected();
         testInstallerArchiveValidation();
@@ -110,6 +111,44 @@ public final class RuntimeRegistrySelfTest {
                     new Class<?>[] {File.class, int.class}, home, 17),
                     "installer rejects oversized release metadata");
         } finally { deleteTree(root); }
+    }
+
+    private static void testElfHeaderValidation() throws Exception {
+        File root = temp("elf-header");
+        try {
+            File home = makeRuntime(root, ID, 17);
+            File[] binaries = {new File(home, "bin/java"), new File(home, "lib/server/libjvm.so")};
+            for (File binary : binaries) {
+                int type = binary.getName().equals("java") ? 2 : 3;
+                for (int length : new int[] {20, 24, 63}) {
+                    assertElfRejected(home, binary, java.util.Arrays.copyOf(elf(type), length),
+                            binary.getName() + " truncated to " + length + " bytes");
+                }
+                byte[] invalidHeaderSize = elf(type);
+                invalidHeaderSize[52] = 63;
+                assertElfRejected(home, binary, invalidHeaderSize,
+                        binary.getName() + " with invalid e_ehsize");
+            }
+        } finally { deleteTree(root); }
+    }
+
+    private static void assertElfRejected(File home, File binary, byte[] malformed, String label) throws Exception {
+        int type = binary.getName().equals("java") ? 2 : 3;
+        try {
+            writeBytes(binary, malformed);
+            if (type == 2 && !binary.setExecutable(true, false) && !binary.canExecute()) {
+                throw new IOException("set executable failed");
+            }
+            RuntimeRegistry registry = new RuntimeRegistry(home.getParentFile(), 35, true);
+            fails(() -> registry.registerVerified(result(ID, home, 17)), "registry accepted " + label);
+            expectInvocationIOException(() -> invokeInstaller("validateRuntime",
+                    new Class<?>[] {File.class, int.class}, home, 17), "installer accepted " + label);
+        } finally {
+            writeBytes(binary, elf(type));
+            if (type == 2 && !binary.setExecutable(true, false) && !binary.canExecute()) {
+                throw new IOException("restore executable failed");
+            }
+        }
     }
 
     private static void testSymlinkAndTraversal() throws Exception {
@@ -326,7 +365,7 @@ public final class RuntimeRegistrySelfTest {
         try { action.run(); throw new AssertionError(message); } catch (IOException expected) { assertions++; }
     }
     private static byte[] elf(int type) {
-        byte[] h = new byte[24]; h[0]=0x7f; h[1]='E'; h[2]='L'; h[3]='F'; h[4]=2; h[5]=1; h[6]=1; h[16]=(byte)type; h[18]=(byte)183; h[20]=1; return h;
+        byte[] h = new byte[64]; h[0]=0x7f; h[1]='E'; h[2]='L'; h[3]='F'; h[4]=2; h[5]=1; h[6]=1; h[16]=(byte)type; h[18]=(byte)183; h[20]=1; h[52]=64; return h;
     }
     private static void writeText(File f, String s) throws IOException { writeBytes(f, s.getBytes("UTF-8")); }
     private static void writeBytes(File f, byte[] b) throws IOException { FileOutputStream o = new FileOutputStream(f); try { o.write(b); } finally { o.close(); } }

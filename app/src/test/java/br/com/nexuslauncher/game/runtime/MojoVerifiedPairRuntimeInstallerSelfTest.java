@@ -22,6 +22,7 @@ public final class MojoVerifiedPairRuntimeInstallerSelfTest {
         testDestinationAppearingInCallbackIsPreserved();
         testVerificationFailureRollsBack();
         testLayoutAndTraversalFailuresRollBack();
+        testInvalidElfHeadersRollBack();
         testWrongJavaMajorAndRootAliasFailClosed();
         testOversizedManifestRejected();
         System.out.println("MojoVerifiedPairRuntimeInstallerSelfTest: " + checks + " checks passed.");
@@ -153,6 +154,33 @@ public final class MojoVerifiedPairRuntimeInstallerSelfTest {
         } finally { deleteTree(root); deleteTree(inputs); }
     }
 
+    private static void testInvalidElfHeadersRollBack() throws Exception {
+        File root = temp("elf-invalid-root");
+        File inputs = temp("elf-invalid-inputs");
+        try {
+            for (int target = 0; target < 3; target++) {
+                for (int variant = 0; variant < 6; variant++) {
+                    int length = new int[] {20, 24, 63, 64, 64, 64}[variant];
+                    byte[] bad = java.util.Arrays.copyOf(elf(true), length);
+                    if (variant == 3) bad[52] = 63;
+                    if (variant == 4) bad[53] = 1;
+                    if (variant == 5) bad[20] = 0;
+                    byte[] javaHeader = target == 0 ? bad : elf(true);
+                    byte[] jvm = target == 1 ? bad : elf(true);
+                    byte[] jli = target == 2 ? bad : elf(true);
+                    byte[] universal = xz(tar(entry("release", '0', bytes("JAVA_VERSION=\"17.0.1\"\nOS_ARCH=\"aarch64\"\n")),
+                            entry("bin/", '5', new byte[0]), entry("bin/java", '0', javaHeader),
+                            entry("lib/", '5', new byte[0]), entry("lib/modules", '0', bytes("modules-fixture"))));
+                    byte[] arm = xz(tar(entry("lib/", '5', new byte[0]), entry("lib/server/", '5', new byte[0]),
+                            entry("lib/server/libjvm.so", '0', jvm), entry("lib/libjli.so", '0', jli)));
+                    Artifacts a = artifacts(inputs, 17, universal, arm);
+                    expectFailure(() -> installFixture(17, a, root, new Recorder()), "invalid ELF header rejected");
+                    check(isEmpty(root), "invalid ELF rolls back transaction");
+                }
+            }
+        } finally { deleteTree(root); deleteTree(inputs); }
+    }
+
     private static void testWrongJavaMajorAndRootAliasFailClosed() throws Exception {
         File root = temp("root-alias-target");
         File inputs = temp("root-alias-inputs");
@@ -215,6 +243,7 @@ public final class MojoVerifiedPairRuntimeInstallerSelfTest {
         header[0] = 0x7f; header[1] = 'E'; header[2] = 'L'; header[3] = 'F';
         header[4] = 2; header[5] = 1; header[6] = 1;
         header[16] = 3; header[18] = (byte) (aarch64 ? 183 : 62);
+        header[20] = 1; header[52] = 64;
         return header;
     }
 
