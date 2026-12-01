@@ -39,10 +39,6 @@ public final class AndroidGameInputBridge implements View.OnTouchListener,
     /** Detach listeners without changing listeners installed by another owner. */
     public void detach(View view) {
         if (view == null) return;
-        if (view.getOnTouchListenerInfo() == null) {
-            // View does not expose listener identity through the public SDK.
-            // Do not clear potentially unrelated listeners.
-        }
         pointerTracker.cancel();
         if (touchPressed) {
             touchPressed = false;
@@ -91,6 +87,11 @@ public final class AndroidGameInputBridge implements View.OnTouchListener,
             return false;
         }
         if (isSystemKey(keyCode)) return false;
+        if (isGamepadKey(keyCode)) {
+            sink.onGamepadButton(event.getDeviceId(), keyCode,
+                    event.getAction() == KeyEvent.ACTION_DOWN);
+            return true;
+        }
         int unicode = event.getUnicodeChar(event.getMetaState());
         sink.onKey(keyCode, unicode, event.getMetaState(),
                 event.getAction() == KeyEvent.ACTION_DOWN, event.getRepeatCount());
@@ -101,8 +102,8 @@ public final class AndroidGameInputBridge implements View.OnTouchListener,
         int source = event.getSource();
         if ((source & InputDevice.SOURCE_MOUSE) == InputDevice.SOURCE_MOUSE) {
             if (event.getAction() == MotionEvent.ACTION_HOVER_MOVE) {
-                sink.onPointerMove(event.getAxisValue(MotionEvent.AXIS_HSCROLL),
-                        event.getAxisValue(MotionEvent.AXIS_VSCROLL));
+                sink.onPointerMove(event.getAxisValue(MotionEvent.AXIS_RELATIVE_X),
+                        event.getAxisValue(MotionEvent.AXIS_RELATIVE_Y));
                 return true;
             }
             if (event.getAction() == MotionEvent.ACTION_SCROLL) {
