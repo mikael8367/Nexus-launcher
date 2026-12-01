@@ -22,6 +22,7 @@ trap 'rm -rf "$WORK"' EXIT
 mkdir -p "$WORK/classes"
 "$JAVAC" -source 1.8 -target 1.8 -encoding UTF-8 -d "$WORK/classes" \
     "$ROOT/app/src/main/java/br/com/nexuslauncher/runtime/OpenAlPrerequisiteVerifier.java" \
+    "$ROOT/app/src/main/java/br/com/nexuslauncher/runtime/OpenAlPathChecks.java" \
     "$ROOT/app/src/test/java/br/com/nexuslauncher/runtime/OpenAlPrerequisiteVerifierSelfTest.java"
 "$JAVA" -cp "$WORK/classes" br.com.nexuslauncher.runtime.OpenAlPrerequisiteVerifier "$ROOT"
 "$JAVA" -cp "$WORK/classes" br.com.nexuslauncher.runtime.OpenAlPrerequisiteVerifierSelfTest "$ROOT"
