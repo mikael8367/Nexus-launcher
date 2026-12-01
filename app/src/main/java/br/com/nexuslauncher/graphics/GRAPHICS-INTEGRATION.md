@@ -52,9 +52,10 @@ honestos: nada aqui renderiza Minecraft e nada aqui esta conectado a uma JVM.
   chegam a uma fila de eventos consumida pelo jogo.
 - Audio: OpenAL Soft 1.24.3 agora e compilado pelo CMake para ARM64 com backend
   OpenSL ES e sem Oboe; a versao de origem e validada por commit SHA. O processo
-  JLI tenta carregar libopenal.so antes de iniciar a JVM. Isso confirma a
-  biblioteca nativa no build, mas ainda nao liga o binding OpenAL do LWJGL,
-  nao abre um dispositivo de audio e nao prova reproducao no Minecraft.
+  JLI carrega libopenal.so e executa um smoke test nativo que abre e fecha o
+  dispositivo OpenAL Android antes de iniciar a JVM. Isso verifica o backend
+  OpenSL ES no aparelho quando o serviço JLI é executado, mas ainda não liga o
+  binding OpenAL do LWJGL nem prova reprodução de som no Minecraft.
 - Integração de jogo: o item em Configurações instancia GameWindowSurface
   apenas para o teste gráfico opt-in. Ele continua fora do fluxo normal do
   launcher e não é fornecido à JVM nem ao GLFW/LWJGL.
