@@ -325,7 +325,11 @@ public final class LaunchFlowController {
             while ((count = input.read(buffer)) != -1) {
                 builder.append(new String(buffer, 0, count, Charset.forName("UTF-8")));
             }
-            return new JSONObject(builder.toString());
+            try {
+                return new JSONObject(builder.toString());
+            } catch (org.json.JSONException malformed) {
+                throw new IOException("O JSON da versão instalada é inválido.", malformed);
+            }
         } finally {
             input.close();
         }
