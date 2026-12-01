@@ -36,9 +36,8 @@ public final class AndroidGameInputBridge implements View.OnTouchListener,
         view.requestFocus();
     }
 
-    /** Detach listeners without changing listeners installed by another owner. */
-    public void detach(View view) {
-        if (view == null) return;
+    /** Reset pointer/button state when the game surface loses focus. */
+    public void reset() {
         pointerTracker.cancel();
         if (touchPressed) {
             touchPressed = false;
