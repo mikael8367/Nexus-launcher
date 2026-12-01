@@ -27,7 +27,7 @@ jobs:
       - name: Build OpenAL Soft ARM64 from pinned source
         run: |
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
-          scripts/build-openal-android-arm64.sh
+          bash scripts/build-openal-android-arm64.sh
       - name: Verify generated library
         run: |
           set -eu
