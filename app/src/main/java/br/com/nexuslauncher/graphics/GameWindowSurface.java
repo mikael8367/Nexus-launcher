@@ -1,6 +1,7 @@
 package br.com.nexuslauncher.graphics;
 
 import android.content.Context;
+import android.graphics.PixelFormat;
 import android.opengl.EGL14;
 import android.opengl.EGLSurface;
 import android.opengl.GLES20;
@@ -57,6 +58,7 @@ public final class GameWindowSurface extends SurfaceView implements SurfaceHolde
         renderThread = new HandlerThread("nexus-gl-render");
         renderThread.start();
         renderHandler = new Handler(renderThread.getLooper());
+        getHolder().setFormat(PixelFormat.RGBA_8888);
         getHolder().addCallback(this);
     }
 
