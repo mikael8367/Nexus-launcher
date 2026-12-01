@@ -9,6 +9,7 @@ public final class GameInputQueueSelfTest {
         coalescesAxesPerDevice();
         coalescesJoystickFramesWithoutGrowingQueue();
         boundsQueueAndCountsDrops();
+        rejectsInvalidCapacity();
         drainsOnlyRequestedBatchSize();
         rejectsInvalidMotionValues();
         System.out.println("GameInputQueueSelfTest: OK");
@@ -90,6 +91,16 @@ public final class GameInputQueueSelfTest {
         check(queue.size() == 8, "capacity is enforced");
         check(queue.getDroppedEventCount() == 1L, "drop count increments");
         check(queue.poll().code == 1, "oldest event is removed when queue is saturated with discrete input");
+    }
+
+    private static void rejectsInvalidCapacity() {
+        boolean lowRejected = false;
+        boolean highRejected = false;
+        try { new GameInputQueue(7); }
+        catch (IllegalArgumentException expected) { lowRejected = true; }
+        try { new GameInputQueue(GameInputQueue.MAX_CAPACITY + 1); }
+        catch (IllegalArgumentException expected) { highRejected = true; }
+        check(lowRejected && highRejected, "queue capacity is bounded");
     }
 
     private static void drainsOnlyRequestedBatchSize() {
