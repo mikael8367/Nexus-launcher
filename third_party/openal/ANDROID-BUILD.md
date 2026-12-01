@@ -1,6 +1,6 @@
 # OpenAL Soft Android ARM64
 
-O projeto compila OpenAL Soft 1.24.3 diretamente da tag upstream `1.24.3`.
+O projeto compila OpenAL Soft 1.24.3 diretamente da tag upstream `1.24.3` (commit `dc7d7054a5b4f3bec1dc23a42fd616a0847af948`).
 Não redistribui o AAR nem o binário do wrapper MojoLauncher auditado em
 `REDISTRIBUTION-AUDIT.md`. O backend Oboe fica desabilitado; OpenSL ES é
 exigido pelo CMake.
@@ -14,8 +14,8 @@ execute:
 bash scripts/build-openal-android-arm64.sh
 ```
 
-O script clona somente a tag `1.24.3`, verifica que o checkout corresponde
-exatamente à tag, compila para Android API 23 / `arm64-v8a`, exige o backend
+O script clona a tag `1.24.3` e verifica o commit imutável
+`dc7d7054a5b4f3bec1dc23a42fd616a0847af948`, compila para Android API 23 / `arm64-v8a`, exige o backend
 OpenSL ES, desabilita Oboe e ferramentas/exemplos de desktop, valida ELF64
 AArch64 e instala o resultado em
 `app/src/main/jniLibs/arm64-v8a/libopenal.so`.
