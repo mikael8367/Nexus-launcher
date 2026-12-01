@@ -27,6 +27,7 @@ public final class RuntimeRegistrySelfTest {
         testTamperingAndPermissions();
         testReleaseSizeLimits();
         testSymlinkAndTraversal();
+        testRootAliasRejected();
         testInstallerArchiveValidation();
         testManagerQueueCancellationAndCallbackExecutor();
         testManagerCloseAndRejectedWorker();
@@ -126,6 +127,31 @@ public final class RuntimeRegistrySelfTest {
             fails(() -> registry.registerVerified(result(ID, home, 17)), "registration rejects symlink");
             check(new File(external, "secret").exists(), "symlink validation leaves external target unchanged");
         } finally { deleteTree(root); deleteTree(external); }
+    }
+
+    private static void testRootAliasRejected() throws Exception {
+        File root = temp("root-alias");
+        File alias = new File(root, ID);
+        try {
+            File home = makeRuntime(root, ID, 17);
+            RuntimeRegistry registry = new RuntimeRegistry(root, 35, true);
+            registry.registerVerified(result(ID, home, 17));
+            File moved = new File(root, "other-runtime");
+            check(home.renameTo(moved), "move only the temporary fixture");
+            try { Files.createSymbolicLink(alias.toPath(), moved.toPath()); }
+            catch (UnsupportedOperationException e) { return; }
+            fails(() -> registry.select(ID, 17), "registered runtime root alias rejected");
+            check(registry.snapshot().isEmpty(), "redirected runtime authorization revoked");
+            boolean rejected = false;
+            for (RuntimeRegistry.Entry entry : registry.discover()) {
+                if (ID.equals(entry.id)) rejected = !entry.validatedForUse && !entry.problems.isEmpty();
+            }
+            check(rejected, "discovery rejects alias to sibling runtime");
+            check(new File(moved, "release").isFile(), "alias rejection leaves target untouched");
+        } finally {
+            if (Files.isSymbolicLink(alias.toPath())) Files.delete(alias.toPath());
+            deleteTree(root);
+        }
     }
 
     private static void testInstallerArchiveValidation() throws Exception {
