@@ -186,19 +186,22 @@ public final class LaunchFlowController {
         private final String stage;
         private final boolean cancelled;
         private final Integer jliExitCode;
+        private final IOException error;
         private final List<String> outputTail;
 
-        LaunchOutcome(String stage, boolean cancelled, Integer jliExitCode, IOException cause) {
-            super(cause == null ? "inicialização interrompida" : cause.getMessage(), cause);
+        LaunchOutcome(String stage, boolean cancelled, Integer jliExitCode, IOException error) {
+            super(error == null ? "despacho concluído" : error.getMessage(), error);
             this.stage = stage;
             this.cancelled = cancelled;
             this.jliExitCode = jliExitCode;
+            this.error = error;
             this.outputTail = JliOutputCapture.lastTail();
         }
 
         LaunchResult toResult() {
-            return new LaunchResult(stage, cancelled, jliExitCode, this,
-                    LaunchDiagnostics.describe(stage, getMessage(), jliExitCode, outputTail, cancelled),
+            return new LaunchResult(stage, cancelled, jliExitCode, error,
+                    LaunchDiagnostics.describe(stage, error == null ? null : error.getMessage(),
+                            jliExitCode, outputTail, cancelled),
                     outputTail);
         }
     }
@@ -292,7 +295,7 @@ public final class LaunchFlowController {
             JliRuntimeTerminator.terminate(context);
             throw cancelled(stage);
         }
-        return new LaunchOutcome(stage, cancelRequested.get(), exitCode[0], failure[0]);
+        return new LaunchOutcome(stage, cancelRequested.get(), exitCode[0], failure[0]); // error is null on a clean dispatch
     }
 
     private static LaunchInvocationPreparer.Identity offlineIdentity(String playerName) {
