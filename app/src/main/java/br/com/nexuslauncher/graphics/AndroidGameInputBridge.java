@@ -66,11 +66,11 @@ public final class AndroidGameInputBridge implements View.OnTouchListener,
         activeAxes.clear();
     }
 
-    @Override public void synchronized void onFocusChange(View view, boolean hasFocus) {
+    @Override public synchronized void onFocusChange(View view, boolean hasFocus) {
         if (!hasFocus) reset();
     }
 
-    @Override public boolean synchronized boolean onTouch(View view, MotionEvent event) {
+    @Override public synchronized boolean onTouch(View view, MotionEvent event) {
         final int action = event.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN) {
             pointerTracker.cancel();
@@ -104,7 +104,7 @@ public final class AndroidGameInputBridge implements View.OnTouchListener,
         return action == MotionEvent.ACTION_OUTSIDE;
     }
 
-    @Override public boolean synchronized boolean onKey(View view, int keyCode, KeyEvent event) {
+    @Override public synchronized boolean onKey(View view, int keyCode, KeyEvent event) {
         if (event.getAction() != KeyEvent.ACTION_DOWN && event.getAction() != KeyEvent.ACTION_UP) {
             return false;
         }
@@ -124,7 +124,7 @@ public final class AndroidGameInputBridge implements View.OnTouchListener,
         return true;
     }
 
-    @Override public boolean synchronized boolean onGenericMotion(View view, MotionEvent event) {
+    @Override public synchronized boolean onGenericMotion(View view, MotionEvent event) {
         int source = event.getSource();
         if ((source & InputDevice.SOURCE_MOUSE) == InputDevice.SOURCE_MOUSE) {
             if (event.getAction() == MotionEvent.ACTION_HOVER_MOVE
