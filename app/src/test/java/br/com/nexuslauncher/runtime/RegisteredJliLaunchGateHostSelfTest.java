@@ -60,7 +60,8 @@ public final class RegisteredJliLaunchGateHostSelfTest {
             String id = "java-" + major + "-layout";
             File home = new File(root, id);
             mkdirs(new File(home, "bin"));
-            mkdirs(new File(home, "lib/server"));
+            // Do not create an empty lib/server directory for Java 8 layouts: the strict
+            // manifest inventories directories through declared files and rejects empty extras.
             File jli = new File(home, jliRelativePath);
             mkdirs(jli.getParentFile());
             write(new File(home, "release"), ("JAVA_VERSION=\"" + version(major) + "\"\n").getBytes("UTF-8"));
