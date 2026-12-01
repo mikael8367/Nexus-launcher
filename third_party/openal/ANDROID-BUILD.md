@@ -22,7 +22,12 @@ AArch64 e instala o resultado em
 
 O binário gerado é artefato de build e não deve ser versionado automaticamente.
 A workflow `Build OpenAL Android ARM64` publica o binário como artefato do
-GitHub Actions para inspeção; ela não gera APK.
+GitHub Actions para inspeção; ela não gera APK. O target CMake do aplicativo
+usa a mesma tag e inclui `libopenal.so` no diretório nativo do app durante o
+build Android normal.
+
+Os avisos LGPL, PFFFT/BSD e fmt/MIT ficam em `third_party/licenses/` e são
+copiados para `app/src/main/assets/licenses/` para acompanhar a distribuição.
 
 ## Integração no jogo
 
