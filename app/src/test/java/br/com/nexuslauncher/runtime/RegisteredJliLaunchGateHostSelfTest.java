@@ -60,7 +60,6 @@ public final class RegisteredJliLaunchGateHostSelfTest {
             String id = "java-" + major + "-layout";
             File home = new File(root, id);
             mkdirs(new File(home, "bin"));
-            mkdirs(new File(home, "lib/server"));
             File jli = new File(home, jliRelativePath);
             mkdirs(jli.getParentFile());
             write(new File(home, "release"), ("JAVA_VERSION=\"" + version(major) + "\"\n").getBytes("UTF-8"));
