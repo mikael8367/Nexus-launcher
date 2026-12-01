@@ -159,9 +159,13 @@ public final class AndroidGameInputBridge implements View.OnTouchListener,
             emitAxis(event, device.getId(), MotionEvent.AXIS_X);
             emitAxis(event, device.getId(), MotionEvent.AXIS_Y);
             emitAxis(event, device.getId(), MotionEvent.AXIS_Z);
+            emitAxis(event, device.getId(), MotionEvent.AXIS_RX);
+            emitAxis(event, device.getId(), MotionEvent.AXIS_RY);
             emitAxis(event, device.getId(), MotionEvent.AXIS_RZ);
             emitAxis(event, device.getId(), MotionEvent.AXIS_HAT_X);
             emitAxis(event, device.getId(), MotionEvent.AXIS_HAT_Y);
+            emitAxis(event, device.getId(), MotionEvent.AXIS_LTRIGGER);
+            emitAxis(event, device.getId(), MotionEvent.AXIS_RTRIGGER);
             return true;
         }
         return false;
