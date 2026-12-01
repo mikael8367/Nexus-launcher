@@ -39,27 +39,5 @@ android {
 }
 
 
-// Package four separately pinned Android ARM64 runtimes as APK assets.
-// Bundling a runtime does not install/register it or make Minecraft launchable.
-def javaArm64RuntimeAssetsDir = layout.buildDirectory.dir("generated/javaArm64Runtimes/assets")
-android.sourceSets.main.assets.srcDir(javaArm64RuntimeAssetsDir)
-
-tasks.register("prepareJavaArm64Runtimes", Exec) {
-    group = "build setup"
-    description = "Downloads, verifies and packages Java 8, 17, 21 and 25 for Android ARM64."
-    inputs.properties([
-            java8Sha256: "a97cf40dc2eb1e642c3b5188260d7c42908a8f603556cc52492bf29d03eab6b3",
-            java17Sha256: "c0f1cf02a567b07ea1e3bba2114eec1657b6e51513c9af7958cae27e4f614440",
-            java21Sha256: "66f909c75319ba538b3181da15b6bf2ec3419f9628b9e9e0670a1bf2de5d7550",
-            java25Sha256: "2fcdc78670a728d10328da77660e9fc092f766e1e92d83ec242c27f0735f5c7e"
-    ])
-    outputs.dir(javaArm64RuntimeAssetsDir)
-    commandLine "bash", rootProject.file("scripts/prepare-java-arm64-runtimes.sh").absolutePath,
-            javaArm64RuntimeAssetsDir.get().asFile.absolutePath
-}
-
-tasks.configureEach {
-    if (name == "mergeDebugAssets" || name == "mergeReleaseAssets") {
-        dependsOn(tasks.named("prepareJavaArm64Runtimes"))
-    }
-}
+// Runtime packages are published as separate CI artifacts, not embedded in the APK.
+// This avoids adding roughly 150 MB of optional runtimes to every launcher installation.
