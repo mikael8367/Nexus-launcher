@@ -4,8 +4,8 @@ import br.com.nexuslauncher.game.launch.LaunchPlan;
 import br.com.nexuslauncher.game.runtime.RuntimeDependencyManifest;
 
 import java.io.IOException;
-import java.util.regex.Pattern;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.regex.Pattern;
 
 /**
  * Immutable, one-shot handoff assembled from an explicitly acknowledged launch plan.
@@ -33,15 +33,20 @@ public final class JliLaunchRequest {
     }
 
     /**
-     * Prepares a launch handoff only after the caller explicitly acknowledges the JLI process-exit
-     * risk. This method checks digest syntax only. The caller must establish independent provenance;
-     * the service compares contents but cannot authenticate the supplied manifest or digest.
+     * Prepares a launch handoff only after separate explicit acknowledgements of process-exit risk
+     * and the provenance of the supplied trust material. The provenance acknowledgement is only a
+     * caller assertion, not authentication: this method checks digest syntax and manifest identity,
+     * while the service compares runtime contents but cannot authenticate either supplied source.
      */
     public static JliLaunchRequest prepare(LaunchPlan plan, String runtimeId,
             String independentlyTrustedLibJliSha256, RuntimeDependencyManifest manifest,
-            boolean explicitRiskAcknowledgement) throws IOException {
+            boolean explicitRiskAcknowledgement,
+            boolean explicitIndependentTrustMaterialAcknowledgement) throws IOException {
         if (!explicitRiskAcknowledgement) {
             throw new IOException("A inicialização JLI exige confirmação explícita do risco de encerramento do processo.");
+        }
+        if (!explicitIndependentTrustMaterialAcknowledgement) {
+            throw new IOException("A origem independente do manifesto e do digest de libjli.so precisa ser confirmada explicitamente.");
         }
         if (plan == null || runtimeId == null || runtimeId.length() == 0) {
             throw new IOException("Plano ou identidade do runtime ausente.");
