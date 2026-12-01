@@ -57,14 +57,15 @@ HEADER="$("$READELF" -h "$LIB")"
 grep -q 'Class:.*ELF64' <<<"$HEADER"
 grep -q 'Machine:.*AArch64' <<<"$HEADER"
 DYNAMIC="$("$READELF" -d "$LIB")"
-grep -q 'libOpenSLES.so' <<<"$DYNAMIC" || {
-  echo "OpenAL binary is missing the required OpenSL ES dependency." >&2
-  exit 6
-}
 if grep -qi 'liboboe' <<<"$DYNAMIC"; then
   echo "OpenAL binary unexpectedly depends on Oboe." >&2
   exit 7
 fi
+command -v strings >/dev/null 2>&1 || { echo "strings is required for backend verification." >&2; exit 8; }
+strings "$LIB" | grep -F 'libOpenSLES.so' >/dev/null || {
+  echo "OpenAL binary does not contain the required OpenSL ES backend loader." >&2
+  exit 6
+}
 SYMBOLS="$("$READELF" --dyn-syms "$LIB")"
 grep -q 'alcOpenDevice' <<<"$SYMBOLS"
 grep -q 'alSourcePlay' <<<"$SYMBOLS"
