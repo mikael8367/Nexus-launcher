@@ -111,12 +111,26 @@ public final class GameInputQueue implements GameInputSink {
     private void enqueue(Event next) {
         // Coalesce adjacent/nearby high-frequency events so slow frames do not
         // accumulate thousands of obsolete pointer/axis samples.
-        if (isCoalescible(next.type)) {
+        if (next.type == Type.POINTER_MOVE || next.type == Type.SCROLL) {
             Event previous = events.peekLast();
             if (previous != null && sameCoalescingKey(previous, next)) {
                 events.removeLast();
                 events.addLast(merge(previous, next));
                 return;
+            }
+        } else if (next.type == Type.JOYSTICK_AXIS) {
+            // One Android joystick MotionEvent emits several axis samples in a
+            // contiguous block. Replace the previous sample for this axis
+            // within that block, but never move it across a key/button event.
+            Iterator<Event> iterator = events.descendingIterator();
+            while (iterator.hasNext()) {
+                Event previous = iterator.next();
+                if (previous.type != Type.JOYSTICK_AXIS) break;
+                if (sameCoalescingKey(previous, next)) {
+                    iterator.remove();
+                    events.addLast(next);
+                    return;
+                }
             }
         }
         if (events.size() >= capacity) {
