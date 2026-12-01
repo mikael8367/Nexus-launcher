@@ -29,7 +29,7 @@ android {
         targetCompatibility JavaVersion.VERSION_1_8
     }
 
-    // Builds only the small ABI-probe bridge; no runtime or Minecraft code is packaged.
+    // Builds the JLI JNI bridge and OpenAL Soft ARM64; no Java runtime or Minecraft code is packaged.
     externalNativeBuild {
         cmake {
             path file('src/main/cpp/CMakeLists.txt')
