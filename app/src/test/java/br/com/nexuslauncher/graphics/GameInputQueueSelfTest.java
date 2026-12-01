@@ -7,6 +7,7 @@ public final class GameInputQueueSelfTest {
         coalescesPointerMotionAndScroll();
         coalescesAxesPerDevice();
         boundsQueueAndCountsDrops();
+        drainsOnlyRequestedBatchSize();
         rejectsInvalidMotionValues();
         System.out.println("GameInputQueueSelfTest: OK");
     }
@@ -60,6 +61,21 @@ public final class GameInputQueueSelfTest {
         check(queue.size() == 8, "capacity is enforced");
         check(queue.getDroppedEventCount() == 1L, "drop count increments");
         check(queue.poll().code == 1, "oldest event is removed when queue is saturated with discrete input");
+    }
+
+    private static void drainsOnlyRequestedBatchSize() {
+        GameInputQueue queue = new GameInputQueue(16);
+        queue.onKey(10, 0, 0, true, 0);
+        queue.onKey(11, 0, 0, true, 0);
+        final int[] received = new int[2];
+        int count = queue.drainTo(new GameInputQueue.EventConsumer() {
+            @Override public void onEvent(GameInputQueue.Event event) {
+                received[0]++;
+                received[1] = event.code;
+            }
+        }, 1);
+        check(count == 1 && received[0] == 1, "drain respects batch limit");
+        check(received[1] == 10 && queue.size() == 1, "drain preserves remaining event order");
     }
 
     private static void rejectsInvalidMotionValues() {
