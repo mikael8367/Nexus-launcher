@@ -4,6 +4,7 @@ package br.com.nexuslauncher.graphics;
 public final class GameInputQueueSelfTest {
     public static void main(String[] args) {
         preservesDiscreteEventOrder();
+        doesNotCoalesceAcrossDiscreteEvents();
         coalescesPointerMotionAndScroll();
         coalescesAxesPerDevice();
         coalescesJoystickFramesWithoutGrowingQueue();
@@ -22,6 +23,19 @@ public final class GameInputQueueSelfTest {
         check(down != null && down.type == GameInputQueue.Type.KEY && down.pressed, "key down order");
         check(up != null && up.type == GameInputQueue.Type.KEY && !up.pressed, "key up order");
         check(queue.poll() == null, "queue empty");
+    }
+
+    private static void doesNotCoalesceAcrossDiscreteEvents() {
+        GameInputQueue queue = new GameInputQueue(16);
+        queue.onJoystickAxis(2, 0, 0.1f);
+        queue.onKey(30, 0, 0, true, 0);
+        queue.onJoystickAxis(2, 0, 0.9f);
+        check(queue.size() == 3, "axis samples are not moved across key events");
+        check(queue.poll().type == GameInputQueue.Type.JOYSTICK_AXIS, "first axis event stays first");
+        check(queue.poll().type == GameInputQueue.Type.KEY, "key event remains between axis samples");
+        GameInputQueue.Event last = queue.poll();
+        check(last.type == GameInputQueue.Type.JOYSTICK_AXIS, "second axis event remains last");
+        near(0.9f, last.x, "post-key axis sample is retained");
     }
 
     private static void coalescesPointerMotionAndScroll() {
