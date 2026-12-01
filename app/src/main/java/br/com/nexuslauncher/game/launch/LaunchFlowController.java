@@ -18,6 +18,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 import br.com.nexuslauncher.game.runtime.RuntimeDependencyManifest;
 import br.com.nexuslauncher.game.runtime.RuntimeManifestCapture;
@@ -138,11 +139,13 @@ public final class LaunchFlowController {
         }
         final AtomicBoolean cancelRequested = new AtomicBoolean(false);
         final AtomicBoolean finished = new AtomicBoolean(false);
+        final AtomicReference<String> currentStage = new AtomicReference<String>(LaunchDiagnostics.STAGE_FILES);
         final Handle handle = new Handle() {
             @Override public void cancel() { cancelRequested.set(true); }
             @Override public boolean isFinished() { return finished.get(); }
         };
         if (!LaunchSingleFlight.tryClaim()) {
+            finished.set(true);
             deliver(callbackExecutor, listener, new LaunchResult(LaunchDiagnostics.STAGE_DISPATCH,
                     false, null, new IOException("Já existe uma inicialização em andamento."),
                     LaunchDiagnostics.describe(LaunchDiagnostics.STAGE_DISPATCH,
@@ -150,12 +153,13 @@ public final class LaunchFlowController {
                     null));
             return handle;
         }
-        background.execute(new Runnable() {
+        try {
+            background.execute(new Runnable() {
             @Override public void run() {
-                String stage = LaunchDiagnostics.STAGE_FILES;
+                String stage = currentStage.get();
                 try {
                     reportStage(callbackExecutor, listener, stage);
-                    LaunchOutcome outcome = runPipeline(context, inputs, cancelRequested, callbackExecutor, listener);
+                    LaunchOutcome outcome = runPipeline(context, inputs, cancelRequested, currentStage, callbackExecutor, listener);
                     LaunchSingleFlight.release();
                     finished.set(true);
                     deliver(callbackExecutor, listener, outcome.toResult());
@@ -166,6 +170,7 @@ public final class LaunchFlowController {
                 } catch (IOException failure) {
                     LaunchSingleFlight.release();
                     finished.set(true);
+                    stage = currentStage.get();
                     deliver(callbackExecutor, listener, new LaunchResult(stage, cancelRequested.get(),
                             null, failure, LaunchDiagnostics.describe(stage, failure.getMessage(),
                             null, JliOutputCapture.lastTail(), cancelRequested.get()),
@@ -173,6 +178,7 @@ public final class LaunchFlowController {
                 } catch (RuntimeException unexpected) {
                     LaunchSingleFlight.release();
                     finished.set(true);
+                    stage = currentStage.get();
                     IOException wrapped = new IOException("Falha inesperada no fluxo de inicialização.", unexpected);
                     deliver(callbackExecutor, listener, new LaunchResult(stage, cancelRequested.get(),
                             null, wrapped, LaunchDiagnostics.describe(stage, wrapped.getMessage(),
@@ -180,7 +186,16 @@ public final class LaunchFlowController {
                             JliOutputCapture.lastTail()));
                 }
             }
-        });
+            });
+        } catch (RuntimeException rejected) {
+            LaunchSingleFlight.release();
+            finished.set(true);
+            String stage = currentStage.get();
+            IOException failure = new IOException("Executor de inicialização indisponível.", rejected);
+            deliver(callbackExecutor, listener, new LaunchResult(stage, cancelRequested.get(),
+                    null, failure, LaunchDiagnostics.describe(stage, failure.getMessage(),
+                    null, JliOutputCapture.lastTail(), cancelRequested.get()), JliOutputCapture.lastTail()));
+        }
         return handle;
     }
 
@@ -213,7 +228,8 @@ public final class LaunchFlowController {
     }
 
     private static LaunchOutcome runPipeline(Context context, Inputs inputs,
-            AtomicBoolean cancelRequested, Executor callbackExecutor, Listener listener) throws IOException, LaunchOutcome {
+            AtomicBoolean cancelRequested, AtomicReference<String> currentStage,
+            Executor callbackExecutor, Listener listener) throws IOException, LaunchOutcome {
         // 1) Installed artifacts (instance directories).
         File gameDirectory = new File(inputs.gameDirectory.getPath()).getAbsoluteFile();
         File versions = requireDirectory(new File(gameDirectory, "versions"));
@@ -234,6 +250,7 @@ public final class LaunchFlowController {
 
         // 2) Runtime selection supplied by the runtime installer (IA 1).
         String stage = LaunchDiagnostics.STAGE_RUNTIME;
+        currentStage.set(stage);
         reportStage(callbackExecutor, listener, stage);
         int requiredJavaMajor = readRequiredJavaMajor(versionJson);
         RuntimeRegistry.Entry entry = inputs.runtimeSource.select(requiredJavaMajor);
@@ -252,6 +269,7 @@ public final class LaunchFlowController {
 
         // 4) Invocation plan from the installed artifacts (classpath, JVM and game arguments).
         stage = LaunchDiagnostics.STAGE_PLAN;
+        currentStage.set(stage);
         reportStage(callbackExecutor, listener, stage);
         LaunchInvocationPreparer.Request request = new LaunchInvocationPreparer.Request(
                 versionJson, versions, libraries, assets, gameDirectory, natives,
@@ -267,6 +285,7 @@ public final class LaunchFlowController {
 
         // 5) One-shot gated handoff and dispatch into the isolated JLI process.
         stage = LaunchDiagnostics.STAGE_DISPATCH;
+        currentStage.set(stage);
         reportStage(callbackExecutor, listener, stage);
         JliLaunchRequest jliRequest = JliLaunchRequest.prepare(plan, entry.id, trustedLibJli,
                 manifest, inputs.riskAcknowledged, inputs.trustMaterialAcknowledged);
