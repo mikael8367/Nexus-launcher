@@ -23,9 +23,15 @@ javac -source 1.8 -target 1.8 -encoding UTF-8 -d "$CLASSES" \
     "$ROOT/app/src/main/java/br/com/nexuslauncher/runtime/AndroidJvmLibraryProbe.java" \
     "$ROOT/app/src/test/java/br/com/nexuslauncher/runtime/AndroidJvmLibraryProbeSelfTest.java" \
     "$ROOT/app/src/main/java/br/com/nexuslauncher/runtime/AndroidRuntimeArchitecture.java" \
-    "$ROOT/app/src/test/java/br/com/nexuslauncher/runtime/AndroidRuntimeArchitectureSelfTest.java"
+    "$ROOT/app/src/test/java/br/com/nexuslauncher/runtime/AndroidRuntimeArchitectureSelfTest.java" \
+    "$ROOT/app/src/main/java/br/com/nexuslauncher/graphics/EglSurfaceStateMachine.java" \
+    "$ROOT/app/src/main/java/br/com/nexuslauncher/graphics/GraphicsPreflight.java" \
+    "$ROOT/app/src/test/java/br/com/nexuslauncher/graphics/EglSurfaceStateMachineSelfTest.java" \
+    "$ROOT/app/src/test/java/br/com/nexuslauncher/graphics/GraphicsPreflightSelfTest.java"
 
 java -cp "$CLASSES" br.com.nexuslauncher.runtime.AndroidRuntimeArchitectureSelfTest
 java -cp "$CLASSES" br.com.nexuslauncher.game.launch.LaunchCommandPlanSelfTest
 java -cp "$CLASSES" br.com.nexuslauncher.game.validation.ArtifactIntegrityAuditorSelfTest
 java -cp "$CLASSES" br.com.nexuslauncher.runtime.AndroidJvmLibraryProbeSelfTest
+java -cp "$CLASSES" br.com.nexuslauncher.graphics.EglSurfaceStateMachineSelfTest
+java -cp "$CLASSES" br.com.nexuslauncher.graphics.GraphicsPreflightSelfTest
