@@ -138,6 +138,8 @@ public final class LaunchInvocationPreparer {
                 i++; continue;
             }
             if (arg.startsWith("-Djava.library.path=")) {
+                // Metadata may name only the checked instance natives directory.
+                // Its value is replaced by our app-first combined path above.
                 if (!("-Djava.library.path=" + natives.getCanonicalPath()).equals(arg))
                     throw new IOException("Metadata attempted to replace the checked native directory");
                 continue;
