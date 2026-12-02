@@ -67,13 +67,32 @@ public final class FabricProfilePreparer {
         File output = new File(fabric, expectedId + ".json");
         ensureDirectChild(fabric, output);
 
-        // createNewFile is an atomic no-replace operation: pre-existing profiles are untouched.
+        byte[] bytes;
+        try {
+            bytes = profileText.getBytes(UTF_8.name());
+        } catch (java.io.UnsupportedEncodingException impossible) {
+            throw new IOException("UTF-8 is unavailable", impossible);
+        }
+        // Make repeated preparation idempotent, but never overwrite a profile. Reuse only
+        // when the existing regular file is byte-for-byte identical to the fresh official
+        // response; a stale or modified profile remains untouched and is reported clearly.
+        if (output.exists()) {
+            if (!output.isFile() || output.length() != bytes.length
+                    || !java.util.Arrays.equals(readBounded(output, MAX_PROFILE_BYTES), bytes)) {
+                throw new IOException("A different prepared profile already exists; refusing to overwrite it");
+            }
+            return new PreparedProfile(game, loader, expectedId, profileUrl, output);
+        }
+        // createNewFile reserves the destination atomically without replacing a concurrent file.
         if (!output.createNewFile()) {
-            throw new IOException("A prepared profile already exists; refusing to overwrite it");
+            if (output.isFile() && output.length() == bytes.length
+                    && java.util.Arrays.equals(readBounded(output, MAX_PROFILE_BYTES), bytes)) {
+                return new PreparedProfile(game, loader, expectedId, profileUrl, output);
+            }
+            throw new IOException("A different prepared profile appeared; refusing to overwrite it");
         }
         boolean complete = false;
         try {
-            byte[] bytes = profileText.getBytes(UTF_8.name());
             FileOutputStream stream = new FileOutputStream(output, false);
             try {
                 stream.write(bytes);
@@ -83,8 +102,6 @@ public final class FabricProfilePreparer {
                 stream.close();
             }
             complete = true;
-        } catch (java.io.UnsupportedEncodingException impossible) {
-            throw new IOException("UTF-8 is unavailable", impossible);
         } finally {
             if (!complete && output.isFile()) {
                 // This path was exclusively created above; never remove a pre-existing file.
@@ -275,6 +292,29 @@ public final class FabricProfilePreparer {
                 connection.disconnect();
             }
         }
+    }
+
+    private static byte[] readBounded(File file, int limit) throws IOException {
+        if (!file.isFile() || file.length() > limit) {
+            throw new IOException("Existing prepared profile exceeds the size limit");
+        }
+        ByteArrayOutputStream output = new ByteArrayOutputStream(
+                (int) Math.min(file.length(), 16384L));
+        InputStream input = new java.io.FileInputStream(file);
+        try {
+            byte[] buffer = new byte[8192];
+            int count;
+            int total = 0;
+            while ((count = input.read(buffer)) != -1) {
+                if (count == 0) continue;
+                total += count;
+                if (total > limit) throw new IOException("Existing prepared profile exceeds the size limit");
+                output.write(buffer, 0, count);
+            }
+        } finally {
+            input.close();
+        }
+        return output.toByteArray();
     }
 
     private static String decodeUtf8(byte[] bytes) throws IOException {
