@@ -121,7 +121,7 @@ public final class FirstRunSetupActivity extends Activity {
         addComponentRow(renderCard, "OpenAL Soft", "Biblioteca ARM64 incluída; áudio dentro do Minecraft ainda não foi validado.");
         addComponentRow(renderCard, "LTW", "Pendente: backend Android e integração com a superfície de jogo.");
         addComponentRow(renderCard, "Zink", "Pendente: backend Vulkan/Mesa e validação do driver do dispositivo.");
-        addComponentRow(renderCard, "MobileGlues", "Pendente: biblioteca nativa integrada ao launcher. O limite de cache de 100 MB ainda não está conectado ao renderer.");
+        addComponentRow(renderCard, "MobileGlues", "Pendente: biblioteca nativa integrada ao launcher. Meta solicitada de cache: 100 MB; ainda não aplicada pelo renderer.");
         addComponentRow(renderCard, "GLFW / LWJGL / entrada", "Pendente: janela Android, eventos de toque/teclado/controle e bindings reais.");
         outer.addView(renderCard, margin(match(), 0, 0, 0, 9));
 
@@ -159,6 +159,10 @@ public final class FirstRunSetupActivity extends Activity {
             return;
         }
 
+        if (runtimeManager != null) {
+            runtimeManager.close();
+            runtimeManager = null;
+        }
         File root = new File(getFilesDir(), "runtimes");
         RuntimeDiskSpace.Check disk = RuntimeDiskSpace.inspect(root, REQUIRED_SPACE, SPACE_MARGIN);
         if (!disk.measured || !disk.enough) {
