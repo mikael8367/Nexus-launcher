@@ -546,7 +546,8 @@ public final class LauncherActivity extends Activity {
         }
         addSpacer(box, 9);
         NexusActionButton pick = actionButton("Versão do loader: " + valueOr(selectedLoaderVersion, "não selecionada"));
-        pick.setEnabled(!downloadBusy);
+        pick.setEnabled(!downloadBusy && CatalogClient.compatibilityMessage(
+                selectedGameVersion, selectedLoader) == null);
         pick.setOnClickListener(v -> chooseLoaderVersion());
         box.addView(pick, matchWrap());
         addText(box, loadingLoaderVersions ? "Consultando catálogo…" : loaderMessage(), 12, MUTED, false);
@@ -1554,6 +1555,16 @@ public final class LauncherActivity extends Activity {
             updateVisibleStatus();
             return;
         }
+        String compatibility = CatalogClient.compatibilityMessage(selectedGameVersion, selectedLoader);
+        if (compatibility != null) {
+            loadingLoaderVersions = false;
+            loaderVersions.clear();
+            selectedLoaderVersion = "";
+            loaderCatalogMessage = compatibility;
+            savePreferences();
+            updateVisibleStatus();
+            return;
+        }
         if (loadingLoaderVersions || worker == null || worker.isShutdown()) {
             updateVisibleStatus();
             return;
@@ -1941,7 +1952,8 @@ public final class LauncherActivity extends Activity {
         if (loaderDownloadStatusView != null) loaderDownloadStatusView.setText(loaderDownloadMessage);
         if (downloadLoaderButton != null) {
             boolean selectionReady = !safeText(selectedGameVersion).isEmpty()
-                    && !safeText(selectedLoaderVersion).isEmpty() && !loadingLoaderVersions;
+                    && !safeText(selectedLoaderVersion).isEmpty() && !loadingLoaderVersions
+                    && CatalogClient.compatibilityMessage(selectedGameVersion, selectedLoader) == null;
             downloadLoaderButton.setEnabled(!busy && selectionReady);
             downloadLoaderButton.setText(busy ? "Download em andamento…" : "Baixar loader selecionado");
             downloadLoaderButton.setAlpha(downloadLoaderButton.isEnabled() ? 1f : 0.55f);
