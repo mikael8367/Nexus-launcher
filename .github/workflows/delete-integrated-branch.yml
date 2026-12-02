@@ -2,12 +2,15 @@ name: Apagar branch depois da integração
 on:
   pull_request:
     types: [closed]
+  push:
+    branches:
+      - main
 permissions:
   contents: write
   pull-requests: read
 jobs:
-  delete-integrated-branch:
-    if: github.event.pull_request.head.repo.full_name == github.repository
+  delete-closed-pr-branch:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -34,3 +37,32 @@ jobs:
           else
             echo "Branch $BRANCH preservada: o commit ainda não está integrado na main."
           fi
+
+  delete-previously-merged-branches:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Limpar branches de integrações anteriores
+        run: |
+          set -euo pipefail
+          for BRANCH in \
+            "feature/audio-controls-integration" \
+            "experimental/jli-dispatch-20261201" \
+            "feature/runtime-installation-complete"; do
+            SAFE_NAME=$(printf '%s' "$BRANCH" | tr '/' '-')
+            if ! git fetch --no-tags origin "refs/heads/$BRANCH:refs/remotes/origin/cleanup-$SAFE_NAME"; then
+              echo "Branch $BRANCH já não existe."
+              continue
+            fi
+            HEAD_SHA=$(git rev-parse "refs/remotes/origin/cleanup-$SAFE_NAME")
+            if git merge-base --is-ancestor "$HEAD_SHA" origin/main; then
+              gh api --method DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/$BRANCH"
+              echo "Branch integrada apagada: $BRANCH"
+            else
+              echo "Branch mantida porque não está integrada: $BRANCH"
+            fi
+          done
