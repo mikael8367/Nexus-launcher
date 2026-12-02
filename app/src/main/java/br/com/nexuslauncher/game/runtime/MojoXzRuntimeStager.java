@@ -29,20 +29,36 @@ final class MojoXzRuntimeStager {
      */
     static MojoTarRuntimeStager.StagedPair stageXzTarPair(InputStream universalXz,
             InputStream arm64Xz, java.io.File privateStagingParent) throws IOException {
-        return stageXzTarPair(universalXz, arm64Xz, privateStagingParent, DEFAULT_LIMITS);
+        return stageXzTarPair(universalXz, arm64Xz, privateStagingParent, DEFAULT_LIMITS,
+                MojoTarRuntimeStager.DEFAULT_STAGE_PREFIX);
+    }
+
+    /** Stages under a caller-specific prefix to keep independent installers isolated. */
+    static MojoTarRuntimeStager.StagedPair stageXzTarPair(InputStream universalXz,
+            InputStream arm64Xz, java.io.File privateStagingParent, String stagePrefix)
+            throws IOException {
+        return stageXzTarPair(universalXz, arm64Xz, privateStagingParent, DEFAULT_LIMITS, stagePrefix);
     }
 
     // Package-private lower-only limits enable small, deterministic host tests. Values above the
     // production ceilings are rejected, so this overload cannot weaken production bounds.
     static MojoTarRuntimeStager.StagedPair stageXzTarPair(InputStream universalXz,
             InputStream arm64Xz, java.io.File privateStagingParent, Limits limits) throws IOException {
-        if (universalXz == null || arm64Xz == null || privateStagingParent == null || limits == null) {
-            throw new IOException("Os dois fluxos XZ, a pasta temporária e os limites são obrigatórios.");
+        return stageXzTarPair(universalXz, arm64Xz, privateStagingParent, limits,
+                MojoTarRuntimeStager.DEFAULT_STAGE_PREFIX);
+    }
+
+    static MojoTarRuntimeStager.StagedPair stageXzTarPair(InputStream universalXz,
+            InputStream arm64Xz, java.io.File privateStagingParent, Limits limits,
+            String stagePrefix) throws IOException {
+        if (universalXz == null || arm64Xz == null || privateStagingParent == null || limits == null
+                || stagePrefix == null) {
+            throw new IOException("Os dois fluxos XZ, a pasta temporária, prefixo e limites são obrigatórios.");
         }
         try (BoundedXzInputStream universal = new BoundedXzInputStream(universalXz, limits);
              BoundedXzInputStream arm64 = new BoundedXzInputStream(arm64Xz, limits)) {
             return MojoTarRuntimeStager.stageUncompressedTarPair(universal, arm64,
-                    privateStagingParent);
+                    privateStagingParent, stagePrefix);
         }
     }
 
