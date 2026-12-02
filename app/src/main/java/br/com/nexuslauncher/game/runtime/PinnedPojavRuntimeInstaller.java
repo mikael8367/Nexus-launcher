@@ -37,6 +37,7 @@ public final class PinnedPojavRuntimeInstaller {
     private static final int MAX_REDIRECTS = 5;
     private static final String LOCK_NAME = ".nexus-pinned-pojav-install.lock";
     private static final String WORK_PREFIX = ".nexus-pojav-work-";
+    private static final String STAGE_PREFIX = ".nexus-pojav-stage-";
     private static final String RUNTIME_PREFIX = "nexus-pojav-java-";
 
     private PinnedPojavRuntimeInstaller() { }
@@ -77,6 +78,7 @@ public final class PinnedPojavRuntimeInstaller {
                 throw new IOException("Já existe uma instalação de runtime em andamento.", busy);
             }
             if (lockLease == null) throw new IOException("Já existe uma instalação de runtime em andamento.");
+            cleanupAbandonedInstallData(root);
             if (existsNoFollow(destination)) {
                 throw new IOException("O Java " + javaMajor + " já possui uma pasta instalada; ela não será substituída.");
             }
@@ -97,7 +99,7 @@ public final class PinnedPojavRuntimeInstaller {
             emit(listener, javaMajor, "Validando e extraindo bibliotecas ARM64", 0, -1);
             try (InputStream common = new BufferedInputStream(new FileInputStream(universal));
                  InputStream nativePair = new BufferedInputStream(new FileInputStream(arm64))) {
-                staged = MojoXzRuntimeStager.stageXzTarPair(common, nativePair, root).directory;
+                staged = MojoXzRuntimeStager.stageXzTarPair(common, nativePair, root, STAGE_PREFIX).directory;
             }
 
             checkCancelled(cancellation);
@@ -106,7 +108,7 @@ public final class PinnedPojavRuntimeInstaller {
             File canonicalStage = staged.getCanonicalFile();
             if (!canonicalStage.equals(staged.getAbsoluteFile())
                     || !root.equals(canonicalStage.getParentFile())
-                    || !canonicalStage.getName().startsWith(".mojo-tar-stage-")) {
+                    || !canonicalStage.getName().startsWith(STAGE_PREFIX)) {
                 throw new IOException("A pasta extraída não pertence ao staging privado esperado.");
             }
             if (existsNoFollow(destination)) {
@@ -123,7 +125,7 @@ public final class PinnedPojavRuntimeInstaller {
             return VerifiedRuntimeInstaller.createPinnedInstallResult(
                     destination.getName(), destination, javaMajor, actualSha);
         } finally {
-            if (!committed && staged != null) deleteOwnedChild(root, staged, ".mojo-tar-stage-");
+            if (!committed && staged != null) deleteOwnedChild(root, staged, STAGE_PREFIX);
             if (!committed && destination.exists()) {
                 // The destination is removed only if this invocation performed the rename.
                 // committed is set immediately after a successful rename, so this branch does not
@@ -245,6 +247,17 @@ public final class PinnedPojavRuntimeInstaller {
         }
         if (!sawUniversal || !sawArm64 || universalBytes == 0 || arm64Bytes == 0) {
             throw new IOException("O ZIP Java " + major + " não contém o par TAR.XZ ARM64 esperado.");
+        }
+    }
+
+    /** Removes only abandoned temporary directories created by this installer, after taking its OS lock. */
+    private static void cleanupAbandonedInstallData(File root) {
+        File[] children = root.listFiles();
+        if (children == null) return;
+        for (File child : children) {
+            String name = child.getName();
+            if (name.startsWith(WORK_PREFIX)) deleteOwnedChild(root, child, WORK_PREFIX);
+            else if (name.startsWith(STAGE_PREFIX)) deleteOwnedChild(root, child, STAGE_PREFIX);
         }
     }
 
