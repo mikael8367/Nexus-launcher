@@ -45,6 +45,9 @@ jobs:
           distribution: temurin
           java-version: "8"
 
+      - name: Export Java 8 home for upstream build
+        run: echo "JAVA8_HOME=$JAVA_HOME" >> "$GITHUB_ENV"
+
       - name: Build and validate pinned LWJGL-Pojav
         run: bash scripts/build-lwjgl-pojav-arm64.sh
 
