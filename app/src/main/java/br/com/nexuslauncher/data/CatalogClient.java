@@ -116,6 +116,10 @@ public final class CatalogClient {
             throw new IOException("Loader name is required (fabric, quilt, forge or neoforge)");
         }
         String normalizedLoader = loader.trim().toLowerCase(Locale.US);
+        String compatibility = compatibilityMessage(safeGameVersion, normalizedLoader);
+        if (compatibility != null) {
+            throw new IOException(compatibility);
+        }
         if ("fabric".equals(normalizedLoader)) {
             return jsonLoaderVersions(FABRIC_META + encodePathSegment(safeGameVersion), normalizedLoader, safeGameVersion);
         } else if ("quilt".equals(normalizedLoader)) {
@@ -127,6 +131,34 @@ public final class CatalogClient {
         }
         throw new IOException("Unsupported loader '" + loader
                 + "'; supported loaders: fabric, quilt, forge, neoforge");
+    }
+
+    /**
+     * Fabric and Quilt's official loader catalogs do not provide builds for Minecraft
+     * versions older than 1.14. Return a user-facing explanation before making an
+     * HTTP request, instead of asking meta.fabricmc.net for an unsupported game version.
+     *
+     * @return a compatibility explanation, or null when the official catalog may be queried
+     */
+    public static String compatibilityMessage(String gameVersion, String loader) {
+        if (gameVersion == null || loader == null) return null;
+        String normalizedLoader = loader.trim().toLowerCase(Locale.US);
+        if (!"fabric".equals(normalizedLoader) && !"quilt".equals(normalizedLoader)) return null;
+        String value = gameVersion.trim();
+        java.util.regex.Matcher matcher = java.util.regex.Pattern
+                .compile("^1\\.(\\d+)(?:\\.\\d+)?(?:[-+].*)?$").matcher(value);
+        if (!matcher.matches()) return null;
+        try {
+            int minor = Integer.parseInt(matcher.group(1));
+            if (minor < 14) {
+                String label = "fabric".equals(normalizedLoader) ? "Fabric" : "Quilt";
+                return label + " oficial não oferece suporte ao Minecraft " + value
+                        + " (suporte oficial a partir da versão 1.14).";
+            }
+        } catch (NumberFormatException ignored) {
+            // An unusually large version component is left to the official catalog.
+        }
+        return null;
     }
 
     private static List<LoaderEntry> jsonLoaderVersions(String address, String loaderName,
