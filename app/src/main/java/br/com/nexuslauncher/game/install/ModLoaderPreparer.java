@@ -257,9 +257,38 @@ public final class ModLoaderPreparer {
         } catch(NoSuchMethodException e) {
             moveWithJdkFiles(source,target); return;
         } catch(java.lang.reflect.InvocationTargetException e) {
-            throw new IOException("Atomic no-replace publish failed",e.getCause());
+            // Android filesystems may reject hard links. Fall back to an exclusive destination
+            // reservation and copy; createNewFile never opens or truncates an existing file.
+            publishByExclusiveCopy(source,target,e.getCause());
+            return;
         } catch(IllegalAccessException e) {
-            throw new IOException("Atomic no-replace publish unavailable",e);
+            publishByExclusiveCopy(source,target,e);
+            return;
+        }
+    }
+    private static void publishByExclusiveCopy(File source,File target,Throwable original)
+            throws IOException {
+        if (target.exists() || !target.createNewFile()) {
+            throw new IOException("Refusing to replace an existing prepared artifact",original);
+        }
+        boolean complete=false;
+        try {
+            InputStream in=new FileInputStream(source);
+            FileOutputStream out=new FileOutputStream(target,false);
+            try {
+                byte[] buffer=new byte[32768]; int count;
+                while((count=in.read(buffer))!=-1) if(count>0) out.write(buffer,0,count);
+                out.flush(); out.getFD().sync();
+            } finally {
+                try { in.close(); } finally { out.close(); }
+            }
+            complete=true;
+        } finally {
+            if(!complete && target.exists() && !target.delete()) {
+                IOException cleanup=new IOException("Could not remove incomplete prepared artifact");
+                cleanup.addSuppressed(original);
+                throw cleanup;
+            }
         }
     }
     private static void moveWithJdkFiles(File source,File target)throws IOException {
