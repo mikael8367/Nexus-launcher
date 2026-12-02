@@ -77,7 +77,7 @@ public final class GameWindowSurface extends SurfaceView implements SurfaceHolde
     }
 
     @Override
-    protected void onWindowFocusChanged(boolean hasWindowFocus) {
+    public void onWindowFocusChanged(boolean hasWindowFocus) {
         super.onWindowFocusChanged(hasWindowFocus);
         if (hasWindowFocus && !released) requestFocus();
         else if (!hasWindowFocus) inputController.reset();
