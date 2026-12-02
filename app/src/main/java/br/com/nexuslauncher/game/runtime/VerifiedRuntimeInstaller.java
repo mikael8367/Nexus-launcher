@@ -173,7 +173,7 @@ public final class VerifiedRuntimeInstaller {
         if (id == null || !RUNTIME_ID.matcher(id).matches() || ".".equals(id) || "..".equals(id)) {
             throw new IOException("Identificador de runtime inválido.");
         }
-        if (major != 8 && major != 17 && major != 21) throw new IOException("Java deve ser 8, 17 ou 21.");
+        if (major != 8 && major != 17 && major != 21 && major != 25) throw new IOException("Java deve ser 8, 17, 21 ou 25.");
         if (sha == null || !sha.matches("(?i)[0-9a-f]{64}")) throw new IOException("SHA-256 esperado inválido.");
         normalizeArchiveRoot(root);
     }
@@ -354,9 +354,28 @@ public final class VerifiedRuntimeInstaller {
             throw new IOException("A versão declarada em release não corresponde ao Java esperado.");
         }
         File java = new File(home, "bin/java");
-        File jvm = new File(home, "lib/server/libjvm.so");
+        String[] jvmLayouts = {
+                "lib/server/libjvm.so",
+                "lib/aarch64/server/libjvm.so",
+                "lib/client/libjvm.so",
+                "lib/aarch64/client/libjvm.so",
+                "lib/arm64-v8a/server/libjvm.so",
+                "lib/arm64-v8a/client/libjvm.so",
+                "jre/lib/aarch64/server/libjvm.so",
+                "jre/lib/aarch64/client/libjvm.so"
+        };
+        File jvm = null;
+        for (String layout : jvmLayouts) {
+            File candidate = new File(home, layout);
+            if (candidate.exists()) {
+                if (jvm != null) throw new IOException("Runtime contém múltiplas bibliotecas libjvm.so.");
+                jvm = candidate;
+            }
+        }
         if (!isAarch64Elf(java, true)) throw new IOException("bin/java não é executável ELF AArch64.");
-        if (!isAarch64Elf(jvm, false)) throw new IOException("lib/server/libjvm.so não é ELF AArch64.");
+        if (jvm == null || !isAarch64Elf(jvm, false)) {
+            throw new IOException("libjvm.so ausente ou não é ELF AArch64 em layout reconhecido.");
+        }
     }
 
     private static int parseJavaMajor(String version) {
