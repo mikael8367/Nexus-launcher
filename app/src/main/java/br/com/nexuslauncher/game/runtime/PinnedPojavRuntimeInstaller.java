@@ -7,6 +7,9 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InterruptedIOException;
 import java.io.InputStream;
+import java.io.RandomAccessFile;
+import java.nio.channels.FileLock;
+import java.nio.channels.OverlappingFileLockException;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.security.MessageDigest;
@@ -54,16 +57,26 @@ public final class PinnedPojavRuntimeInstaller {
 
         File root = ensurePrivateDirectory(runtimeRoot);
         File lock = new File(root, LOCK_NAME);
-        if (!lock.createNewFile()) {
-            throw new IOException("Já existe uma instalação de runtime em andamento.");
+        if (!lock.getAbsoluteFile().equals(lock.getCanonicalFile())) {
+            throw new IOException("Arquivo de bloqueio contém alias simbólico.");
         }
 
         File work = null;
         File staged = null;
-        boolean lockOwned = true;
+        RandomAccessFile lockHandle = null;
+        FileLock lockLease = null;
         boolean committed = false;
         File destination = new File(root, runtimeId(javaMajor));
         try {
+            // OS-managed lock: process death releases the lease automatically, so an interrupted
+            // first-run download cannot leave a permanent stale lock file blocking retries.
+            lockHandle = new RandomAccessFile(lock, "rw");
+            try {
+                lockLease = lockHandle.getChannel().tryLock();
+            } catch (OverlappingFileLockException busy) {
+                throw new IOException("Já existe uma instalação de runtime em andamento.", busy);
+            }
+            if (lockLease == null) throw new IOException("Já existe uma instalação de runtime em andamento.");
             if (existsNoFollow(destination)) {
                 throw new IOException("O Java " + javaMajor + " já possui uma pasta instalada; ela não será substituída.");
             }
@@ -117,11 +130,11 @@ public final class PinnedPojavRuntimeInstaller {
                 // remove a pre-existing or concurrently created directory.
             }
             if (work != null) deleteOwnedChild(root, work, WORK_PREFIX);
-            if (lockOwned) {
-                try {
-                    if (lock.getCanonicalFile().equals(lock.getAbsoluteFile())
-                            && root.equals(lock.getCanonicalFile().getParentFile())) lock.delete();
-                } catch (IOException ignored) { }
+            if (lockLease != null) {
+                try { lockLease.release(); } catch (IOException ignored) { }
+            }
+            if (lockHandle != null) {
+                try { lockHandle.close(); } catch (IOException ignored) { }
             }
         }
     }
