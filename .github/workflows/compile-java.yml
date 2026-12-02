@@ -2,14 +2,22 @@ name: Verificar código Android
 on:
   push:
     branches:
+      - main
+      - feature/android-game-environment
       - feature/complete-launch-pipeline
       - feature/audio-controls-integration
+      - feature/java8-arm64-runtime-only
+      - graphics-foundation
+  pull_request:
+    branches:
+      - main
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  compile-java:
-    runs-on: ubuntu-latest
+  compile-java-native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -26,17 +34,26 @@ jobs:
           gradle-version: 8.9
       - name: Compilar código Java sem gerar APK
         run: gradle :app:compileDebugJavaWithJavac --no-daemon
-      - name: Compilar bibliotecas nativas C++ sem gerar APK
+      - name: Executar testes de regressão JDK 8
+        run: sh scripts/run-jdk8-self-tests.sh
+      - name: Compilar bibliotecas nativas Android sem gerar APK
         run: gradle :app:externalNativeBuildDebug --no-daemon
-      - name: Verificar OpenAL ARM64 empacotável
+      - name: Verificar OpenAL e probes ARM64
         run: |
           set -eu
           LIB="$(find app/build/intermediates/cxx -name libopenal.so -print -quit)"
           test -n "$LIB" && test -s "$LIB"
-          readelf -h "$LIB" | grep -E 'Class:.*ELF64|Machine:.*AArch64'
+          readelf -h "$LIB" | grep -F 'ELF64'
+          readelf -h "$LIB" | grep -F 'AArch64'
           strings "$LIB" | grep -F 'libOpenSLES.so'
           if readelf -d "$LIB" | grep -qi 'liboboe'; then
-            echo "OpenAL target unexpectedly depends on Oboe" >&2
+            echo "OpenAL unexpectedly depends on Oboe" >&2
             exit 1
           fi
-          echo "OpenAL ARM64 packaged native target verified: $LIB"
+          nm -D "$LIB" | grep -F 'alcOpenDevice'
+          nm -D "$LIB" | grep -F 'alcCloseDevice'
+          PROBE="$(find app/build/intermediates/cxx -name libnexus_jvm_probe.so -print -quit)"
+          test -n "$PROBE" && test -s "$PROBE"
+          nm -D "$PROBE" | grep -F 'Java_br_com_nexuslauncher_runtime_OpenALRuntime_nativeProbeDevice'
+          nm -D "$PROBE" | grep -F 'Java_br_com_nexuslauncher_graphics_Gl4esProbeBridge_nativeProbe'
+          echo "Verificados OpenAL ARM64 e os probes JNI de áudio/gráficos: $LIB"
