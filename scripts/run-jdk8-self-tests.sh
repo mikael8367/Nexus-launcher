@@ -29,6 +29,12 @@ javac -source 1.8 -target 1.8 -encoding UTF-8 -d "$CLASSES" \
     "$ROOT/app/src/test/java/br/com/nexuslauncher/runtime/AndroidJvmLibraryProbeSelfTest.java" \
     "$ROOT/app/src/main/java/br/com/nexuslauncher/runtime/AndroidRuntimeArchitecture.java" \
     "$ROOT/app/src/test/java/br/com/nexuslauncher/runtime/AndroidRuntimeArchitectureSelfTest.java" \
+    "$ROOT/app/src/main/java/br/com/nexuslauncher/graphics/EglSurfaceStateMachine.java" \
+    "$ROOT/app/src/main/java/br/com/nexuslauncher/graphics/GraphicsPreflight.java" \
+    "$ROOT/app/src/main/java/br/com/nexuslauncher/graphics/RenderThreadTaskRunner.java" \
+    "$ROOT/app/src/test/java/br/com/nexuslauncher/graphics/EglSurfaceStateMachineSelfTest.java" \
+    "$ROOT/app/src/test/java/br/com/nexuslauncher/graphics/GraphicsPreflightSelfTest.java" \
+    "$ROOT/app/src/test/java/br/com/nexuslauncher/graphics/RenderThreadTaskRunnerSelfTest.java" \
     "$ROOT/app/src/main/java/br/com/nexuslauncher/game/launch/LaunchSingleFlight.java" \
     "$ROOT/app/src/main/java/br/com/nexuslauncher/game/launch/ProcessTable.java" \
     "$ROOT/app/src/main/java/br/com/nexuslauncher/game/launch/OutputRing.java" \
@@ -48,6 +54,9 @@ javac -source 1.8 -target 1.8 -encoding UTF-8 -d "$CLASSES" \
 java -cp "$CLASSES" br.com.nexuslauncher.game.launch.GameNativeLibraryPathSelfTest
 java -cp "$CLASSES" br.com.nexuslauncher.graphics.GameInputQueueSelfTest
 java -cp "$CLASSES" br.com.nexuslauncher.runtime.AndroidRuntimeArchitectureSelfTest
+java -cp "$CLASSES" br.com.nexuslauncher.graphics.EglSurfaceStateMachineSelfTest
+java -cp "$CLASSES" br.com.nexuslauncher.graphics.GraphicsPreflightSelfTest
+java -cp "$CLASSES" br.com.nexuslauncher.graphics.RenderThreadTaskRunnerSelfTest
 java -cp "$CLASSES" br.com.nexuslauncher.game.launch.LaunchCommandPlanSelfTest
 java -cp "$CLASSES" br.com.nexuslauncher.game.validation.ArtifactIntegrityAuditorSelfTest
 java -cp "$CLASSES" br.com.nexuslauncher.runtime.AndroidJvmLibraryProbeSelfTest
