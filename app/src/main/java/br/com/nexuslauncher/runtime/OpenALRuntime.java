@@ -2,6 +2,9 @@ package br.com.nexuslauncher.runtime;
 
 import android.os.Build;
 
+import java.io.File;
+import java.io.IOException;
+
 /**
  * Explicit loader for the OpenAL Soft Android native library.
  *
@@ -36,6 +39,35 @@ public final class OpenALRuntime {
             return false;
         }
     }
+
+    /**
+     * Opens and closes the default Android OpenAL device once as a native smoke test.
+     * This verifies the OpenSL ES backend can create a device; it does not play audio.
+     */
+    public static synchronized boolean probeDevice(File nativeLibraryDirectory) {
+        if (!load()) return false;
+        if (nativeLibraryDirectory == null || !nativeLibraryDirectory.isDirectory()) {
+            failure = "Diretório nativo do aplicativo indisponível para o teste de áudio.";
+            return false;
+        }
+        try {
+            System.loadLibrary("nexus_jvm_probe");
+            File library = new File(nativeLibraryDirectory, "libopenal.so").getCanonicalFile();
+            if (!library.isFile() || !library.canRead()) {
+                failure = "libopenal.so não foi encontrada no diretório nativo do aplicativo.";
+                return false;
+            }
+            boolean openedAndClosed = nativeProbeDevice(library.getPath());
+            failure = openedAndClosed ? null
+                    : "OpenAL foi carregado, mas não conseguiu abrir e fechar o dispositivo Android.";
+            return openedAndClosed;
+        } catch (IOException | SecurityException | UnsatisfiedLinkError error) {
+            failure = "Falha no teste do dispositivo OpenAL: " + safeMessage(error);
+            return false;
+        }
+    }
+
+    private static native boolean nativeProbeDevice(String canonicalLibraryPath);
 
     public static synchronized boolean isLoaded() { return loaded; }
     public static synchronized String getFailure() { return failure; }
