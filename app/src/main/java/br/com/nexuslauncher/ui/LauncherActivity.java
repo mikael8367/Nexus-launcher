@@ -1860,6 +1860,10 @@ public final class LauncherActivity extends Activity {
     }
 
     private void confirmLoaderDownload() {
+        if ("optifine".equals(selectedLoader)) {
+            toast("O catálogo OptiFine está disponível, mas a instalação do cliente patchado ainda não foi implementada.");
+            return;
+        }
         if (loaderDownloadInProgress) { toast("Já existe um download de loader em andamento."); return; }
         final String game = safeText(selectedGameVersion);
         final String loader = normalizeLoader(selectedLoader);
@@ -1967,8 +1971,11 @@ public final class LauncherActivity extends Activity {
             boolean selectionReady = !safeText(selectedGameVersion).isEmpty()
                     && !safeText(selectedLoaderVersion).isEmpty() && !loadingLoaderVersions
                     && CatalogClient.compatibilityMessage(selectedGameVersion, selectedLoader) == null;
-            downloadLoaderButton.setEnabled(!busy && selectionReady);
-            downloadLoaderButton.setText(busy ? "Download em andamento…" : "Baixar loader selecionado");
+            boolean optifineCatalogOnly = "optifine".equals(selectedLoader);
+            downloadLoaderButton.setEnabled(!busy && selectionReady && !optifineCatalogOnly);
+            downloadLoaderButton.setText(optifineCatalogOnly
+                    ? "Instalação do OptiFine em integração"
+                    : busy ? "Download em andamento…" : "Baixar loader selecionado");
             downloadLoaderButton.setAlpha(downloadLoaderButton.isEnabled() ? 1f : 0.55f);
         }
     }
