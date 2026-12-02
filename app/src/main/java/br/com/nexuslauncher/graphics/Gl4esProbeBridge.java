@@ -108,7 +108,7 @@ public final class Gl4esProbeBridge {
             return missing;
         }
 
-        private static void addIfMissing(List<String> missing, int bit, String name) {
+        private void addIfMissing(List<String> missing, int bit, String name) {
             if ((symbolMask & bit) == 0) missing.add(name);
         }
     }
