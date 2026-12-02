@@ -66,7 +66,7 @@ public final class RuntimeDependencyManifest {
         } catch (NumberFormatException e) {
             throw invalid("Versão Java do manifesto inválida.");
         }
-        if (major != 8 && major != 17 && major != 21) throw invalid("Versão Java do manifesto não permitida.");
+        if (major != 8 && major != 17 && major != 21 && major != 25) throw invalid("Versão Java do manifesto não permitida.");
 
         List<String> components = new ArrayList<String>();
         Set<String> componentSet = new HashSet<String>();
