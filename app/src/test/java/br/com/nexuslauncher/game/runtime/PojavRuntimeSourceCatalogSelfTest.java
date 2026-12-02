@@ -26,7 +26,7 @@ public final class PojavRuntimeSourceCatalogSelfTest {
         }
         expectUnsupported(11);
         expectUnsupported(0);
-        System.out.println("PojavRuntimeSourceCatalogSelfTest: PASS (22 assertions)");
+        System.out.println("PojavRuntimeSourceCatalogSelfTest: PASS (26 assertions)");
     }
 
     private static void expectUnsupported(int major) throws Exception {
