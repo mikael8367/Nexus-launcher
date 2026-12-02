@@ -55,7 +55,7 @@ public final class RuntimeRequirementsTest {
 
     private static void reportsEveryRequestedRuntimeAsPending() {
         String[] expectedIds = {
-                "java-8-arm64", "java-17-arm64", "java-21-arm64", "lwjgl-2", "lwjgl-3",
+                "java-8-arm64", "java-17-arm64", "java-21-arm64", "java-25-arm64", "lwjgl-2", "lwjgl-3",
                 "glfw", "openal", "gl4es", "zink", "caciocavallo-awt", "arm64-native-libraries"
         };
         check(RuntimeInventory.entries().size() == expectedIds.length, "inventory size differs");
