@@ -17,9 +17,11 @@ import java.util.regex.Pattern;
 
 /**
  * Data-only Android ARM64 native inventory validator. It compares caller-declared dependency edges
- * with bounded ELF64/AArch64 metadata and caller-supplied hashes. It does not identify an ELF as
- * Bionic-built, establish platform-library availability, authenticate declarations, load code, or
- * authorize execution. An ELF's ARM machine type is not an Android-vs-Linux discriminator.
+ * with bounded ELF64/AArch64 metadata and caller-supplied hashes. This is analysis only: ELF
+ * metadata, DT_NEEDED and SHA-256 do not prove Android Bionic provenance, Android ABI/runtime
+ * compatibility, symbol availability or compatibility, or successful loading. It does not
+ * authenticate declarations, load code, authorize execution, or permit game release. An ELF's ARM
+ * machine type is not an Android-vs-Linux discriminator.
  *
  * Manifest grammar (ASCII, LF):
  * NEXUS-ANDROID-NATIVE-DECLARATION<TAB>1
@@ -36,7 +38,10 @@ public final class AndroidNativeDependencyValidator {
     public static final int MAX_LIBRARIES = 512;
     public static final int MAX_DEPENDENCIES = 4096;
     public static final int MAX_ELF_BYTES = 128 * 1024 * 1024;
+    /** Aggregate byte budget bounds hashing/parsing work across one caller-supplied inventory. */
+    public static final long MAX_TOTAL_ELF_BYTES = 512L * 1024L * 1024L;
     private static final int MAX_PROGRAM_HEADERS = 1024;
+    private static final int MAX_DYNAMIC_ENTRIES = 65536;
     private static final Pattern ID = Pattern.compile("[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}");
     private static final Pattern SONAME = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._+@-]{0,254}");
     private static final Pattern HASH = Pattern.compile("(?i)[0-9a-f]{64}");
@@ -109,8 +114,19 @@ public final class AndroidNativeDependencyValidator {
             return new Report(false, 0, platformEdges, problems);
         }
         if (suppliedFiles.size() != manifest.libraries.size()) problems.add("Conjunto de arquivos difere da declaração.");
-        for (String path : suppliedFiles.keySet()) if (!manifest.libraryByPath.containsKey(path))
-            problems.add("Arquivo não declarado: " + safe(path));
+        long totalBytes = 0;
+        for (Map.Entry<String, byte[]> entry : suppliedFiles.entrySet()) {
+            String path = entry.getKey();
+            if (!manifest.libraryByPath.containsKey(path)) problems.add("Arquivo não declarado: " + safe(path));
+            byte[] value = entry.getValue();
+            if (value != null) {
+                if (value.length > MAX_TOTAL_ELF_BYTES - totalBytes) {
+                    problems.add("Inventário excede o limite agregado de bytes.");
+                    return new Report(false, 0, platformEdges, problems);
+                }
+                totalBytes += value.length;
+            }
+        }
         Map<String, ElfInfo> inspected = new HashMap<String, ElfInfo>();
         for (Library library : manifest.libraries) {
             byte[] bytes = suppliedFiles.get(library.path);
@@ -184,7 +200,7 @@ public final class AndroidNativeDependencyValidator {
             throw invalid("esperado ELF ET_DYN AArch64");
         long phoff = u64(b, 32); int phentsize = u16(b, 54), phnum = u16(b, 56);
         if (phentsize != 56 || phnum < 1 || phnum > MAX_PROGRAM_HEADERS
-                || phoff > b.length || (long) phentsize * phnum > b.length - phoff)
+                || phoff < 64 || phoff > b.length || (long) phentsize * phnum > b.length - phoff)
             throw invalid("tabela de program headers truncada/inválida");
         long dynOff = -1, dynSize = -1, dynVaddr = -1;
         List<LoadSegment> loadSegments = new ArrayList<LoadSegment>();
@@ -210,12 +226,16 @@ public final class AndroidNativeDependencyValidator {
                     && dynVaddr - segment.vaddr == dynOff - segment.offset) dynamicMapped = true;
         }
         if (!dynamicMapped) throw invalid("PT_DYNAMIC não está contido em PT_LOAD");
+        if (dynSize / 16 > MAX_DYNAMIC_ENTRIES) throw invalid("entradas PT_DYNAMIC demais");
         long strtab = -1, strsz = -1, sonameIndex = -1;
         List<Long> neededIndexes = new ArrayList<Long>(); boolean ended = false;
         for (long p = dynOff; p < dynOff + dynSize; p += 16) {
             long tag = u64(b, (int) p), value = u64(b, (int) p + 8);
             if (tag == 0) { ended = true; break; }
-            if (tag == 1) neededIndexes.add(value);
+            if (tag == 1) {
+                if (neededIndexes.size() >= MAX_DEPENDENCIES) throw invalid("DT_NEEDED demais");
+                neededIndexes.add(value);
+            }
             else if (tag == 5) { if (strtab >= 0) throw invalid("DT_STRTAB duplicado"); strtab = value; }
             else if (tag == 10) { if (strsz >= 0) throw invalid("DT_STRSZ duplicado"); strsz = value; }
             else if (tag == 14) { if (sonameIndex >= 0) throw invalid("DT_SONAME duplicado"); sonameIndex = value; }
@@ -313,6 +333,8 @@ public final class AndroidNativeDependencyValidator {
         public final boolean staticChecksPassed;
         /** Always false: this validator has no execution authority. */
         public final boolean launchAuthorized = false;
+        /** Always false: static analysis is never evidence sufficient to release a game build. */
+        public final boolean gameReleaseAllowed = false;
         public final int inspectedLibraries;
         /** These external Android platform edges are assertions and remain unverified. */
         public final List<String> unverifiedPlatformDependencies;
