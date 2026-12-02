@@ -1,5 +1,6 @@
 package br.com.nexuslauncher.game.runtime;
 
+import android.content.Context;
 import android.os.Build;
 
 import java.io.File;
@@ -21,16 +22,29 @@ public final class RuntimeManager implements AutoCloseable {
     private final RuntimeRegistry registry;
     private final ExecutorService worker;
     private final AtomicBoolean closed = new AtomicBoolean(false);
+    private final PinnedRuntimeReceiptStore receiptStore;
 
     /** Uses a private, single-thread worker so scans/install/selection do not race one another. */
     public RuntimeManager(File runtimesDirectory) throws IOException {
-        this(runtimesDirectory, Executors.newSingleThreadExecutor());
+        this(runtimesDirectory, Executors.newSingleThreadExecutor(), null);
+    }
+
+    /** Android UI constructor with durable, Keystore-authenticated pinned-runtime receipts. */
+    public RuntimeManager(Context context, File runtimesDirectory) throws IOException {
+        this(runtimesDirectory, Executors.newSingleThreadExecutor(),
+                new PinnedRuntimeReceiptStore(context));
     }
 
     /** Test/integration constructor; pass a serialized executor if sharing worker lifecycle. */
     public RuntimeManager(File runtimesDirectory, ExecutorService worker) throws IOException {
+        this(runtimesDirectory, worker, null);
+    }
+
+    private RuntimeManager(File runtimesDirectory, ExecutorService worker,
+            PinnedRuntimeReceiptStore receiptStore) throws IOException {
         if (worker == null) throw new IllegalArgumentException("Worker executor is required.");
         this.worker = worker;
+        this.receiptStore = receiptStore;
         this.registry = new RuntimeRegistry(runtimesDirectory, Build.VERSION.SDK_INT,
                 VerifiedRuntimeInstaller.deviceSupportsArm64());
     }
@@ -41,9 +55,10 @@ public final class RuntimeManager implements AutoCloseable {
         return submit(callbackExecutor, callback, new Work<List<RuntimeRegistry.Entry>>() {
             @Override public List<RuntimeRegistry.Entry> run(Operation operation) throws Exception {
                 operation.throwIfCancelled();
-                List<RuntimeRegistry.Entry> result = registry.discover();
+                registry.discover();
+                if (receiptStore != null) receiptStore.restore(registry);
                 operation.throwIfCancelled();
-                return result;
+                return registry.snapshot();
             }
         });
     }
@@ -90,13 +105,18 @@ public final class RuntimeManager implements AutoCloseable {
             Executor callbackExecutor, Callback<RuntimeRegistry.Entry> callback) {
         return submit(callbackExecutor, callback, new Work<RuntimeRegistry.Entry>() {
             @Override public RuntimeRegistry.Entry run(final Operation operation) throws Exception {
+                if (receiptStore == null) {
+                    throw new IllegalStateException("Instalação automática exige recibo Android Keystore.");
+                }
+                receiptStore.ensureReady();
                 VerifiedRuntimeInstaller.InstallResult installed = PinnedPojavRuntimeInstaller.install(
                         javaMajor, registryRoot(), new PinnedPojavRuntimeInstaller.Cancellation() {
                             @Override public boolean isCancelled() { return operation.isCancelled(); }
                         }, progressListener);
-                // The installer checks cancellation before its atomic commit. Always register a
-                // successful commit so it cannot be left on disk but unusable in this session.
-                return registry.registerVerified(installed);
+                // Persist the authenticated receipt immediately after registering the committed tree.
+                RuntimeRegistry.Entry registered = registry.registerVerified(installed);
+                receiptStore.save(registered);
+                return registered;
             }
         });
     }
