@@ -42,10 +42,10 @@ public final class AndroidRuntimeInspector {
             problems.add("Este dispositivo não anuncia a ABI arm64-v8a.");
         }
         if (!isSupportedJavaMajor(declaredJavaMajor)) {
-            problems.add("O runtime deve declarar Java 8, 17 ou 21.");
+            problems.add("O runtime deve declarar Java 8, 17, 21 ou 25.");
         }
         if (!isSupportedJavaMajor(requiredJavaMajor)) {
-            problems.add("A versão Java exigida deve ser Java 8, 17 ou 21.");
+            problems.add("A versão Java exigida deve ser Java 8, 17, 21 ou 25.");
         }
         if (isSupportedJavaMajor(requiredJavaMajor) && declaredJavaMajor != requiredJavaMajor) {
             problems.add("A versão Java do runtime não corresponde à exigida pelos metadados do jogo.");
@@ -69,7 +69,7 @@ public final class AndroidRuntimeInspector {
     }
 
     private static boolean isSupportedJavaMajor(int major) {
-        return major == 8 || major == 17 || major == 21;
+        return major == 8 || major == 17 || major == 21 || major == 25;
     }
 
     private static File canonicalDirectory(File directory, String label, List<String> problems) {
