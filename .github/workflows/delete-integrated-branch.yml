@@ -1,0 +1,36 @@
+name: Apagar branch depois da integração
+on:
+  pull_request:
+    types: [closed]
+permissions:
+  contents: write
+  pull-requests: read
+jobs:
+  delete-integrated-branch:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Apagar somente se o commit da branch estiver na main
+        env:
+          BRANCH: ${{ github.event.pull_request.head.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          if [ -z "$BRANCH" ] || [ "$BRANCH" = "main" ]; then
+            echo "Branch protegida; nada a apagar."
+            exit 0
+          fi
+          if ! git fetch --no-tags origin "refs/heads/$BRANCH:refs/remotes/origin/cleanup-target"; then
+            echo "Branch já não existe; nada a fazer."
+            exit 0
+          fi
+          if git merge-base --is-ancestor "$HEAD_SHA" origin/main; then
+            gh api --method DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/$BRANCH"
+            echo "Branch $BRANCH apagada: o commit já está integrado na main."
+          else
+            echo "Branch $BRANCH preservada: o commit ainda não está integrado na main."
+          fi
