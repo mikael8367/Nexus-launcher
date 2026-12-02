@@ -71,6 +71,7 @@ A compilação ou aprovação de testes host não substitui testes em Android re
 ## Documentação técnica
 
 - [BUILDING.md](BUILDING.md) — requisitos e validação de compilação.
+- [VERSION-COMPATIBILITY.md](VERSION-COMPATIBILITY.md) — categorias de versões, requisitos Java e limites dos mod loaders.
 - [RUNTIME-INSTALLER.md](RUNTIME-INSTALLER.md) — estado do instalador de runtimes.
 - [RUNTIME-PACKAGE-FORMATS.md](RUNTIME-PACKAGE-FORMATS.md) — formatos e limitações dos pacotes.
 - [JAVA8-RUNTIME-INSPECTION.md](JAVA8-RUNTIME-INSPECTION.md) — inspeção experimental de runtime Java 8.
