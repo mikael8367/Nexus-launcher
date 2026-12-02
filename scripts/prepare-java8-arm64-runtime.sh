@@ -155,8 +155,12 @@ find_one() {
   printf '%s' "$found"
 }
 
-JVM="$(find_one lib/server/libjvm.so lib/aarch64/server/libjvm.so lib/aarch64/client/libjvm.so)"
-JLI="$(find_one lib/libjli.so lib/aarch64/libjli.so lib/aarch64/jli/libjli.so lib/jli/libjli.so)"
+JVM="$(find_one lib/server/libjvm.so lib/aarch64/server/libjvm.so lib/client/libjvm.so \
+  lib/aarch64/client/libjvm.so lib/arm64-v8a/server/libjvm.so lib/arm64-v8a/client/libjvm.so \
+  jre/lib/aarch64/server/libjvm.so jre/lib/aarch64/client/libjvm.so)"
+JLI="$(find_one lib/libjli.so lib/aarch64/libjli.so lib/aarch64/jli/libjli.so \
+  lib/arm64-v8a/libjli.so lib/arm64-v8a/jli/libjli.so lib/jli/libjli.so \
+  jre/lib/aarch64/jli/libjli.so)"
 for elf in "$RUNTIME/bin/java" "$RUNTIME/$JVM" "$RUNTIME/$JLI"; do
   readelf -h "$elf" | grep -q 'Class:.*ELF64'
   readelf -h "$elf" | grep -q 'Machine:.*AArch64'
