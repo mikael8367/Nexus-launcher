@@ -22,6 +22,8 @@ public final class AndroidRuntimeInspectorElfHeaderSelfTest {
 
             check(inspect(javaHome, bridge, dependency).artifactsPassBasicChecks,
                     "complete ELF64 header with e_ehsize=64 accepted");
+            check(inspectMajor(javaHome, bridge, dependency, 25).artifactsPassBasicChecks,
+                    "Java 25 metadata is accepted with a valid ELF64 ARM64 runtime");
 
             writeElf(bridge, 24, 64);
             check(!inspect(javaHome, bridge, dependency).artifactsPassBasicChecks,
@@ -48,6 +50,12 @@ public final class AndroidRuntimeInspectorElfHeaderSelfTest {
             File dependency) {
         return AndroidRuntimeInspector.inspect(javaHome, "lib/server/libjvm.so", bridge,
                 Collections.singletonList(dependency), 17, 17, 35, true);
+    }
+
+    private static AndroidRuntimeInspector.Inspection inspectMajor(File javaHome, File bridge,
+            File dependency, int major) {
+        return AndroidRuntimeInspector.inspect(javaHome, "lib/server/libjvm.so", bridge,
+                Collections.singletonList(dependency), major, major, 35, true);
     }
 
     private static void writeElf(File file, int length, int declaredHeaderSize) throws Exception {
