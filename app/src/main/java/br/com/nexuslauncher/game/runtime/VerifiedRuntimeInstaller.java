@@ -471,6 +471,46 @@ public final class VerifiedRuntimeInstaller {
         }
     }
 
+    /**
+     * Validates a TAR.XZ-staged Android runtime and restores executable flags lost by safe TAR
+     * extraction. The caller must have authenticated the complete upstream package independently.
+     */
+    static void prepareStagedRuntime(File javaHome, int expectedJavaMajor) throws IOException {
+        if (javaHome == null || !javaHome.isDirectory()
+                || (expectedJavaMajor != 8 && expectedJavaMajor != 17
+                    && expectedJavaMajor != 21 && expectedJavaMajor != 25)) {
+            throw new IOException("Runtime temporário ou versão Java inválidos.");
+        }
+        File canonical = javaHome.getCanonicalFile();
+        if (!canonical.equals(javaHome.getAbsoluteFile())) {
+            throw new IOException("Runtime temporário contém alias simbólico.");
+        }
+        makeExecutables(canonical);
+        validateRuntime(canonical, expectedJavaMajor);
+    }
+
+    /**
+     * Creates the same in-memory trust result used by RuntimeRegistry after a separate installer
+     * has authenticated and atomically committed the package. This method revalidates the final
+     * tree and never discovers or authorizes arbitrary pre-existing directories.
+     */
+    static InstallResult createPinnedInstallResult(String runtimeId, File javaHome,
+            int expectedJavaMajor, String sourceSha256) throws IOException {
+        if (runtimeId == null || !RUNTIME_ID.matcher(runtimeId).matches()
+                || javaHome == null || sourceSha256 == null
+                || !sourceSha256.matches("(?i)[0-9a-f]{64}")) {
+            throw new IOException("Identidade do runtime verificado inválida.");
+        }
+        File canonical = javaHome.getCanonicalFile();
+        if (!canonical.equals(javaHome.getAbsoluteFile()) || !canonical.isDirectory()
+                || !canonical.getName().equals(runtimeId)) {
+            throw new IOException("Pasta final do runtime inválida.");
+        }
+        validateRuntime(canonical, expectedJavaMajor);
+        return new InstallResult(runtimeId, canonical, expectedJavaMajor,
+                sourceSha256.toLowerCase(Locale.ROOT));
+    }
+
     /** Installed paths and pinned source digest; does not certify that Android can load or launch it. */
     public static final class InstallResult {
         public final String runtimeId;
