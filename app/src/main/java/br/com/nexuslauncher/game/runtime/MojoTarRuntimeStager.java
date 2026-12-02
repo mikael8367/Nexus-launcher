@@ -45,17 +45,29 @@ final class MojoTarRuntimeStager {
      * file symlinks are materialized as copies only when the target is an earlier regular file
      * (including an earlier materialized link); forward/dangling links and directory links fail.
      */
+    static final String DEFAULT_STAGE_PREFIX = ".mojo-tar-stage-";
+
     static StagedPair stageUncompressedTarPair(InputStream universalTar, InputStream arm64Tar,
             File privateStagingParent) throws IOException {
+        return stageUncompressedTarPair(universalTar, arm64Tar, privateStagingParent,
+                DEFAULT_STAGE_PREFIX);
+    }
+
+    /** Uses an isolated caller-owned prefix so independent installer transactions never clean each other's staging. */
+    static StagedPair stageUncompressedTarPair(InputStream universalTar, InputStream arm64Tar,
+            File privateStagingParent, String stagePrefix) throws IOException {
         if (universalTar == null || arm64Tar == null || privateStagingParent == null) {
             throw new IOException("Os dois fluxos TAR e a pasta temporária são obrigatórios.");
+        }
+        if (stagePrefix == null || !stagePrefix.matches("[A-Za-z0-9._-]{1,64}")) {
+            throw new IOException("Prefixo da pasta temporária inválido.");
         }
         File parent = privateStagingParent.getCanonicalFile();
         if (!parent.equals(privateStagingParent.getAbsoluteFile()) || !parent.isDirectory()) {
             throw new IOException("A pasta temporária deve existir e não pode ser um alias simbólico.");
         }
 
-        File stage = createStage(parent);
+        File stage = createStage(parent, stagePrefix);
         boolean complete = false;
         try {
             Map<String, Boolean> paths = new HashMap<String, Boolean>();
@@ -69,9 +81,9 @@ final class MojoTarRuntimeStager {
         }
     }
 
-    private static File createStage(File parent) throws IOException {
+    private static File createStage(File parent, String stagePrefix) throws IOException {
         for (int attempt = 0; attempt < 4; attempt++) {
-            File candidate = new File(parent, ".mojo-tar-stage-" + UUID.randomUUID().toString());
+            File candidate = new File(parent, stagePrefix + UUID.randomUUID().toString());
             if (!candidate.mkdir()) continue;
             File canonical = candidate.getCanonicalFile();
             if (!canonical.equals(candidate.getAbsoluteFile()) || !parent.equals(canonical.getParentFile())) {
