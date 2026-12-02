@@ -23,6 +23,7 @@ public final class RegisteredJliLaunchGateHostSelfTest {
         testJavaLayouts(8, "jre/lib/aarch64/jli/libjli.so");
         testJavaLayouts(17, "lib/libjli.so");
         testJavaLayouts(21, "lib/libjli.so");
+        testJavaLayouts(25, "lib/libjli.so");
         testMissingJliBlocksGate();
         testManifestIsMandatoryAndMismatchRevokes();
         testWrongDigestAndInvalidArgumentsFailClosed();
