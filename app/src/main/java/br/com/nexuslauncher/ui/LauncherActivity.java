@@ -54,6 +54,7 @@ import br.com.nexuslauncher.game.launch.LaunchFlowController;
 import br.com.nexuslauncher.game.launch.JavaVersionOutput;
 import br.com.nexuslauncher.runtime.JliJavaVersionCheck;
 import br.com.nexuslauncher.runtime.JliRuntimeTerminator;
+import br.com.nexuslauncher.graphics.GameWindowSurface;
 
 import java.io.File;
 import java.io.IOException;
@@ -146,6 +147,9 @@ public final class LauncherActivity extends Activity {
     private final List<RuntimeRegistry.Entry> runtimeEntries = new ArrayList<>();
     private NexusActionButton runtimeScanButton;
     private TextView runtimeDiagnosticView;
+    private GameWindowSurface graphicsSurface;
+    private NexusActionButton graphicsToggleButton;
+    private TextView graphicsDiagnosticView;
     private NexusActionButton downloadLoaderButton;
     private TextView loaderDownloadStatusView;
     private String runtimeScanMessage = "Toque em Atualizar diagnóstico para procurar runtimes locais.";
@@ -230,6 +234,11 @@ public final class LauncherActivity extends Activity {
         if (accountSignInUi != null) accountSignInUi.onHostResumed();
     }
 
+    @Override protected void onPause() {
+        stopGraphicsDiagnostic();
+        super.onPause();
+    }
+
     private void readPreferences() {
         android.content.SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
         // Be defensive about malformed or legacy preference values; null here would
@@ -300,6 +309,7 @@ public final class LauncherActivity extends Activity {
 
     private void showPage(int target, boolean animate) {
         target = Math.max(0, Math.min(navItems.length - 1, target));
+        if (page == 4 && target != 4) stopGraphicsDiagnostic();
         page = target;
         renderGeneration++;
         String[] titles = {"Início", "Versões", "Mod loaders", "Contas", "Configurações", "Mods"};
@@ -1091,6 +1101,7 @@ public final class LauncherActivity extends Activity {
         });
         box.addView(awake, margin(matchWrap(), 0, 5, 0, 0));
         addRuntimeDiagnostics(col);
+        addGraphicsDiagnostics(col);
         addSpacer(col, 4);
         LinearLayout about = card(col);
         addText(about, "Nexus Launcher · 0.1.0", 14, WHITE, true);
@@ -1117,6 +1128,61 @@ public final class LauncherActivity extends Activity {
         runtimeDiagnosticView.setMaxLines(32);
         runtimeDiagnosticView.setEllipsize(TextUtils.TruncateAt.END);
         box.addView(runtimeDiagnosticView, margin(matchWrap(), 0, 5, 0, 0));
+    }
+
+    /** Adds an opt-in EGL/GL4ES smoke test. This is not a Minecraft renderer. */
+    private void addGraphicsDiagnostics(LinearLayout parent) {
+        LinearLayout box = card(parent);
+        addText(box, "DIAGNÓSTICO GRÁFICO", 15, WHITE, true);
+        addText(box,
+                "Teste experimental: cria uma superfície Android, contexto EGL/GLES2 e apresenta um quadro de cor. Não inicia Minecraft nem conecta a JVM/LWJGL.",
+                11, MUTED, false);
+        graphicsToggleButton = quietButton("Iniciar teste EGL/GL4ES");
+        graphicsToggleButton.setOnClickListener(v -> {
+            if (graphicsSurface == null) startGraphicsDiagnostic(box);
+            else stopGraphicsDiagnostic();
+        });
+        box.addView(graphicsToggleButton, margin(matchWrap(), 0, 6, 0, 0));
+        graphicsDiagnosticView = text("Teste não iniciado. Use somente para diagnóstico.", 11, MUTED, false);
+        graphicsDiagnosticView.setMaxLines(8);
+        graphicsDiagnosticView.setEllipsize(TextUtils.TruncateAt.END);
+        box.addView(graphicsDiagnosticView, margin(matchWrap(), 0, 5, 0, 0));
+    }
+
+    private void startGraphicsDiagnostic(final LinearLayout container) {
+        if (graphicsSurface != null || isFinishing() || isDestroyed()) return;
+        final TextView status = graphicsDiagnosticView;
+        try {
+            final GameWindowSurface surface = new GameWindowSurface(this, message -> {
+                if (graphicsDiagnosticView == status && status != null && page == 4)
+                    status.setText(message);
+            });
+            graphicsSurface = surface;
+            surface.setContentDescription("Superfície temporária do teste gráfico EGL; não é o jogo.");
+            container.addView(surface, margin(new LinearLayout.LayoutParams(-1, dp(110)), 0, 6, 0, 0));
+            if (graphicsToggleButton != null) graphicsToggleButton.setText("Encerrar teste gráfico");
+            if (status != null) status.setText("Criando EGL e verificando o GL4ES empacotado…");
+        } catch (RuntimeException error) {
+            graphicsSurface = null;
+            if (status != null) status.setText("Não foi possível iniciar o teste: " + shortError(error));
+        }
+    }
+
+    private void stopGraphicsDiagnostic() {
+        GameWindowSurface active = graphicsSurface;
+        graphicsSurface = null;
+        if (active != null) {
+            try { active.release(); }
+            catch (RuntimeException error) {
+                if (graphicsDiagnosticView != null)
+                    graphicsDiagnosticView.setText("Falha ao encerrar o diagnóstico EGL: " + shortError(error));
+            }
+            if (active.getParent() instanceof ViewGroup)
+                ((ViewGroup) active.getParent()).removeView(active);
+        }
+        if (graphicsToggleButton != null) graphicsToggleButton.setText("Iniciar teste EGL/GL4ES");
+        if (graphicsDiagnosticView != null && active != null)
+            graphicsDiagnosticView.setText("Teste encerrado. Nenhum processo de jogo foi iniciado.");
     }
 
     private void refreshRuntimeDiagnostics() {
@@ -2443,6 +2509,7 @@ public final class LauncherActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        stopGraphicsDiagnostic();
         curseForgeSessionKey = null;
         installGeneration++;
         runtimeScanGeneration++;
