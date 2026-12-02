@@ -2352,6 +2352,14 @@ public final class LauncherActivity extends Activity {
 
     private void startVanillaLaunch() {
         if (launchInProgress || runtimeManager == null) return;
+        if (!"auto".equals(selectedRendererId)) {
+            showStyledDialog(new AlertDialog.Builder(this)
+                    .setTitle("Renderizador ainda não integrado")
+                    .setMessage("A preferência " + rendererLabel(selectedRendererId)
+                            + " foi salva, mas esse backend ainda não está ligado à janela e ao processo do Minecraft. Para evitar uma inicialização falsa ou tela preta, selecione Automático até a integração ser concluída.")
+                    .setPositiveButton("Entendi", null).create());
+            return;
+        }
         launchInProgress = true;
         launchWorker = Executors.newSingleThreadExecutor();
         final ExecutorService worker = launchWorker;
@@ -2406,6 +2414,25 @@ public final class LauncherActivity extends Activity {
     }
 
     private RuntimeRegistry.Entry selectRuntimeForLaunch(int requiredJavaMajor) throws IOException {
+        if (!"auto".equals(selectedRuntimeId)) {
+            RuntimeRegistry.Entry chosen = null;
+            for (RuntimeRegistry.Entry entry : runtimeEntries) {
+                if (entry != null && selectedRuntimeId.equals(entry.id)) {
+                    chosen = entry;
+                    break;
+                }
+            }
+            if (chosen == null || !chosen.validatedForUse || !chosen.deviceCompatible) {
+                throw new IOException("O runtime escolhido não está autenticado e compatível nesta sessão. Atualize o diagnóstico e selecione um runtime válido.");
+            }
+            if (chosen.javaMajor != requiredJavaMajor) {
+                throw new IOException("O runtime escolhido é Java " + chosen.javaMajor
+                        + ", mas esta versão do Minecraft exige Java " + requiredJavaMajor
+                        + ". Escolha Automático ou selecione o Java correto nas configurações.");
+            }
+            return runtimeManager.registry().select(chosen.id, requiredJavaMajor);
+        }
+
         RuntimeRegistry.Entry preferred = null;
         for (RuntimeRegistry.Entry entry : runtimeEntries) {
             if (entry != null && entry.javaMajor == requiredJavaMajor
