@@ -36,6 +36,16 @@ jobs:
         run: gradle :app:compileDebugJavaWithJavac --no-daemon
       - name: Executar testes de regressão JDK 8
         run: sh scripts/run-jdk8-self-tests.sh
+      - name: Testar pré-voo de runtimes Android
+        run: sh scripts/test-runtime-preflight-host.sh
+      - name: Testar inspeção e manifesto Java 8
+        run: sh scripts/test-runtime-manifest-host.sh
+      - name: Testar seleção de pacotes de runtime
+        run: sh scripts/test-runtime-package-metadata-host.sh
+      - name: Testar extração segura de bibliotecas nativas
+        run: sh scripts/test-native-library-archive-extractor-host.sh
+      - name: Testar inventário de dependências ELF
+        run: sh scripts/test-android-native-dependency-validator-host.sh
       - name: Compilar bibliotecas nativas Android sem gerar APK
         run: gradle :app:externalNativeBuildDebug --no-daemon
       - name: Verificar OpenAL e probes ARM64
