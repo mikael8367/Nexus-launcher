@@ -42,6 +42,8 @@ public final class RuntimePackageMetadataSelectorSelfTest {
                 asset("UNIVERSAL.TAR.XZ", HASH_A), asset("bin-aarch64.tar.xz", HASH_B));
         check(RuntimePackageMetadataSelector.selectPojavArm64(alias, 17).arm64.name.equals("bin-aarch64.tar.xz"),
                 "legacy aarch64 alias accepted");
+        check(RuntimePackageMetadataSelector.selectPojavArm64(assets, 25).javaMajor == 25,
+                "Java 25 package metadata accepted");
     }
 
     private static void testSelectionRejectsIncompleteAmbiguousAndUnsafeMetadata() throws Exception {

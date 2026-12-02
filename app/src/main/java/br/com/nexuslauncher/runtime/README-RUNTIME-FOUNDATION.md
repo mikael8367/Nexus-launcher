@@ -34,3 +34,19 @@ Licenças são heterogêneas (LGPL, GPL, BSD, MIT, zlib e de terceiros). Antes d
 ## Testes e limitações desta entrega
 
 A checagem é executável em API Java 8 puro e não tem dependência Android adicional. Casos a testar no projeto: ELF AArch64 bom; arquivo curto/malformado e ELF x86/32-bit; JVM ausente; caminho absoluto/traversal/symlink fora de `JAVA_HOME`; bridge/dependência ausente; API <23; aparelho sem ABI; major divergente; e resultado positivo que ainda reporta `NOT_LAUNCHABLE_NO_VALIDATED_JNI_RUNTIME_ADAPTER`. Nesta revisão não foi possível compilar nem executar os testes: não há `javac`, Gradle nem Android SDK disponível, e o disco do ambiente está quase cheio. O APK e os binários grandes não foram baixados.
+
+
+## Pacotes de runtime Android ARM64 (Java 8/17/21/25)
+
+A branch `feature/java8-arm64-runtime-only` adiciona um workflow separado para preparar quatro pacotes MojoLauncher Android ARM64, sem misturá-los com o APK do launcher:
+
+- Java 8: asset upstream `jre8-pojav.zip`, SHA-256 fixado no script.
+- Java 17: asset upstream `jre17-pojav.zip`, SHA-256 fixado no script.
+- Java 21: asset upstream `jre21-pojav.zip`, SHA-256 fixado no script.
+- Java 25: asset upstream `jre25-pojav.zip`, SHA-256 fixado no script.
+
+O script `scripts/prepare-java-arm64-runtimes.sh` valida o digest do ZIP upstream, seleciona apenas `universal.tar.xz` e `bin-arm64.tar.xz`, rejeita tipos de arquivo TAR não suportados e caminhos inseguros, verifica a versão/arquitetura declarada, inspeciona ELF64 AArch64 de `bin/java` e `libjvm.so`, e gera um ZIP individual, SHA-256 e JSON de metadados por versão. O workflow `Package Java 8 17 21 and 25 ARM64 Android runtimes` publica esses pacotes como artefatos separados do GitHub Actions.
+
+Os quatro pacotes **não são embutidos no APK**: isso evita aumentar cada instalação do launcher com dezenas de megabytes de runtimes opcionais. O workflow de empacotamento não instala os runtimes no telefone, não cria uma tela de seleção, não registra autorização no `RuntimeRegistry` e não prova que a JVM pode ser carregada no Android. A integração de download/instalação no app ainda exige um fluxo que consuma os artefatos com hashes autenticados, extraia com segurança, registre o runtime e valide a execução real. O instalador e o catálogo aceitam os majors 8/17/21/25 estruturalmente; isso não significa que qualquer versão de Minecraft ou Forge funcione com todos eles.
+
+A referência upstream é [MojoLauncher android-openjdk-build-multiarch](https://github.com/MojoLauncher/android-openjdk-build-multiarch/releases/tag/rolling). O rótulo `rolling` é mutável; os quatro digests dos assets estão fixados no script para impedir que uma substituição silenciosa seja aceita. Os digests não substituem a auditoria contínua de proveniência/licenças do projeto upstream.

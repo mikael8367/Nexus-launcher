@@ -25,8 +25,8 @@ public final class RuntimePackageMetadataSelector {
      */
     public static Selection selectPojavArm64(List<AssetMetadata> assets, int javaMajor) throws IOException {
         if (assets == null) throw new IOException("Metadados de assets ausentes.");
-        if (javaMajor != 8 && javaMajor != 17 && javaMajor != 21) {
-            throw new IOException("Java deve ser 8, 17 ou 21.");
+        if (javaMajor != 8 && javaMajor != 17 && javaMajor != 21 && javaMajor != 25) {
+            throw new IOException("Java deve ser 8, 17, 21 ou 25.");
         }
 
         List<AssetMetadata> universal = new ArrayList<AssetMetadata>();

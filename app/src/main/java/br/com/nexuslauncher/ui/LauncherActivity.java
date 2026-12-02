@@ -2163,8 +2163,8 @@ public final class LauncherActivity extends Activity {
                     },
                     offlineAccounts.getSelectedProfile().name,
                     null,
-                    true,
-                    true,
+                    false, // No explicit process-exit risk acknowledgement collected here.
+                    false, // No independent trust material or acknowledgement collected here.
                     1024, 1280, 720);
             handleRef.set(LaunchFlowController.launch(this, inputs, worker, mainExecutor,
                     new LaunchFlowController.Listener() {

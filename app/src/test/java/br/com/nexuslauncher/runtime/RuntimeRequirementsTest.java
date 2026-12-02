@@ -21,6 +21,8 @@ public final class RuntimeRequirementsTest {
                 VersionRequirements.Source.OFFICIAL_METADATA);
         assertMajor("{\"javaVersion\":{\"majorVersion\":21}}", 21,
                 VersionRequirements.Source.OFFICIAL_METADATA);
+        assertMajor("{\"javaVersion\":{\"majorVersion\":25}}", 25,
+                VersionRequirements.Source.OFFICIAL_METADATA);
     }
 
     private static void fallsBackOnlyWhenJavaVersionIsAbsent() {

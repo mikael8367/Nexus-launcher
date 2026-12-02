@@ -1,0 +1,7 @@
+# Pacote-fonte experimental: instalador/verificador Java 25 Mojo
+
+Este diretório contém um patch de fontes reproduzível, não uma release: `patch-01.b64` até `patch-07.b64` são fragmentos consecutivos de um único arquivo Base64 (gzip do patch unificado). Base do patch: `origin/main` em `c5499e31e134b25e75098e5934742556613e52e7`. SHA-256 do patch descomprimido: `736ad69d42694d15cb2f43e20284803b06428a9ce6fff25dd054f9297ad53767`; SHA-256 do gzip: `ff8be66e01769689e71bb0f952b3438fa91c411e840335b35b4597da535c8747`. Para reconstruir: concatenar `patch-*.b64` em ordem, decodificar Base64, descompactar gzip e usar `git apply --check` antes de aplicar.
+
+Limitações: não integrado ao app nem ao fluxo de inicialização; não é build Android nem APK; não é release. Os testes são host-only e usam stubs de host, não APIs/dispositivo Android. Links/fontes upstream podem exigir acesso e não foram espelhados. O snapshot foi preparado em ambiente com pouco espaço em disco. A verificação experimental de dois artefatos reais em streaming confirmou assinaturas e arquitetura ARM64, mas os artefatos não foram salvos nem extraídos; este pacote não valida extração nem inicializa Java/JAR. Testes host informados para este snapshot: instalador 114 assertions, verificador 34, TAR 72.
+
+O patch adiciona/atualiza apenas fontes relacionadas ao experimento Java 25, stager TAR, testes host, fixture e documentação permitidos. Nada em `main` foi alterado.
