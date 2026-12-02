@@ -8,7 +8,7 @@ Launcher nativo para Android ARM64, em desenvolvimento, com foco em preparar e f
 
 - Interface Android nativa em orientação paisagem, com navegação inferior e telas para início, versões, mod loaders, contas, mods e configurações.
 - Catálogo de versões do Minecraft e consulta de metadados de loaders, incluindo Fabric, Quilt, Forge e NeoForge.
-- Preparação de downloads de versões vanilla release: manifesto, metadados, cliente, bibliotecas compatíveis com as regras do instalador e recursos. O fluxo possui progresso, cancelamento e prevenção de instalações simultâneas.
+- Catálogo oficial dinâmico do Minecraft Java e instalador vanilla que reconhecem as categorias `release`, `snapshot`, `old_beta` e `old_alpha` do manifesto Mojang. O instalador baixa metadados, cliente, bibliotecas e assets quando publicados para a versão; versões antigas podem usar argumentos legados. Consulte `VERSION-COMPATIBILITY.md` para os limites reais.
 - Perfis Offline locais. Também existem implementações experimentais de autenticação Microsoft por authorization code + PKCE e Ely.by; os fluxos ainda precisam de validação ponta a ponta e não estão ligados à execução do jogo.
 - Ferramentas para consulta de mods e integração com fontes como CurseForge/Modrinth, sujeitas à configuração e validação das APIs.
 - Componentes de diagnóstico e testes independentes para catálogo, downloads, metadados, integridade de arquivos, runtimes e preparação de argumentos.
