@@ -1,0 +1,138 @@
+package br.com.nexuslauncher.game.runtime;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.util.Base64;
+
+import android.security.keystore.KeyGenParameterSpec;
+import android.security.keystore.KeyProperties;
+
+import java.io.IOException;
+import java.nio.charset.Charset;
+import java.security.GeneralSecurityException;
+import java.security.KeyStore;
+import java.security.MessageDigest;
+import java.util.Locale;
+
+import javax.crypto.KeyGenerator;
+import javax.crypto.Mac;
+import javax.crypto.SecretKey;
+
+/**
+ * Persists install receipts for the four pinned Android ARM64 Pojav runtimes.
+ *
+ * <p>The receipt body is authenticated with an HMAC key held by Android Keystore, then the
+ * RuntimeRegistry independently re-hashes and validates the entire installed tree on restore.
+ * A preferences value by itself can never authorize a runtime. If the key or receipt is missing,
+ * corrupt, or invalid, the runtime remains unavailable and is never overwritten.</p>
+ */
+public final class PinnedRuntimeReceiptStore {
+    private static final String PREFS = "nexus_pinned_runtime_receipts";
+    private static final String KEY_ALIAS = "br.com.nexuslauncher.pinned-runtime-receipt.hmac.v1";
+    private static final String PREFIX = "NEXUS-PINNED-RUNTIME-RECEIPT";
+    private static final String ANDROID_KEY_STORE = "AndroidKeyStore";
+    private static final Charset UTF8 = Charset.forName("UTF-8");
+
+    private final SharedPreferences preferences;
+
+    public PinnedRuntimeReceiptStore(Context context) {
+        if (context == null) throw new IllegalArgumentException("Context obrigatório.");
+        this.preferences = context.getApplicationContext()
+                .getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+    }
+
+    /** Creates or loads the non-exportable HMAC key before a multi-megabyte install begins. */
+    public void ensureReady() throws IOException {
+        try {
+            getOrCreateKey();
+        } catch (GeneralSecurityException e) {
+            throw new IOException("Android Keystore não conseguiu preparar a proteção dos recibos.", e);
+        }
+    }
+
+    /** Saves only a runtime whose full tree was already validated by RuntimeRegistry. */
+    void save(RuntimeRegistry.Entry entry) throws IOException {
+        if (entry == null || !entry.validatedForUse || entry.verifiedTreeFingerprint() == null) {
+            throw new IOException("Somente runtime validado pode receber um recibo persistente.");
+        }
+        PojavRuntimeSourceCatalog.Source source = PojavRuntimeSourceCatalog.get(entry.javaMajor);
+        if (!source.sha256.equalsIgnoreCase(entry.sourceArchiveSha256)
+                || !PojavRuntimeSourceCatalog.runtimeId(entry.javaMajor).equals(entry.id)) {
+            throw new IOException("O runtime não corresponde a um pacote Android ARM64 fixado.");
+        }
+        String body = PREFIX + "\t1\t" + entry.javaMajor + "\t" + entry.id + "\t"
+                + source.sha256.toLowerCase(Locale.ROOT) + "\t" + entry.verifiedTreeFingerprint();
+        try {
+            byte[] signature = hmac(body.getBytes(UTF8));
+            String record = Base64.encodeToString(body.getBytes(UTF8), Base64.NO_WRAP) + "."
+                    + Base64.encodeToString(signature, Base64.NO_WRAP);
+            boolean saved = preferences.edit().putString(receiptKey(entry.javaMajor), record).commit();
+            if (!saved) throw new IOException("Não foi possível gravar o recibo protegido do runtime.");
+        } catch (GeneralSecurityException e) {
+            throw new IOException("Não foi possível autenticar o recibo do runtime.", e);
+        }
+    }
+
+    /**
+     * Restores known runtimes after rechecking HMAC, pinned upstream digest, exact directory ID,
+     * ABI, Java version, ELF headers and complete tree fingerprint. Invalid receipts are ignored.
+     */
+    public void restore(RuntimeRegistry registry) {
+        if (registry == null) return;
+        for (int major : new int[] {8, 17, 21, 25}) {
+            String record = preferences.getString(receiptKey(major), null);
+            if (record == null || record.length() > 4096) continue;
+            try {
+                String[] pieces = record.split("\\.", -1);
+                if (pieces.length != 2) continue;
+                byte[] bodyBytes = Base64.decode(pieces[0], Base64.NO_WRAP);
+                byte[] suppliedMac = Base64.decode(pieces[1], Base64.NO_WRAP);
+                if (bodyBytes.length == 0 || bodyBytes.length > 1024 || suppliedMac.length != 32) continue;
+                byte[] expectedMac = hmac(bodyBytes);
+                if (!MessageDigest.isEqual(expectedMac, suppliedMac)) continue;
+                String body = new String(bodyBytes, UTF8);
+                String[] fields = body.split("\\t", -1);
+                if (fields.length != 6 || !PREFIX.equals(fields[0]) || !"1".equals(fields[1])) continue;
+                int declaredMajor;
+                try { declaredMajor = Integer.parseInt(fields[2]); }
+                catch (NumberFormatException ignored) { continue; }
+                if (declaredMajor != major) continue;
+                PojavRuntimeSourceCatalog.Source source = PojavRuntimeSourceCatalog.get(major);
+                if (!source.sha256.equalsIgnoreCase(fields[4])
+                        || !PojavRuntimeSourceCatalog.runtimeId(major).equals(fields[3])
+                        || !fields[5].matches("(?i)[0-9a-f]{64}")) continue;
+                registry.registerPinnedExisting(fields[3], major, fields[4], fields[5]);
+            } catch (Exception ignored) {
+                // A missing key, malformed receipt or changed runtime must fail closed. Keep the
+                // receipt for diagnostics/recovery; never delete runtime files or bless the tree.
+            }
+        }
+    }
+
+    private static String receiptKey(int javaMajor) { return "java_" + javaMajor; }
+
+    private static byte[] hmac(byte[] data) throws GeneralSecurityException {
+        Mac mac = Mac.getInstance(KeyProperties.KEY_ALGORITHM_HMAC_SHA256, ANDROID_KEY_STORE);
+        mac.init(getOrCreateKey());
+        return mac.doFinal(data);
+    }
+
+    private static SecretKey getOrCreateKey() throws GeneralSecurityException {
+        KeyStore store = KeyStore.getInstance(ANDROID_KEY_STORE);
+        try {
+            store.load(null);
+            java.security.Key key = store.getKey(KEY_ALIAS, null);
+            if (key instanceof SecretKey) return (SecretKey) key;
+            KeyGenerator generator = KeyGenerator.getInstance(
+                    KeyProperties.KEY_ALGORITHM_HMAC_SHA256, ANDROID_KEY_STORE);
+            KeyGenParameterSpec spec = new KeyGenParameterSpec.Builder(KEY_ALIAS,
+                    KeyProperties.PURPOSE_SIGN | KeyProperties.PURPOSE_VERIFY)
+                    .setDigests(KeyProperties.DIGEST_SHA256)
+                    .build();
+            generator.init(spec);
+            return generator.generateKey();
+        } catch (IOException e) {
+            throw new GeneralSecurityException("Não foi possível acessar Android Keystore.", e);
+        }
+    }
+}
