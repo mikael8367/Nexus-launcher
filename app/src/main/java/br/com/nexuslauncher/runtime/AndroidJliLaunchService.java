@@ -151,9 +151,11 @@ public final class AndroidJliLaunchService extends Service {
             JliOutputCapture.clearTail();
             JliOutputCapture.start(new File(getFilesDir(), "jli-launch-output.log"));
             boolean openAlLoaded = OpenALRuntime.load();
-            System.out.println("[Nexus audio] OpenAL Android native library "
-                    + (openAlLoaded ? "loaded" : "unavailable")
-                    + (openAlLoaded ? "" : ": " + OpenALRuntime.getFailure()));
+            boolean openAlDeviceReady = openAlLoaded
+                    && OpenALRuntime.probeDevice(new File(getApplicationInfo().nativeLibraryDir));
+            System.out.println("[Nexus audio] OpenAL library=" + openAlLoaded
+                    + ", Android device open/close=" + openAlDeviceReady
+                    + (openAlDeviceReady ? "" : ": " + OpenALRuntime.getFailure()));
             int result;
             try {
                 result = JliLaunchBridge.launch(jli, data.getString(KEY_DIGEST), argv);
