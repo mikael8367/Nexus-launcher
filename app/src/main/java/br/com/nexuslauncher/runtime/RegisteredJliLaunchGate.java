@@ -38,7 +38,7 @@ final class RegisteredJliLaunchGate {
             String trustedLibJliSha256, String[] argv, RuntimeDependencyManifest manifest) throws IOException {
         if (registry == null) throw new IOException("Registro de runtimes ausente.");
         if (runtimeId == null || runtimeId.length() == 0
-                || (requiredJavaMajor != 8 && requiredJavaMajor != 17 && requiredJavaMajor != 21)) {
+                || (requiredJavaMajor != 8 && requiredJavaMajor != 17 && requiredJavaMajor != 21 && requiredJavaMajor != 25)) {
             throw new IOException("Runtime ou versão Java solicitada inválida.");
         }
         if (!SHA256.matcher(trustedLibJliSha256 == null ? "" : trustedLibJliSha256).matches()) {
