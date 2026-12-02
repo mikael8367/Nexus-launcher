@@ -1197,7 +1197,7 @@ public final class LauncherActivity extends Activity {
             return;
         }
         runtimeScanInProgress = true;
-        runtimeScanMessage = "Procurando Java 8, 17 e 21 no armazenamento privado…";
+        runtimeScanMessage = "Procurando Java 8, 17, 21 e 25 no armazenamento privado…";
         final int generation = ++runtimeScanGeneration;
         final RuntimeManager manager = runtimeManager;
         updateRuntimeControls();
