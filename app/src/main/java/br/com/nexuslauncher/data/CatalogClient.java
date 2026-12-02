@@ -97,11 +97,12 @@ public final class CatalogClient {
      * {@link #loaders(String, String)} for game-version-specific builds.
      */
     public static List<String> loaderIds() {
-        List<String> ids = new ArrayList<String>(4);
+        List<String> ids = new ArrayList<String>(5);
         ids.add("fabric");
         ids.add("quilt");
         ids.add("forge");
         ids.add("neoforge");
+        ids.add("optifine");
         return Collections.unmodifiableList(ids);
     }
 
@@ -120,7 +121,9 @@ public final class CatalogClient {
         if (compatibility != null) {
             throw new IOException(compatibility);
         }
-        if ("fabric".equals(normalizedLoader)) {
+        if ("optifine".equals(normalizedLoader)) {
+            return optiFineVersions(safeGameVersion);
+        } else if ("fabric".equals(normalizedLoader)) {
             return jsonLoaderVersions(FABRIC_META + encodePathSegment(safeGameVersion), normalizedLoader, safeGameVersion);
         } else if ("quilt".equals(normalizedLoader)) {
             return jsonLoaderVersions(QUILT_META + encodePathSegment(safeGameVersion), normalizedLoader, safeGameVersion);
@@ -131,6 +134,21 @@ public final class CatalogClient {
         }
         throw new IOException("Unsupported loader '" + loader
                 + "'; supported loaders: fabric, quilt, forge, neoforge");
+    }
+
+    /**
+     * OptiFine's legacy download page is not a versioned JSON API. Until a safe official
+     * HTML parser and installer pipeline are integrated, expose only the two 1.12.2
+     * builds verified against the official downloads page. This is catalog-only support.
+     */
+    private static List<LoaderEntry> optiFineVersions(String gameVersion) throws IOException {
+        if (!"1.12.2".equals(gameVersion)) {
+            throw new IOException("O catálogo OptiFine ainda está verificado somente para Minecraft 1.12.2.");
+        }
+        List<LoaderEntry> result = new ArrayList<LoaderEntry>(2);
+        result.add(new LoaderEntry("optifine", gameVersion, "HD_U_G6_pre1"));
+        result.add(new LoaderEntry("optifine", gameVersion, "HD_U_G5"));
+        return Collections.unmodifiableList(result);
     }
 
     /**
