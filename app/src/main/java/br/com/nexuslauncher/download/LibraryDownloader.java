@@ -348,12 +348,45 @@ public final class LibraryDownloader {
             // link(2) is atomic and fails with EEXIST; unlike renameTo(), it cannot overwrite a
             // destination that appeared concurrently. Temp and target share the same directory.
             Os.link(temporary.getAbsolutePath(), target.getAbsolutePath());
-        } catch (ErrnoException e) {
-            throw new IOException("Could not publish download without replacing an existing file", e);
+            // File.delete() removes only the temporary directory entry; the target keeps the
+            // verified inode. The caller's finally block retries cleanup if this fails.
+            temporary.delete();
+            return;
+        } catch (ErrnoException linkFailure) {
+            // Some Android filesystems or app sandboxes reject hard links even inside the same
+            // directory. Fall back to an exclusive create (O_EXCL semantics via createNewFile),
+            // then copy the already-verified temporary bytes. This never opens an existing
+            // destination for writing and therefore cannot replace another installation.
+            if (target.exists()) {
+                throw new IOException(
+                        "Destination appeared before the verified download could be published",
+                        linkFailure);
+            }
+            if (!target.createNewFile()) {
+                throw new IOException(
+                        "Destination appeared before the verified download could be published",
+                        linkFailure);
+            }
+            boolean published = false;
+            try (InputStream input = new FileInputStream(temporary);
+                 FileOutputStream output = new FileOutputStream(target, false)) {
+                byte[] buffer = new byte[BUFFER_SIZE];
+                int read;
+                while ((read = input.read(buffer)) != -1) {
+                    if (read > 0) output.write(buffer, 0, read);
+                }
+                output.flush();
+                output.getFD().sync();
+                published = true;
+            } finally {
+                if (!published && target.exists() && !target.delete()) {
+                    IOException cleanup = new IOException(
+                            "Could not remove incomplete destination after publication failure");
+                    cleanup.addSuppressed(linkFailure);
+                    throw cleanup;
+                }
+            }
         }
-        // File.delete() is available on the app's minimum API and removes only the temporary
-        // directory entry. If it fails, the caller's finally block retries and reports failure.
-        temporary.delete();
     }
 
     private static void validateArguments(URL source, long expectedSize, long maxBytes)
