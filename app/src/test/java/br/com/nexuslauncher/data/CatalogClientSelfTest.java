@@ -10,6 +10,7 @@ public final class CatalogClientSelfTest {
 
     public static void main(String[] args) throws Exception {
         exposesConfiguredOfficialLoaderIds();
+        rejectsUnsupportedLegacyFabricAndQuiltVersionsBeforeNetwork();
         parsesAllManifestEntriesInOrder();
         doesNotTruncateLargeCatalogResponses();
         parsesAllJsonLoaderBuildsAndKeepsCompatibility();
@@ -30,6 +31,28 @@ public final class CatalogClientSelfTest {
             throw new AssertionError("loader IDs must be immutable");
         } catch (UnsupportedOperationException expected) {
             // Expected.
+        }
+    }
+
+    private static void rejectsUnsupportedLegacyFabricAndQuiltVersionsBeforeNetwork() throws Exception {
+        check(CatalogClient.compatibilityMessage("1.12.2", "fabric") != null,
+                "Fabric 1.12.2 must be rejected before catalog request");
+        check(CatalogClient.compatibilityMessage("1.13.2", "fabric") != null,
+                "Fabric 1.13.2 must be rejected before catalog request");
+        check(CatalogClient.compatibilityMessage("1.12.2", "quilt") != null,
+                "Quilt 1.12.2 must be rejected before catalog request");
+        check(CatalogClient.compatibilityMessage("1.14", "fabric") == null,
+                "Fabric 1.14 must remain eligible for official catalog");
+        check(CatalogClient.compatibilityMessage("1.20.1", "quilt") == null,
+                "modern Quilt version must remain eligible for official catalog");
+        check(CatalogClient.compatibilityMessage("1.12.2", "forge") == null,
+                "Forge compatibility must not be changed by Fabric/Quilt guard");
+        try {
+            CatalogClient.loaders("1.12.2", "fabric");
+            throw new AssertionError("legacy Fabric request must fail before network access");
+        } catch (IOException expected) {
+            check(expected.getMessage().contains("Minecraft 1.12.2"),
+                    "legacy Fabric error must explain the unsupported Minecraft version");
         }
     }
 
