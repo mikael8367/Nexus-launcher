@@ -10,6 +10,7 @@ public final class CatalogClientSelfTest {
 
     public static void main(String[] args) throws Exception {
         exposesConfiguredOfficialLoaderIds();
+        exposesVerifiedOptiFineCatalogFor1122();
         rejectsUnsupportedLegacyFabricAndQuiltVersionsBeforeNetwork();
         parsesAllManifestEntriesInOrder();
         doesNotTruncateLargeCatalogResponses();
@@ -24,13 +25,29 @@ public final class CatalogClientSelfTest {
 
     private static void exposesConfiguredOfficialLoaderIds() {
         List<String> ids = CatalogClient.loaderIds();
-        check(ids.size() == 4, "loader catalog IDs should contain four sources");
+        check(ids.size() == 5, "loader catalog IDs should contain five sources");
         check(ids.contains("neoforge"), "NeoForge must be available to the dynamic loader UI");
+        check(ids.contains("optifine"), "OptiFine must be available to the dynamic loader UI");
         try {
             ids.add("invented");
             throw new AssertionError("loader IDs must be immutable");
         } catch (UnsupportedOperationException expected) {
             // Expected.
+        }
+    }
+
+    private static void exposesVerifiedOptiFineCatalogFor1122() throws Exception {
+        List<LoaderEntry> entries = CatalogClient.loaders("1.12.2", "optifine");
+        check(entries.size() == 2, "verified OptiFine 1.12.2 catalog should expose two builds");
+        check("HD_U_G6_pre1".equals(entries.get(0).version), "OptiFine preview build mismatch");
+        check("HD_U_G5".equals(entries.get(1).version), "OptiFine stable build mismatch");
+        check("optifine".equals(entries.get(0).loaderId), "OptiFine loader ID mismatch");
+        try {
+            CatalogClient.loaders("1.20.1", "optifine");
+            throw new AssertionError("unverified OptiFine game versions must fail closed");
+        } catch (IOException expected) {
+            check(expected.getMessage().contains("1.12.2"),
+                    "unsupported OptiFine version should explain current catalog scope");
         }
     }
 
