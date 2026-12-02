@@ -30,6 +30,7 @@ android {
     }
 
     // Builds the JLI, graphics and audio JNI probes plus OpenAL Soft ARM64; no Java runtime or Minecraft code is packaged.
+// Java runtime packages are published as separate CI artifacts, not embedded in the APK.
     externalNativeBuild {
         cmake {
             path file('src/main/cpp/CMakeLists.txt')
