@@ -20,6 +20,7 @@ import br.com.nexuslauncher.game.runtime.RuntimeDiskSpace;
 import br.com.nexuslauncher.game.runtime.RuntimeManager;
 import br.com.nexuslauncher.game.runtime.RuntimeRegistry;
 import br.com.nexuslauncher.game.runtime.VerifiedRuntimeInstaller;
+import br.com.nexuslauncher.graphics.RendererCacheManager;
 
 import java.io.File;
 import java.io.IOException;
@@ -63,6 +64,7 @@ public final class FirstRunSetupActivity extends Activity {
         getWindow().setStatusBarColor(Color.rgb(12, 14, 19));
         getWindow().setNavigationBarColor(Color.rgb(12, 14, 19));
         buildUi();
+        prepareRendererCache();
         startSetup();
     }
 
@@ -121,7 +123,7 @@ public final class FirstRunSetupActivity extends Activity {
         addComponentRow(renderCard, "OpenAL Soft", "Biblioteca ARM64 incluída; áudio dentro do Minecraft ainda não foi validado.");
         addComponentRow(renderCard, "LTW", "Pendente: backend Android e integração com a superfície de jogo.");
         addComponentRow(renderCard, "Zink", "Pendente: backend Vulkan/Mesa e validação do driver do dispositivo.");
-        addComponentRow(renderCard, "MobileGlues", "Pendente: biblioteca nativa integrada ao launcher. Meta solicitada de cache: 100 MB; ainda não aplicada pelo renderer.");
+        addComponentRow(renderCard, "MobileGlues", "Cache privado limitado a 100 MiB preparado; biblioteca nativa e integração com o renderer ainda pendentes.");
         addComponentRow(renderCard, "GLFW / LWJGL / entrada", "Pendente: janela Android, eventos de toque/teclado/controle e bindings reais.");
         outer.addView(renderCard, margin(match(), 0, 0, 0, 9));
 
@@ -145,6 +147,23 @@ public final class FirstRunSetupActivity extends Activity {
 
         content = outer;
         setContentView(scroll);
+    }
+
+    /**
+     * Prepares only the dedicated MobileGlues cache area. This does not install or activate
+     * MobileGlues; renderer integration remains explicitly pending until a compatible native
+     * package and GL bridge are present and validated.
+     */
+    private void prepareRendererCache() {
+        try {
+            File cache = new File(getFilesDir(), "renderer-cache/mobileglues");
+            RendererCacheManager manager = new RendererCacheManager(cache);
+            RendererCacheManager.TrimResult result = manager.trimToLimit();
+            overallStatus.setText("Cache MobileGlues reservado: limite de 100 MiB. "
+                    + result.entriesRemoved + " entrada(s) antiga(s) removida(s) somente do cache dedicado.");
+        } catch (IOException | RuntimeException error) {
+            overallStatus.setText("Cache gráfico não preparado: " + shortError(error));
+        }
     }
 
     private void startSetup() {
