@@ -130,6 +130,48 @@ public final class RuntimeRegistry {
     }
 
     /**
+     * Re-authenticates an already-installed pinned Pojav runtime using a receipt protected by
+     * Android Keystore. The receipt is verified by PinnedRuntimeReceiptStore before this method
+     * is called; this method independently checks the source pin, expected ID, runtime layout and
+     * complete current tree fingerprint before restoring this session's trust.
+     */
+    synchronized Entry registerPinnedExisting(String runtimeId, int javaMajor,
+            String sourceSha256, String expectedFingerprint) throws IOException {
+        if (androidApi < 23 || !arm64Supported) {
+            throw new IOException("Android API 23+ e ABI arm64-v8a são necessários.");
+        }
+        PojavRuntimeSourceCatalog.Source source = PojavRuntimeSourceCatalog.get(javaMajor);
+        if (!PojavRuntimeSourceCatalog.runtimeId(javaMajor).equals(runtimeId)
+                || !safeDigest(sourceSha256) || !source.sha256.equalsIgnoreCase(sourceSha256)
+                || !safeDigest(expectedFingerprint)) {
+            throw new IOException("Recibo de runtime fixado inválido.");
+        }
+        File home = new File(root, runtimeId).getCanonicalFile();
+        if (!root.equals(home.getParentFile()) || !runtimeId.equals(home.getName())) {
+            throw new IOException("Runtime fixado fora da pasta privada autorizada.");
+        }
+        Validation validation = validate(home, javaMajor, true);
+        if (!validation.problems.isEmpty() || validation.fingerprint == null
+                || !constantTimeHexEquals(expectedFingerprint, validation.fingerprint)) {
+            throw new IOException("Runtime fixado mudou ou não passou na revalidação completa.");
+        }
+        trustedFingerprints.put(runtimeId, validation.fingerprint);
+        trustedArchiveDigests.put(runtimeId, source.sha256.toLowerCase(Locale.ROOT));
+        Entry entry = new Entry(runtimeId, home, javaMajor,
+                source.sha256.toLowerCase(Locale.ROOT), true, validation.compatible,
+                validation.problems, validation.fingerprint);
+        entries.put(runtimeId, entry);
+        return entry;
+    }
+
+    private static boolean constantTimeHexEquals(String left, String right) {
+        if (left == null || right == null || left.length() != right.length()) return false;
+        int difference = 0;
+        for (int i = 0; i < left.length(); i++) difference |= left.charAt(i) ^ right.charAt(i);
+        return difference == 0;
+    }
+
+    /**
      * Returns a freshly revalidated candidate. This is not a promise that ART/Linux or a game
      * launcher can execute it; a compatible Android JNI/process adapter is still required.
      */
@@ -403,6 +445,9 @@ public final class RuntimeRegistry {
         }
         /** Always false: this catalog does not execute or load an Android JNI launcher. */
         public boolean isLaunchable() { return false; }
+        String verifiedTreeFingerprint() {
+            return validatedForUse ? treeFingerprint : null;
+        }
         String fingerprintForTestsAndInternalUse() { return treeFingerprint; }
     }
 
