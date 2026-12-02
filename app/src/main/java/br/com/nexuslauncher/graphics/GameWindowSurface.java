@@ -1,6 +1,7 @@
 package br.com.nexuslauncher.graphics;
 
 import android.content.Context;
+import android.graphics.PixelFormat;
 import android.opengl.EGL14;
 import android.opengl.EGLSurface;
 import android.opengl.GLES20;
@@ -37,6 +38,7 @@ public final class GameWindowSurface extends SurfaceView implements SurfaceHolde
     private final HandlerThread renderThread;
     private final Handler renderHandler;
     private final Listener listener;
+    private final GameInputController inputController;
     private final CountDownLatch releaseComplete = new CountDownLatch(1);
     private volatile boolean released;
 
@@ -50,10 +52,35 @@ public final class GameWindowSurface extends SurfaceView implements SurfaceHolde
     public GameWindowSurface(Context context, Listener listener) {
         super(context);
         this.listener = listener;
+        this.inputController = new GameInputController();
+        this.inputController.attach(this);
         renderThread = new HandlerThread("nexus-gl-render");
         renderThread.start();
         renderHandler = new Handler(renderThread.getLooper());
+        getHolder().setFormat(PixelFormat.RGBA_8888);
         getHolder().addCallback(this);
+    }
+
+    /** Drain normalized Android input on the future Minecraft/LWJGL game thread. */
+    public int drainGameInput(GameInputQueue.EventConsumer consumer, int maxEvents) {
+        return inputController.drainTo(consumer, maxEvents);
+    }
+
+    /** Forward gamepad keys from a host Activity dispatchKeyEvent override. */
+    public boolean onGamepadKey(int deviceId, int keyCode, android.view.KeyEvent event) {
+        return inputController.onGamepadKey(deviceId, keyCode, event);
+    }
+
+    /** Release held input before the game session or surface is destroyed. */
+    public void resetGameInput() {
+        inputController.reset();
+    }
+
+    @Override
+    protected void onWindowFocusChanged(boolean hasWindowFocus) {
+        super.onWindowFocusChanged(hasWindowFocus);
+        if (hasWindowFocus && !released) requestFocus();
+        else if (!hasWindowFocus) inputController.reset();
     }
 
     /** Updates the diagnostic clear color; safe from any thread. */
@@ -74,6 +101,7 @@ public final class GameWindowSurface extends SurfaceView implements SurfaceHolde
         synchronized (this) {
             if (released || states.state() == EglSurfaceStateMachine.State.RELEASED
                     || states.state() == EglSurfaceStateMachine.State.SURFACE_AVAILABLE) return;
+            requestFocus();
             states.surfaceCreated();
             if (!renderHandler.post(new Runnable() { @Override public void run() { prepareEgl(); } })) {
                 states.surfaceDestroyed();
@@ -92,6 +120,7 @@ public final class GameWindowSurface extends SurfaceView implements SurfaceHolde
 
     @Override
     public void surfaceDestroyed(SurfaceHolder holder) {
+        inputController.reset();
         // Android invalidates the Surface on return. Wait for the EGL owner,
         // unless its looper has already stopped; rejected posts are never awaited.
         boolean completed = runOnRenderThreadAndWait(new Runnable() {
@@ -127,6 +156,7 @@ public final class GameWindowSurface extends SurfaceView implements SurfaceHolde
             return;
         }
 
+        inputController.reset();
         try {
             runOnRenderThreadAndWait(new Runnable() {
                 @Override public void run() { teardownEgl(); }
