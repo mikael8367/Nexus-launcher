@@ -149,7 +149,7 @@ public final class PinnedPojavRuntimeInstaller {
                 if (status != HttpURLConnection.HTTP_OK) {
                     throw new IOException("Download do Java " + major + " falhou (HTTP " + status + ").");
                 }
-                long declared = connection.getContentLengthLong();
+                long declared = connection.getContentLength();
                 if (declared > MAX_SOURCE_ZIP_BYTES) throw new IOException("Pacote Java excede o limite permitido.");
                 MessageDigest digest = sha256();
                 long total = 0;
