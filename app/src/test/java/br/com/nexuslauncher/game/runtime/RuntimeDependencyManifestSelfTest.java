@@ -114,7 +114,7 @@ public final class RuntimeDependencyManifestSelfTest {
         RuntimeDependencyManifest parsed = RuntimeDependencyManifest.parse(valid);
         check(parsed.files.size() == 1 && parsed.javaMajor == 17, "strict manifest parses");
         RuntimeDependencyManifest java25 = RuntimeDependencyManifest.parse(
-                valid.replace("java-17-arm64-test", "java-25-arm64-test").replace("\\t17\\n", "\\t25\\n"));
+                valid.replace("java-17-arm64-test", "java-25-arm64-test").replace("\t17\n", "\t25\n"));
         check(java25.javaMajor == 25, "Java 25 manifest major accepted");
         expectParseFailure(valid + "file\topenjdk\tbin/java\t" + hash("same") + "\n", "duplicate path rejected");
         expectParseFailure(valid.replace("bin/java", "../java"), "traversal rejected");
