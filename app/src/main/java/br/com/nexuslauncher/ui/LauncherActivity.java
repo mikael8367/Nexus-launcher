@@ -1171,6 +1171,15 @@ public final class LauncherActivity extends Activity {
     }
 
     private void showRuntimePreferenceDialog() {
+        if (!runtimeScanComplete && !runtimeScanInProgress) {
+            refreshRuntimeDiagnostics();
+            Toast.makeText(this, "Atualizando a lista de runtimes. Abra esta opção novamente quando a verificação terminar.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (runtimeScanInProgress) {
+            Toast.makeText(this, "Aguarde a verificação dos runtimes terminar.", Toast.LENGTH_SHORT).show();
+            return;
+        }
         final List<String> ids = new ArrayList<>();
         final List<String> labels = new ArrayList<>();
         ids.add("auto");
