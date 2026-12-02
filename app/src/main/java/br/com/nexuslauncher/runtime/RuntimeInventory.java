@@ -13,6 +13,7 @@ public final class RuntimeInventory {
         entries.add(new Entry("java-8-arm64", "Java 8 ARM64 runtime"));
         entries.add(new Entry("java-17-arm64", "Java 17 ARM64 runtime"));
         entries.add(new Entry("java-21-arm64", "Java 21 ARM64 runtime"));
+        entries.add(new Entry("java-25-arm64", "Java 25 ARM64 runtime (experimental)"));
         entries.add(new Entry("lwjgl-2", "LWJGL 2"));
         entries.add(new Entry("lwjgl-3", "LWJGL 3"));
         entries.add(new Entry("glfw", "GLFW"));
