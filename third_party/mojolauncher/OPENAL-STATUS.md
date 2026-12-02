@@ -1,27 +1,24 @@
-# OpenAL: integração independente em andamento
+# OpenAL: integração Android em estágio experimental
 
-O AAR e o binário do wrapper MojoLauncher continuam fora da redistribuição.
-A auditoria em `third_party/openal/REDISTRIBUTION-AUDIT.md` identificou
-incertezas de licença sobre o wrapper e a combinação OpenAL Soft/Oboe; este
-projeto não copia nem utiliza esses artefatos.
+## Implementado nesta branch
 
-## Implementação Nexus
+- OpenAL Soft 1.24.3 é baixado e compilado pelo CMake a partir do commit fixo
+  `dc7d7054a5b4f3bec1dc23a42fd616a0847af948`.
+- Backend OpenSL ES habilitado; Oboe desabilitado.
+- `libopenal.so` é produzido como biblioteca nativa ARM64 junto ao app.
+- `OpenALRuntime` tenta carregar a biblioteca antes da chamada experimental
+  JLI e possui smoke test JNI que abre e fecha o dispositivo OpenAL padrão.
+- Licenças do OpenAL Soft, PFFFT e fmt estão preservadas em
+  `third_party/licenses/` e `app/src/main/assets/licenses/`.
+- CI compila Java/C++ sem gerar APK e verifica ELF ARM64, símbolos OpenAL,
+  presença da string do backend OpenSL ES e símbolo JNI do teste de dispositivo.
 
-- O projeto compila OpenAL Soft 1.24.3 do commit fixado `dc7d7054a5b4f3bec1dc23a42fd616a0847af948` (tag upstream `1.24.3`).
-- Backend OpenSL ES habilitado e obrigatório.
-- Backend Oboe desabilitado.
-- O target CMake `OpenAL` é integrado ao build nativo Android para empacotar
-  `libopenal.so` em ARM64 junto com o aplicativo.
-- `scripts/build-openal-android-arm64.sh` também oferece build isolado
-  reproduzível por tag para CI/diagnóstico e valida ELF64 AArch64.
-- `LaunchInvocationPreparer` inclui o diretório de bibliotecas nativas do app
-  em `java.library.path`, além dos natives da instância.
-- `AndroidJliLaunchService` tenta carregar OpenAL no processo dedicado e
-  registra aviso se a biblioteca não estiver disponível.
+## Limites ainda não resolvidos
 
-## Limitações ainda abertas
+- O smoke test só abre e fecha o dispositivo; não reproduz áudio.
+- O binding OpenAL do LWJGL ainda não foi ligado ao OpenAL Soft do aplicativo.
+- Não foi testado áudio dentro do Minecraft em aparelho Android real.
+- O fluxo JLI segue experimental e não está conectado ao botão Jogar.
 
-Carregar a biblioteca não prova que o binding OpenAL do LWJGL 2 resolve todos
-os símbolos nem que o dispositivo reproduz áudio corretamente. Ainda é
-necessário validar o carregamento pelo JVM HotSpot e reprodução em aparelho
-Android físico. Não afirmar áudio funcional até esse teste.
+Não declarar áudio do Minecraft funcional até que o binding LWJGL consiga criar
+contexto, fonte e buffer e reproduza áudio em dispositivo Android real.
