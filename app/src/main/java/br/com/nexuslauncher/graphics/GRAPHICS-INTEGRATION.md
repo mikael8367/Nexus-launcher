@@ -1,66 +1,34 @@
-# Integracao grafica (fase de fundacao)
+# Integração gráfica e de áudio (fundação Android)
 
-Estado documentado em dezembro de 2026. Este modulo entrega a fundacao real da
-camada grafica descrita no README ("Graficos, audio e entrada"), com limites
-honestos: nada aqui renderiza Minecraft e nada aqui esta conectado a uma JVM.
+Estado documentado em dezembro de 2026. Esta camada fornece componentes reais de EGL, probes nativos, OpenAL Soft e entrada Android normalizada. **Ela ainda não renderiza Minecraft e não está conectada ao loop da JVM/LWJGL.**
 
-## O que esta implementado
+## O que está implementado
 
-- EglSurfaceStateMachine: regras puras do ciclo de vida da superficie
-  (IDLE, SURFACE_AVAILABLE, EGL_READY, RENDERING, PAUSED, RELEASED),
-  host-testable e sem classes Android.
-- EglCore: gerenciamento real de EGL via EGL14. Inicializa o display, escolhe
-  configuracao RGB8/depth 24 renderizavel em OpenGL ES 2, cria o contexto,
-  cria superficie de janela a partir de um Surface Android, faz makeCurrent,
-  faz swap e encerra tudo corretamente. Reporta os bits de client API
-  (ES2/ES3) da configuracao escolhida.
-- GameWindowSurface: SurfaceView com thread de render dedicada
-  (nexus-gl-render) que e a unica dona do contexto EGL. Ciclo de vida completo
-  (created/changed/destroyed/pause/resume), frame de diagnostico (clear + swap)
-  que prova o caminho display-config-contexto-superficie-swap em dispositivo
-  real, e desbloqueio sincronizado no surfaceDestroyed.
-- Gl4esProbeBridge + graphics_gl4es_probe.cpp: carrega a libgl4es_114.so
-  empacotada via dlopen e verifica, por dlsym + dladdr + inode, quais pontos
-  de entrada OpenGL obrigatorios ela exporta. Nenhuma funcao GL e chamada:
-  chamar desktop-GL sem contexto EGL corrente e comportamento indefinido.
-- GraphicsPreflight: avaliador host-testable de bloqueios (ABI arm64, presenca
-  da lib, client API ES2, configuracao renderizavel, superficie disponivel),
-  no mesmo estilo dos prefights do pacote runtime.
-- Self-tests host (JDK 8) para a maquina de estados e o preflight, incluidos
-  em scripts/run-jdk8-self-tests.sh.
+- **EglSurfaceStateMachine:** regras puras do ciclo de vida da superfície, testáveis no host sem Android.
+- **EglCore:** inicialização EGL14, seleção de configuração RGB8/depth, contexto OpenGL ES 2, superfície de janela, makeCurrent, swap e encerramento. O bit ES3 é consultado sem depender de constantes ausentes em versões antigas do wrapper Android.
+- **GameWindowSurface:** SurfaceView de diagnóstico opt-in na aba Configurações > Diagnóstico gráfico. Possui thread de render dedicada, ciclo de vida sincronizado e quadro de teste clear/swap. A tela não é uma janela do Minecraft.
+- **Entrada Android:** GameInputController é conectado à superfície de diagnóstico e normaliza toque, teclado e gamepad numa fila. O método drainGameInput() está disponível, mas o backend GLFW/LWJGL ainda não consome essa fila.
+- **GL4ES:** Gl4esProbeBridge e graphics_gl4es_probe.cpp verificam a biblioteca empacotada por dlopen, dlsym, dladdr e inode. O probe não chama funções GL nem comprova renderização do jogo.
+- **Áudio:** OpenAL Soft 1.24.3 é compilado para ARM64 com backend OpenSL ES. OpenALRuntime e o probe JNI implementam carregamento e teste nativo de abrir/fechar dispositivo. O serviço JLI contém essa verificação, mas o fluxo normal permanece bloqueado antes do JLI até a validação das dependências nativas; portanto, o teste ainda não foi confirmado numa inicialização real do Minecraft.
+- **GraphicsPreflight:** verifica pré-condições como ABI ARM64, biblioteca presente, client API ES2, configuração renderizável e superfície disponível.
+- **Testes:** testes host JDK 8 para EGL state machine, preflight, fila de entrada e render thread. O workflow Android também compila Java e CMake e verifica os símbolos JNI/OpenAL ARM64.
 
-## O que AINDA falta (e por que)
+## O que ainda falta para iniciar Minecraft
 
-- Integracao com a JVM: o contexto EGL e criado na thread nexus-gl-render;
-  quando a JVM existir, o thread que executa o loop do jogo precisara receber
-  makeCurrent desse contexto (mesma thread) antes de qualquer chamada GL.
-- Janela do Minecraft: o jogo usa GLFW via LWJGL. E necessario substituir ou
-  adaptar essa camada (janela, eventos, ciclo de vida) para Android, seguindo
-  a referencia do MojoLauncher preservada em third_party.
-- Chamadas OpenGL do jogo: o GL4ES traduz desktop-GL para GLES, mas ainda nao
-  ha linkage entre a JVM/LWJGL e a libgl4es_114.so.
-- Diagnostico na interface: GameWindowSurface ainda nao e instanciado pela
-  LauncherActivity; o proximo passo natural e uma entrada de diagnostico
-  grafico na aba de configuracoes.
+1. Conectar a thread da JVM ao contexto EGL e garantir que makeCurrent ocorra na mesma thread que executa o loop do jogo.
+2. Implementar/adaptar a janela GLFW para Android e conectar os eventos Android ao backend real do LWJGL.
+3. Fazer o LWJGL chamar GL4ES no contexto EGL correto; o probe atual só verifica símbolos.
+4. Conectar o binding OpenAL do LWJGL ao OpenAL Soft e validar áudio dentro do Minecraft.
+5. Empacotar e validar todas as bibliotecas nativas requeridas pelo jogo. O AndroidNativeLaunchGate mantém o fluxo JLI em modo fail-closed enquanto isso não estiver comprovado.
 
-## Papel do GL4ES e alcance por versao
+## Limites e compatibilidade
 
-O GL4ES permite traduzir chamadas OpenGL (ate aproximadamente GL 2.1) para
-OpenGL ES em dispositivos moveis. Na pratica isso cobre Minecraft ate a 1.16.5
-(que roda com o runtime Java 8 inspecionado no projeto). Versoes 1.17+ exigem
-GL 3.2 e uma estrategia diferente (por exemplo Zink sobre Vulkan), fora do
-escopo desta fase e coerente com os runtimes Java 17/21 apenas preservados.
+GL4ES é uma rota para chamadas OpenGL até aproximadamente 2.1, adequada como alvo para versões antigas do Minecraft. Versões que exigem OpenGL 3.2+ precisam de uma estratégia moderna separada, como Zink/Vulkan, ainda não integrada.
 
-## Como validar
+Os runtimes Java 8, 17, 21 e 25 são reconhecidos pela infraestrutura de metadados/validação, mas **não estão embutidos no APK**. A presença de um runtime ou de uma biblioteca nativa não é, por si só, prova de que o Minecraft inicia.
 
-- Host: sh scripts/run-jdk8-self-tests.sh (inclui os novos testes).
-- Dispositivo: compilar o APK debug via workflow manual e exercitar o
-  GameWindowSurface. Sem dispositivo real, nada aqui e declarado funcional.
+## Validação
 
-## Proximos passos
-
-1. Wire de diagnostico grafico na aba de configuracoes da LauncherActivity.
-2. Definir a estrategia de janela (LWJGL substituido por implementacao
-   GLFW-like Android, reaproveitando a referencia do MojoLauncher).
-3. Vincular makeCurrent ao thread da JVM futura, com pre-flights obrigatorios.
-4. Decidir renderer por faixa de versao (gl4es ate 1.16.5; Zink para 1.17+).
+- Host: sh scripts/run-jdk8-self-tests.sh
+- Host de runtime/segurança: scripts/test-runtime-preflight-host.sh, scripts/test-runtime-manifest-host.sh, scripts/test-runtime-package-metadata-host.sh, scripts/test-native-library-archive-extractor-host.sh e scripts/test-android-native-dependency-validator-host.sh
+- Android: workflow de verificação compila Java e bibliotecas nativas ARM64 sem gerar APK. A validação em aparelho real ainda é necessária.
