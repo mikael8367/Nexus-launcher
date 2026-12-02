@@ -80,6 +80,27 @@ public final class RuntimeManager implements AutoCloseable {
         });
     }
 
+    /**
+     * Downloads one official Mojo/Pojav Android ARM64 runtime from its pinned upstream archive,
+     * verifies the complete ZIP digest, stages the TAR.XZ pair safely and registers the result for
+     * this process. This still does not establish that Android can launch the JVM.
+     */
+    public Operation installPinnedPojavAsync(final int javaMajor,
+            final PinnedPojavRuntimeInstaller.Listener progressListener,
+            Executor callbackExecutor, Callback<RuntimeRegistry.Entry> callback) {
+        return submit(callbackExecutor, callback, new Work<RuntimeRegistry.Entry>() {
+            @Override public RuntimeRegistry.Entry run(final Operation operation) throws Exception {
+                VerifiedRuntimeInstaller.InstallResult installed = PinnedPojavRuntimeInstaller.install(
+                        javaMajor, registryRoot(), new PinnedPojavRuntimeInstaller.Cancellation() {
+                            @Override public boolean isCancelled() { return operation.isCancelled(); }
+                        }, progressListener);
+                // The installer checks cancellation before its atomic commit. Always register a
+                // successful commit so it cannot be left on disk but unusable in this session.
+                return registry.registerVerified(installed);
+            }
+        });
+    }
+
     private File registryRoot() { return registry.installDirectory(); }
 
     private <T> Operation submit(final Executor callbackExecutor, final Callback<T> callback,
