@@ -24,6 +24,7 @@ public final class RuntimeRegistrySelfTest {
 
     public static void main(String[] args) throws Exception {
         testDiscoverySelectionAndVersionGates();
+        testJava8ClientJvmLayout();
         testTamperingAndPermissions();
         testReleaseSizeLimits();
         testElfHeaderValidation();
@@ -63,6 +64,28 @@ public final class RuntimeRegistrySelfTest {
                 check(added.javaMajor == major && registry.select(id, major).validatedForUse, "Java " + major + " parsing and selection");
             }
             check(new RuntimeRegistry(root, 22, false).discover().get(0).deviceCompatible == false, "API/ABI reflected in discovery");
+        } finally { deleteTree(root); }
+    }
+
+    private static void testJava8ClientJvmLayout() throws Exception {
+        File root = temp("java8-client-layout");
+        try {
+            String id = "java-8-client-layout";
+            File home = makeRuntime(root, id, 8);
+            File oldJvm = new File(home, "lib/server/libjvm.so");
+            File clientJvm = new File(home, "lib/aarch64/client/libjvm.so");
+            File parent = clientJvm.getParentFile();
+            if (!parent.mkdirs() || !oldJvm.renameTo(clientJvm)) {
+                throw new IOException("Could not stage Java 8 ARM64 client JVM layout");
+            }
+            File oldServer = oldJvm.getParentFile();
+            if (oldServer.exists() && !oldServer.delete()) throw new IOException("Could not remove empty server directory");
+            RuntimeRegistry registry = new RuntimeRegistry(root, 35, true);
+            RuntimeRegistry.Entry registered = registry.registerVerified(result(id, home, 8));
+            check(registered.javaMajor == 8, "Java 8 client layout registers");
+            check(clientJvm.getCanonicalPath().equals(registered.getJvmLibraryPath()),
+                    "Java 8 client layout path is returned for launch preflight");
+            check(registry.select(id, 8).validatedForUse, "Java 8 client layout remains validated");
         } finally { deleteTree(root); }
     }
 
