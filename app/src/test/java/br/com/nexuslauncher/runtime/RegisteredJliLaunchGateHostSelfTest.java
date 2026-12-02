@@ -241,7 +241,7 @@ public final class RegisteredJliLaunchGateHostSelfTest {
     }
 
     private static String version(int major) {
-        return major == 8 ? "1.8.0_402" : major == 17 ? "17.0.10" : "21.0.2";
+        return major == 8 ? "1.8.0_402" : major == 17 ? "17.0.10" : major == 21 ? "21.0.2" : "25.0.1";
     }
 
     private static byte[] elf(int type, int machine) {
