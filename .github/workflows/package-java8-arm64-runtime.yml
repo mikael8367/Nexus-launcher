@@ -3,7 +3,7 @@ name: Package Java 8 17 21 and 25 ARM64 Android runtimes
 on:
   push:
     branches:
-      - feature/java8-arm64-runtime-only
+      - main
   workflow_dispatch:
 
 permissions:
