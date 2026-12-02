@@ -71,8 +71,8 @@ import java.util.concurrent.Executors;
 public final class LauncherActivity extends Activity {
     private static final String PREFS = "nexus_launcher_preferences";
     // Keep this list aligned with the loaders actually exposed by CatalogClient.
-    private static final String[] LOADER_IDS = {"fabric", "quilt", "forge", "neoforge"};
-    private static final String[] LOADER_LABELS = {"Fabric", "Quilt", "Forge", "NeoForge"};
+    private static final String[] LOADER_IDS = {"fabric", "quilt", "forge", "neoforge", "optifine"};
+    private static final String[] LOADER_LABELS = {"Fabric", "Quilt", "Forge", "NeoForge", "OptiFine"};
     private static final VersionCatalogFilter.Category[] VERSION_FILTER_CATEGORIES = {
             VersionCatalogFilter.Category.ALL, VersionCatalogFilter.Category.RELEASE,
             VersionCatalogFilter.Category.SNAPSHOT, VersionCatalogFilter.Category.BETA,
@@ -553,8 +553,14 @@ public final class LauncherActivity extends Activity {
         pick.setOnClickListener(v -> chooseLoaderVersion());
         box.addView(pick, matchWrap());
         addText(box, loadingLoaderVersions ? "Consultando catálogo…" : loaderMessage(), 12, MUTED, false);
-        downloadLoaderButton = actionButton(downloadBusy ? "Download em andamento…" : "Baixar loader selecionado");
-        downloadLoaderButton.setOnClickListener(v -> confirmLoaderDownload());
+        downloadLoaderButton = actionButton("Baixar loader selecionado");
+        if ("optifine".equals(selectedLoader)) {
+            downloadLoaderButton.setText("Instalação do OptiFine em integração");
+            downloadLoaderButton.setEnabled(false);
+        } else {
+            downloadLoaderButton.setEnabled(!downloadBusy);
+            downloadLoaderButton.setOnClickListener(v -> confirmLoaderDownload());
+        }
         box.addView(downloadLoaderButton, margin(matchWrap(), 0, 8, 0, 0));
         loaderDownloadStatusView = text(loaderDownloadMessage, 11, MUTED, false);
         loaderDownloadStatusView.setMaxLines(4);
@@ -568,8 +574,8 @@ public final class LauncherActivity extends Activity {
         }
         addSpacer(col, 4);
         LinearLayout note = card(col);
-        addText(note, "Baixar não instala nem habilita o loader", 14, WHITE, true);
-        addText(note, "Fabric/Quilt salvam o perfil preparado e bibliotecas. Forge/NeoForge apenas baixam o instalador, sem executá-lo. Nenhum loader funciona no jogo até uma integração posterior. O download pode consumir dados móveis e armazenamento; confirme antes de iniciar.", 12, MUTED, false);
+        addText(note, "Estado da integração", 14, WHITE, true);
+        addText(note, "Fabric/Quilt apenas preparam metadados e bibliotecas; Forge/NeoForge apenas baixam o instalador. OptiFine já aparece no catálogo oficial para Minecraft 1.12.2, mas a instalação do cliente patchado ainda não está implementada. Nenhum desses loaders está habilitado para iniciar o jogo nesta etapa.", 12, MUTED, false);
     }
 
     private void drawMods() {
