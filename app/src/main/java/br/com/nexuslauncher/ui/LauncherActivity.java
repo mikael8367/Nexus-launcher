@@ -186,6 +186,8 @@ public final class LauncherActivity extends Activity {
     private int page = 0;
     private boolean animations = true;
     private boolean keepAwake = false;
+    private String selectedRuntimeId = "auto";
+    private String selectedRendererId = "auto";
     private boolean loadingVersions = false;
     private boolean loadingLoaderVersions = false;
     private boolean loaderVersionPickerPending = false;
@@ -249,6 +251,8 @@ public final class LauncherActivity extends Activity {
         selectedLoaderVersion = safeText(p.getString("loader_version", ""));
         animations = p.getBoolean("animations", true);
         keepAwake = p.getBoolean("keep_awake", false);
+        selectedRuntimeId = normalizeRuntimePreference(p.getString("runtime_id", "auto"));
+        selectedRendererId = normalizeRendererPreference(p.getString("renderer_id", "auto"));
         applyKeepAwake();
     }
 
@@ -259,6 +263,8 @@ public final class LauncherActivity extends Activity {
                 .putString("loader_version", selectedLoaderVersion)
                 .putBoolean("animations", animations)
                 .putBoolean("keep_awake", keepAwake)
+                .putString("runtime_id", normalizeRuntimePreference(selectedRuntimeId))
+                .putString("renderer_id", normalizeRendererPreference(selectedRendererId))
                 .apply();
     }
 
@@ -1109,6 +1115,7 @@ public final class LauncherActivity extends Activity {
             savePreferences();
         });
         box.addView(awake, margin(matchWrap(), 0, 5, 0, 0));
+        addRuntimeAndRendererSelection(col);
         addRuntimeDiagnostics(col);
         LinearLayout setupCard = card(col);
         addText(setupCard, "PREPARAÇÃO INICIAL", 14, WHITE, true);
@@ -1131,6 +1138,104 @@ public final class LauncherActivity extends Activity {
         LinearLayout about = card(col);
         addText(about, "Nexus Launcher · 0.1.0", 14, WHITE, true);
         addText(about, "A instalação e validação dos runtimes Android ARM64 está em desenvolvimento. A ponte completa de JVM, renderizadores, áudio e janela ainda não está validada para iniciar Minecraft.", 12, MUTED, false);
+    }
+
+    private void addRuntimeAndRendererSelection(LinearLayout parent) {
+        LinearLayout box = card(parent);
+        addText(box, "RUNTIME E RENDERIZADOR", 15, WHITE, true);
+        addText(box, "Escolha o Java preferido e o backend gráfico desejado. O runtime escolhido só será usado se estiver autenticado, compatível e corresponder à versão Java exigida pelo Minecraft.", 11, MUTED, false);
+
+        NexusActionButton runtimeChoice = quietButton(runtimePreferenceLabel());
+        runtimeChoice.setOnClickListener(v -> showRuntimePreferenceDialog());
+        box.addView(runtimeChoice, margin(matchWrap(), 0, 7, 0, 0));
+
+        NexusActionButton rendererChoice = quietButton(rendererPreferenceLabel());
+        rendererChoice.setOnClickListener(v -> showRendererPreferenceDialog());
+        box.addView(rendererChoice, margin(matchWrap(), 0, 5, 0, 0));
+
+        addText(box, "A escolha do renderizador fica salva como preferência, mas ainda não é aplicada ao processo do Minecraft: a ponte real de LTW, Zink, MobileGlues e Holy GL4ES está em integração. Não será exibido como ativo até existir validação real.", 10, MUTED, false);
+    }
+
+    private String runtimePreferenceLabel() {
+        if ("auto".equals(selectedRuntimeId)) return "Runtime Java: Automático (recomendado)";
+        for (RuntimeRegistry.Entry entry : runtimeEntries) {
+            if (entry != null && selectedRuntimeId.equals(entry.id)) {
+                return "Runtime Java: Java " + entry.javaMajor + " · " + entry.id;
+            }
+        }
+        return "Runtime Java: Selecionado, aguardando diagnóstico";
+    }
+
+    private String rendererPreferenceLabel() {
+        return "Renderizador preferido: " + rendererLabel(selectedRendererId);
+    }
+
+    private void showRuntimePreferenceDialog() {
+        final List<String> ids = new ArrayList<>();
+        final List<String> labels = new ArrayList<>();
+        ids.add("auto");
+        labels.add("Automático — escolher runtime verificado conforme a versão do Minecraft");
+        for (RuntimeRegistry.Entry entry : runtimeEntries) {
+            if (entry == null || !entry.validatedForUse || !entry.deviceCompatible) continue;
+            ids.add(entry.id);
+            labels.add("Java " + entry.javaMajor + " — " + entry.id);
+        }
+        if (ids.size() == 1) {
+            showStyledDialog(new AlertDialog.Builder(this)
+                    .setTitle("Runtime Java")
+                    .setMessage("Nenhum runtime autenticado e compatível foi encontrado. Use Atualizar diagnóstico e conclua a instalação antes de selecionar um Java específico.")
+                    .setPositiveButton("Entendi", null).create());
+            return;
+        }
+        int selected = Math.max(0, ids.indexOf(selectedRuntimeId));
+        new AlertDialog.Builder(this).setTitle("Selecionar runtime Java")
+                .setSingleChoiceItems(labels.toArray(new String[0]), selected, (dialog, which) -> {
+                    selectedRuntimeId = ids.get(which);
+                    savePreferences();
+                    dialog.dismiss();
+                    drawSettings();
+                }).setNegativeButton("Cancelar", null).show();
+    }
+
+    private void showRendererPreferenceDialog() {
+        final String[] ids = {"auto", "holy_gl4es", "ltw", "zink", "mobileglues"};
+        final String[] labels = {
+                "Automático (sem backend fixado)",
+                "Holy GL4ES",
+                "LTW — Large Thin Wrapper",
+                "Zink (Vulkan/Mesa)",
+                "MobileGlues"
+        };
+        int selected = 0;
+        for (int i = 0; i < ids.length; i++) if (ids[i].equals(selectedRendererId)) selected = i;
+        new AlertDialog.Builder(this).setTitle("Selecionar renderizador preferido")
+                .setSingleChoiceItems(labels, selected, (dialog, which) -> {
+                    selectedRendererId = ids[which];
+                    savePreferences();
+                    dialog.dismiss();
+                    drawSettings();
+                    Toast.makeText(this, "Preferência salva. A ativação no Minecraft depende da integração do backend.", Toast.LENGTH_LONG).show();
+                }).setNegativeButton("Cancelar", null).show();
+    }
+
+    private static String rendererLabel(String id) {
+        if ("holy_gl4es".equals(id)) return "Holy GL4ES";
+        if ("ltw".equals(id)) return "LTW";
+        if ("zink".equals(id)) return "Zink";
+        if ("mobileglues".equals(id)) return "MobileGlues";
+        return "Automático";
+    }
+
+    private static String normalizeRuntimePreference(String value) {
+        if (value == null || "auto".equals(value)) return "auto";
+        if (value.matches("nexus-pojav-java-(8|17|21|25)-arm64-v1")) return value;
+        return "auto";
+    }
+
+    private static String normalizeRendererPreference(String value) {
+        if ("holy_gl4es".equals(value) || "ltw".equals(value)
+                || "zink".equals(value) || "mobileglues".equals(value)) return value;
+        return "auto";
     }
 
     private void addRuntimeDiagnostics(LinearLayout parent) {
