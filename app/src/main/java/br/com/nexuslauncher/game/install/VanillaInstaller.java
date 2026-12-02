@@ -158,17 +158,27 @@ public final class VanillaInstaller {
             selected++;
             JSONObject dls = lib.optJSONObject("downloads");
             JSONObject artifact = dls == null ? null : dls.optJSONObject("artifact");
-            if (artifact == null) artifact = mavenArtifact(lib);
+            boolean legacyMavenMetadata = artifact == null;
+            if (legacyMavenMetadata) artifact = mavenArtifact(lib);
             String libraryName = lib.optString("name", String.valueOf(i));
             if (artifact != null && !isNativeArtifact(libraryName, artifact)) {
-                long artifactSize = requiredSize(artifact, "library " + libraryName);
-                if (artifactSize > MAX_LIBRARY || artifactSize > MAX_TOTAL_LIBRARIES - totalLibraryBytes)
-                    throw new IOException("Library downloads exceed configured byte limits");
-                requiredHash(artifact.optString("sha1", null), "library " + libraryName);
-                totalLibraryBytes += artifactSize;
+                // Older Mojang version manifests provide only Maven coordinates and a repository
+                // URL for some libraries. Those records legitimately omit size and SHA-1.
+                long artifactSize = optionalSize(artifact, "library " + libraryName);
+                if (artifactSize >= 0) {
+                    if (artifactSize > MAX_LIBRARY
+                            || artifactSize > MAX_TOTAL_LIBRARIES - totalLibraryBytes)
+                        throw new IOException("Library downloads exceed configured byte limits");
+                    totalLibraryBytes += artifactSize;
+                }
+                String sha1 = optionalHash(artifact.optString("sha1", null),
+                        "library " + libraryName);
+                if (!legacyMavenMetadata && sha1 == null)
+                    throw new IOException("Missing or invalid SHA-1 for library " + libraryName);
             }
         }
         int done = 0;
+        long downloadedLibraryBytes = 0;
         List<String> installed = new ArrayList<String>();
         List<String> natives = new ArrayList<String>();
         for (int i = 0; i < libraries.length(); i++) {
@@ -178,15 +188,26 @@ public final class VanillaInstaller {
             String name = lib.optString("name", "library-" + i);
             JSONObject dls = lib.optJSONObject("downloads");
             JSONObject artifact = dls == null ? null : dls.optJSONObject("artifact");
-            if (artifact == null) artifact = mavenArtifact(lib);
+            boolean legacyMavenMetadata = artifact == null;
+            if (legacyMavenMetadata) artifact = mavenArtifact(lib);
             if (artifact != null && !isNativeArtifact(name, artifact)) {
                 String path = artifact.optString("path", "");
                 String url = requiredUrl(artifact.optString("url", null), "library " + name);
-                long size = requiredSize(artifact, "library " + name);
-                String sha1 = requiredHash(artifact.optString("sha1", null), "library " + name);
+                long size = optionalSize(artifact, "library " + name);
+                String sha1 = optionalHash(artifact.optString("sha1", null), "library " + name);
+                if (!legacyMavenMetadata && sha1 == null)
+                    throw new IOException("Missing or invalid SHA-1 for library " + name);
                 if (path.length() == 0) throw new IOException("Library has no artifact path: " + name);
-                downloader.download("libraries/" + path, new URL(url), size, MAX_LIBRARY,
-                        sha1, null, token);
+                long remaining = MAX_TOTAL_LIBRARIES - downloadedLibraryBytes;
+                if (remaining <= 0) throw new IOException("Library downloads exceed configured byte limits");
+                long maxDownload = Math.min(MAX_LIBRARY, remaining);
+                if (size > maxDownload)
+                    throw new IOException("Library downloads exceed configured byte limits");
+                LibraryDownloader.DownloadResult result = downloader.download(
+                        "libraries/" + path, new URL(url), size, maxDownload, sha1, null, token);
+                if (result.bytes > remaining)
+                    throw new IOException("Library downloads exceed configured byte limits");
+                downloadedLibraryBytes += result.bytes;
                 installed.add(path);
             } else if (artifact != null || isNativeCoordinate(name)) {
                 natives.add(name + " [native artifact omitted for Android ARM64]");
