@@ -12,9 +12,9 @@ import java.io.InputStream;
  */
 final class MojoXzRuntimeStager {
     static final int MAX_XZ_MEMORY_KIB = 64 * 1024;
-    static final long MAX_COMPRESSED_BYTES = MojoTarRuntimeStager.MAX_EXPANDED_BYTES
-            + ((long) MojoTarRuntimeStager.MAX_ENTRIES * 512L) + 1024L;
-    static final long MAX_DECOMPRESSED_TAR_BYTES = MAX_COMPRESSED_BYTES;
+    // Match the bounded TAR framing budget; XZ can add framing but may not inflate the TAR quota.
+    static final long MAX_COMPRESSED_BYTES = MojoTarRuntimeStager.MAX_TAR_STREAM_BYTES;
+    static final long MAX_DECOMPRESSED_TAR_BYTES = MojoTarRuntimeStager.MAX_TAR_STREAM_BYTES;
 
     private static final Limits DEFAULT_LIMITS = new Limits(MAX_XZ_MEMORY_KIB,
             MAX_COMPRESSED_BYTES, MAX_DECOMPRESSED_TAR_BYTES);

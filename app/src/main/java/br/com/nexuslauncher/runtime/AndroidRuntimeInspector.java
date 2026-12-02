@@ -19,7 +19,7 @@ public final class AndroidRuntimeInspector {
     private static final int ET_DYN = 3;
     private static final int EM_AARCH64 = 183;
     private static final int EV_CURRENT = 1;
-    private static final int ELF_HEADER_BYTES = 24;
+    private static final int ELF_HEADER_BYTES = 64;
 
     private AndroidRuntimeInspector() {
     }
@@ -153,7 +153,8 @@ public final class AndroidRuntimeInspector {
                     || ((header[16] & 0xff) | ((header[17] & 0xff) << 8)) != ET_DYN
                     || ((header[18] & 0xff) | ((header[19] & 0xff) << 8)) != EM_AARCH64
                     || (header[20] & 0xff) != EV_CURRENT || header[21] != 0
-                    || header[22] != 0 || header[23] != 0) {
+                    || header[22] != 0 || header[23] != 0
+                    || ((header[52] & 0xff) | ((header[53] & 0xff) << 8)) != ELF_HEADER_BYTES) {
                 problems.add(label + " não tem cabeçalho ELF64 little-endian AArch64 ET_DYN válido.");
             }
         } catch (IOException e) {

@@ -1,6 +1,7 @@
 package br.com.nexuslauncher.game.runtime;
 
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -13,20 +14,25 @@ import java.util.UUID;
 /**
  * Strict, non-authorizing staging primitive for a pair of already-decompressed Mojo USTAR streams.
  *
- * <p>This deliberately is not an XZ decoder or runtime installer. The caller must not treat a
- * returned stage as authenticated, registered, executable, or launchable. The implementation only
- * accepts ordinary USTAR regular files and directories; links and extension records are rejected.
- * It applies absolute input/entry/expanded-size bounds while reading and never sets execute bits.
- * A future XZ integration must bound decoder output before handing it here and separately bind
- * the exact compressed bytes to an independently authenticated Mojo verification result.</p>
+ * <p>This deliberately is not a runtime installer. The caller must not treat a
+ * returned stage as authenticated, registered, executable, or launchable. The implementation
+ * accepts ordinary USTAR files/directories and materializes safe, ordered file symlinks as regular
+ * copies; directory links and extension records are rejected. It applies absolute input, entry,
+ * expanded-size and copy bounds and never sets execute bits.
+ * {@link MojoXzRuntimeStager} bounds XZ decoding before handing data here; neither layer binds the
+ * exact compressed bytes to an independently authenticated Mojo verification result.</p>
  */
 final class MojoTarRuntimeStager {
     static final long MAX_FILE_BYTES = 256L * 1024L * 1024L;
     static final long MAX_EXPANDED_BYTES = 512L * 1024L * 1024L;
     static final int MAX_ENTRIES = 30000;
+    static final int MAX_FILE_SYMLINKS = 4096;
+    static final long MAX_SYMLINK_COPY_BYTES = 64L * 1024L * 1024L;
     private static final int BLOCK_BYTES = 512;
-    private static final long MAX_TAR_STREAM_BYTES = MAX_EXPANDED_BYTES
-            + ((long) MAX_ENTRIES * BLOCK_BYTES) + 2L * BLOCK_BYTES;
+    // Each TAR member consumes a 512-byte header and up to 511 bytes of zero padding.
+    // Include both per-entry costs so valid archives at the expanded-byte/entry ceilings fit.
+    static final long MAX_TAR_STREAM_BYTES = MAX_EXPANDED_BYTES
+            + ((long) MAX_ENTRIES * 2L * BLOCK_BYTES) + 2L * BLOCK_BYTES;
     private static final int COPY_BUFFER_BYTES = 32768;
 
     private MojoTarRuntimeStager() { }
@@ -35,7 +41,9 @@ final class MojoTarRuntimeStager {
      * Extracts the universal and ARM64 payloads into a newly-created, private staging directory.
      * Streams are caller-owned. The two streams must contain raw USTAR bytes, not TAR.XZ bytes.
      * Repeated directories across the pair are allowed for the expected {@code lib} overlay;
-     * duplicate paths within either archive and all file/link conflicts are rejected.
+     * duplicate paths within either archive and all file/link conflicts are rejected. Relative
+     * file symlinks are materialized as copies only when the target is an earlier regular file
+     * (including an earlier materialized link); forward/dangling links and directory links fail.
      */
     static StagedPair stageUncompressedTarPair(InputStream universalTar, InputStream arm64Tar,
             File privateStagingParent) throws IOException {
@@ -84,8 +92,6 @@ final class MojoTarRuntimeStager {
             if (isZeroBlock(header)) {
                 byte[] second = tar.readBlock();
                 if (!isZeroBlock(second)) throw invalid("TAR termina com apenas um bloco zero.");
-                // TAR writers may pad the final record with additional zero bytes/blocks.
-                // Accept only zero padding, still bounded by MAX_TAR_STREAM_BYTES.
                 int trailing;
                 while ((trailing = tar.readByte()) != -1) {
                     if (trailing != 0) throw invalid("Dados excedentes após o fim do TAR.");
@@ -97,49 +103,79 @@ final class MojoTarRuntimeStager {
             if (!seenInArchive.add(item.path)) throw invalid("TAR contém caminhos duplicados.");
             if (item.size > MAX_FILE_BYTES) throw invalid("Uma entrada TAR excede o limite de tamanho.");
             if (item.directory && item.size != 0) throw invalid("Entrada de diretório TAR contém dados.");
+            if (item.symlink && item.size != 0) throw invalid("Link simbólico TAR não pode conter dados.");
             if (!item.directory && item.path.length() == 0) throw invalid("Arquivo TAR aponta para a raiz.");
-            if (item.size > MAX_EXPANDED_BYTES - budget.expandedBytes) {
-                throw invalid("Conteúdo expandido do TAR excede o limite.");
-            }
-            budget.expandedBytes += item.size;
 
             Boolean prior = paths.get(item.path);
             if (prior != null) {
                 if (!prior.booleanValue() || !item.directory) {
                     throw invalid("Conflito ou duplicata de caminho entre os pacotes TAR.");
                 }
-            } else {
-                paths.put(item.path, Boolean.valueOf(item.directory));
+            }
+
+            File linkSource = null;
+            long linkBytes = 0;
+            if (item.symlink) {
+                if (budget.symlinks >= MAX_FILE_SYMLINKS) throw invalid("O TAR contém links simbólicos demais.");
+                Boolean targetKind = paths.get(item.resolvedLinkTarget);
+                if (targetKind == null || targetKind.booleanValue()) {
+                    throw invalid("Link simbólico TAR deve apontar para um arquivo regular anterior.");
+                }
+                linkSource = new File(stage, item.resolvedLinkTarget);
+                requirePrivatePath(stage, linkSource);
+                if (!linkSource.isFile() || linkSource.length() > MAX_FILE_BYTES) {
+                    throw invalid("Destino do link TAR não é um arquivo regular interno.");
+                }
+                linkBytes = linkSource.length();
+                if (linkBytes > MAX_SYMLINK_COPY_BYTES - budget.symlinkCopyBytes
+                        || linkBytes > MAX_EXPANDED_BYTES - budget.stagedBytes) {
+                    throw invalid("As cópias de links TAR excedem a cota.");
+                }
+            } else if (!item.directory) {
+                if (item.size > MAX_EXPANDED_BYTES - budget.expandedBytes
+                        || item.size > MAX_EXPANDED_BYTES - budget.stagedBytes) {
+                    throw invalid("Conteúdo expandido do TAR excede o limite.");
+                }
+                budget.expandedBytes += item.size;
+                budget.stagedBytes += item.size;
             }
 
             if (item.path.length() > 0) {
-                File output = new File(stage, item.path).getCanonicalFile();
-                if (!isInside(stage, output)) throw invalid("Caminho TAR sai da pasta de staging.");
+                File output = new File(stage, item.path);
+                requirePrivatePath(stage, output);
                 if (item.directory) {
                     if (output.exists()) {
                         if (!output.isDirectory()) throw invalid("Conflito de arquivo/diretório no TAR.");
                     } else if (!output.mkdirs() && !output.isDirectory()) {
                         throw invalid("Não foi possível criar uma pasta do TAR.");
                     }
+                    requirePrivatePath(stage, output);
                 } else {
                     File outputParent = output.getParentFile();
                     if (outputParent == null || (!outputParent.equals(stage) && !isInside(stage, outputParent))) {
                         throw invalid("Pasta pai TAR sai da pasta de staging.");
                     }
+                    requirePrivatePath(stage, outputParent);
                     if (!outputParent.exists() && !outputParent.mkdirs() && !outputParent.isDirectory()) {
                         throw invalid("Não foi possível criar a pasta pai do TAR.");
                     }
-                    if (!outputParent.isDirectory() || output.exists()) {
-                        throw invalid("Conflito de caminho no TAR.");
-                    }
-                    FileOutputStream file = new FileOutputStream(output);
-                    try {
-                        tar.copyExactly(item.size, file, budget);
-                    } finally {
-                        file.close();
+                    requirePrivatePath(stage, outputParent);
+                    if (!outputParent.isDirectory() || output.exists()) throw invalid("Conflito de caminho no TAR.");
+                    if (!output.createNewFile()) throw invalid("Não foi possível reservar um arquivo TAR.");
+                    requirePrivatePath(stage, output);
+                    if (item.symlink) {
+                        copyMaterializedLink(stage, linkSource, output, linkBytes);
+                        budget.symlinks++;
+                        budget.symlinkCopyBytes += linkBytes;
+                        budget.stagedBytes += linkBytes;
+                    } else {
+                        try (FileOutputStream file = new FileOutputStream(output)) {
+                            tar.copyExactly(item.size, file, budget);
+                        }
                     }
                 }
             }
+            if (prior == null) paths.put(item.path, Boolean.valueOf(item.directory));
             tar.skipPadding(item.size);
         }
     }
@@ -148,15 +184,12 @@ final class MojoTarRuntimeStager {
         if (h.length != BLOCK_BYTES) throw invalid("Cabeçalho TAR truncado.");
         boolean ustar = matches(h, 257, new byte[] {'u','s','t','a','r',0}, 6)
                 && h[263] == '0' && h[264] == '0';
-        // Mojo's published payloads use the legacy GNU USTAR signature ("ustar ", " \0").
         boolean gnuUstar = matches(h, 257, new byte[] {'u','s','t','a','r',' '}, 6)
                 && h[263] == ' ' && h[264] == 0;
         if (!ustar && !gnuUstar) throw invalid("Somente cabeçalhos USTAR reconhecidos são aceitos.");
         long declaredChecksum = parseOctal(h, 148, 8, "checksum");
         long checksum = 0;
-        for (int i = 0; i < h.length; i++) {
-            checksum += (i >= 148 && i < 156) ? 32 : (h[i] & 255);
-        }
+        for (int i = 0; i < h.length; i++) checksum += (i >= 148 && i < 156) ? 32 : (h[i] & 255);
         if (checksum != declaredChecksum) throw invalid("Checksum de cabeçalho TAR inválido.");
 
         String name = field(h, 0, 100);
@@ -164,16 +197,50 @@ final class MojoTarRuntimeStager {
         if (prefix.length() != 0) name = prefix + "/" + name;
         String type = h[156] == 0 ? "0" : new String(new byte[] {h[156]}, "US-ASCII");
         boolean directory;
+        boolean symlink = false;
         if ("0".equals(type)) directory = false;
         else if ("5".equals(type)) directory = true;
-        else {
-            // Explicitly rejects symlinks, hardlinks, PAX/GNU long-name records, sparse files,
-            // devices, FIFOs, and every unknown typeflag instead of trying to reinterpret them.
-            throw invalid("Tipo de entrada TAR não permitido (links e extensões são bloqueados).");
-        }
+        else if ("2".equals(type)) { directory = false; symlink = true; }
+        else throw invalid("Tipo TAR não permitido (links rígidos, extensões e arquivos especiais são bloqueados).");
         long size = parseOctal(h, 124, 12, "tamanho");
         String path = normalizeName(name, directory);
-        return new Header(path, size, directory);
+        String target = null;
+        if (symlink) target = resolveRelativeFileLink(path, field(h, 157, 100));
+        return new Header(path, size, directory, symlink, target);
+    }
+
+    /** Resolve a relative link lexically against its parent, rejecting every escape from staging. */
+    private static String resolveRelativeFileLink(String linkPath, String target) throws IOException {
+        if (target == null || target.length() == 0 || target.length() > 100 || target.startsWith("/")
+                || target.indexOf('\\') >= 0 || target.indexOf(':') >= 0
+                || target.indexOf('\u0000') >= 0 || target.endsWith("/")) {
+            throw invalid("Destino de link TAR deve ser um caminho relativo de arquivo.");
+        }
+        java.util.ArrayList<String> parts = new java.util.ArrayList<String>();
+        int slash = linkPath.lastIndexOf('/');
+        if (slash >= 0) {
+            String[] parentParts = linkPath.substring(0, slash).split("/", -1);
+            for (String part : parentParts) parts.add(part);
+        }
+        for (String part : target.split("/", -1)) {
+            if (part.length() == 0 || part.length() > 255) throw invalid("Destino de link TAR ambíguo.");
+            for (int i = 0; i < part.length(); i++) {
+                char c = part.charAt(i);
+                if (c < 0x20 || c > 0x7e) throw invalid("Destino de link TAR não é ASCII imprimível.");
+            }
+            if (".".equals(part)) continue;
+            if ("..".equals(part)) {
+                if (parts.isEmpty()) throw invalid("Destino de link TAR escapa da pasta de staging.");
+                parts.remove(parts.size() - 1);
+            } else parts.add(part);
+        }
+        if (parts.isEmpty()) throw invalid("Destino de link TAR não pode ser a raiz.");
+        StringBuilder result = new StringBuilder();
+        for (String part : parts) {
+            if (result.length() != 0) result.append('/');
+            result.append(part);
+        }
+        return result.toString();
     }
 
     private static String normalizeName(String name, boolean directory) throws IOException {
@@ -265,6 +332,48 @@ final class MojoTarRuntimeStager {
     }
 
     private static IOException invalid(String message) { return new IOException(message); }
+
+    /** API 23-safe no-follow approximation: reject existing symlink components by canonical path. */
+    private static void requirePrivatePath(File root, File path) throws IOException {
+        File absoluteRoot = root.getAbsoluteFile();
+        File absolute = path.getAbsoluteFile();
+        File canonical = path.getCanonicalFile();
+        if (!absolute.equals(canonical)
+                || !(absolute.equals(absoluteRoot) || isInside(absoluteRoot, canonical))) {
+            throw invalid("Caminho TAR contém alias simbólico ou sai da pasta de staging.");
+        }
+    }
+
+    /** Bounded fixed-buffer copy from a validated ordinary file already in the stage. */
+    private static void copyMaterializedLink(File stage, File source, File output, long expected)
+            throws IOException {
+        requirePrivatePath(stage, source);
+        requirePrivatePath(stage, output);
+        if (!source.isFile() || source.length() != expected || expected > MAX_FILE_BYTES) {
+            throw invalid("Arquivo-fonte do link TAR mudou ou não é regular.");
+        }
+        byte[] buffer = new byte[COPY_BUFFER_BYTES];
+        long copied = 0;
+        try (FileInputStream input = new FileInputStream(source);
+             FileOutputStream sink = new FileOutputStream(output)) {
+            while (copied < expected) {
+                int want = (int) Math.min((long) buffer.length, expected - copied);
+                int count = input.read(buffer, 0, want);
+                if (count < 0) throw invalid("Arquivo-fonte do link TAR foi truncado.");
+                if (count == 0) {
+                    int one = input.read();
+                    if (one < 0) throw invalid("Arquivo-fonte do link TAR foi truncado.");
+                    sink.write(one);
+                    copied++;
+                } else {
+                    sink.write(buffer, 0, count);
+                    copied += count;
+                }
+            }
+            if (input.read() != -1) throw invalid("Arquivo-fonte do link TAR cresceu durante a cópia.");
+            sink.flush();
+        }
+    }
 
     private static void deleteOwnedTree(File file) {
         if (file == null) return;
@@ -361,16 +470,23 @@ final class MojoTarRuntimeStager {
         int entries;
         long expandedBytes;
         long expandedBytesRead;
+        int symlinks;
+        long symlinkCopyBytes;
+        long stagedBytes;
     }
 
     private static final class Header {
         final String path;
         final long size;
         final boolean directory;
-        Header(String path, long size, boolean directory) {
+        final boolean symlink;
+        final String resolvedLinkTarget;
+        Header(String path, long size, boolean directory, boolean symlink, String resolvedLinkTarget) {
             this.path = path;
             this.size = size;
             this.directory = directory;
+            this.symlink = symlink;
+            this.resolvedLinkTarget = resolvedLinkTarget;
         }
     }
 

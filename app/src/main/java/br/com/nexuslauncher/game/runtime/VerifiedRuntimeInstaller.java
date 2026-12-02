@@ -361,9 +361,9 @@ public final class VerifiedRuntimeInstaller {
     }
 
     private static boolean isAarch64Elf(File file, boolean executable) throws IOException {
-        if (!file.isFile() || file.length() < 24) return false;
+        if (!file.isFile() || file.length() < 64) return false;
         FileInputStream in = new FileInputStream(file);
-        byte[] h = new byte[24];
+        byte[] h = new byte[64];
         int offset = 0;
         try {
             while (offset < h.length) {
@@ -373,11 +373,13 @@ public final class VerifiedRuntimeInstaller {
             }
         } finally { in.close(); }
         int type = (h[16] & 255) | ((h[17] & 255) << 8);
+        int headerSize = (h[52] & 255) | ((h[53] & 255) << 8);
         return h[0] == 0x7f && h[1] == 'E' && h[2] == 'L' && h[3] == 'F'
                 && (h[4] & 255) == 2 && (h[5] & 255) == 1 && (h[6] & 255) == 1
                 && (executable ? (type == 2 || type == 3) : type == 3)
                 && ((h[18] & 255) | ((h[19] & 255) << 8)) == 183
-                && (h[20] & 255) == 1 && h[21] == 0 && h[22] == 0 && h[23] == 0;
+                && (h[20] & 255) == 1 && h[21] == 0 && h[22] == 0 && h[23] == 0
+                && headerSize == 64;
     }
 
     private static void makeExecutables(File home) throws IOException {
