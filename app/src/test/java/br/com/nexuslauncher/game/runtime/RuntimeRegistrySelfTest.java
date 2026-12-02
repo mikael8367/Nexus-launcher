@@ -57,7 +57,7 @@ public final class RuntimeRegistrySelfTest {
             fails(() -> registry.select(ID, 11), "unsupported requested major");
             check(registry.snapshot().size() == 1, "snapshot contains known runtime");
             try { registry.snapshot().clear(); throw new AssertionError("mutable snapshot"); } catch (UnsupportedOperationException expected) { assertions++; }
-            for (int major : new int[] {8, 21}) {
+            for (int major : new int[] {8, 21, 25}) {
                 String id = "java-" + major + "-test";
                 File other = makeRuntime(root, id, major);
                 RuntimeRegistry.Entry added = registry.registerVerified(result(id, other, major));
