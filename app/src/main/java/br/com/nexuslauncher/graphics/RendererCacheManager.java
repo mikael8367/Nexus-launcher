@@ -11,8 +11,10 @@ import java.util.List;
  * Bounded private cache area reserved for graphics renderers such as MobileGlues.
  *
  * <p>This class does not claim that a renderer is installed or connected. It only provides a
- * dedicated cache directory and a safe 100 MiB eviction policy for cache files written there.
- * Runtime packages, settings, saves and files outside this directory are never considered.</p>
+ * dedicated cache directory and a safe 100 MiB eviction operation for cache files written there.
+ * The renderer integration must call trimToLimit after cache writes/session shutdown; this class
+ * cannot constrain writes made by an unintegrated third-party renderer. Runtime packages, settings,
+ * saves and files outside this directory are never considered.</p>
  */
 public final class RendererCacheManager {
     public static final long DEFAULT_LIMIT_BYTES = 100L * 1024L * 1024L;
