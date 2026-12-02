@@ -285,6 +285,10 @@ public final class LaunchFlowController {
         final LaunchPlan plan = LaunchInvocationPreparer.prepare(request);
         if (cancelRequested.get()) throw cancelled(stage);
 
+        // A valid launch plan is not proof that Android ARM64 LWJGL/GLFW/OpenAL natives
+        // were installed and loaded. Keep the JLI handoff fail-closed until device validation.
+        AndroidNativeLaunchGate.requireReady();
+
         // 5) One-shot gated handoff and dispatch into the isolated JLI process.
         stage = LaunchDiagnostics.STAGE_DISPATCH;
         currentStage.set(stage);
