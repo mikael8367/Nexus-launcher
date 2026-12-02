@@ -37,3 +37,25 @@ As fontes OpenAL Soft incluem os componentes vendorizados pertinentes: PFFFT mod
 A auditoria acima consistiu em inspeção de árvore Git/API, metadados/bytes do AAR, hashes, arquivos de licença, conteúdo dos arquivos-fonte, ELF e dependências. Nenhum `.so`, JAR, runtime baixado, app ou jogo foi executado; nenhum APK foi criado. Nenhum material do wrapper upstream sem licença própria foi copiado.
 
 Um verificador Java experimental foi adicionado separadamente e testado em host. Ele não participa do lançamento nem empacota ou carrega a biblioteca. Para executar os testes de host é necessário Java 8 em `HOST_JAVA_HOME`, `JAVA_HOME` ou no PATH, além dos sete artefatos e avisos identificados pelo verificador. Os artefatos OpenAL locais não acompanham esta publicação enquanto a revisão de redistribuição estiver pendente, portanto o teste falha de maneira esperada em uma cópia sem esses arquivos. A verificação é estrutural, não é uma autorização de execução nem comprova funcionamento ou segurança no Android; os diretórios ancestrais não são abertos atomicamente, então não é uma fronteira de segurança contra alterações concorrentes.
+
+
+## Atualização da integração independente (branch `feature/audio-controls-integration`)
+
+A auditoria acima é o registro histórico da investigação do AAR MojoLauncher.
+No estado atual desta branch, os tarballs de OpenAL/Oboe e o binário pré-compilado
+citados na seção histórica **não estão versionados**. Foram adicionados os
+avisos upstream LGPL, PFFFT/BSD e fmt/MIT em `third_party/licenses/` e cópias
+para `app/src/main/assets/licenses/`.
+
+A implementação atual não consome o AAR MojoLauncher nem Oboe. O build baixa a
+tag upstream OpenAL Soft `1.24.3`, compila ARM64 com OpenSL ES obrigatório e
+Oboe desabilitado, tanto pelo target CMake do app quanto pelo script isolado.
+A tag é fixada no CMake e verificada pelo script. Isso constitui uma receita
+independente do wrapper MojoLauncher, não uma reprodução do AAR auditado.
+
+O verificador Java legado deste diretório ainda espera o binário e os tarballs
+do AAR antigo; ele não é a verificação do novo build e não deve ser interpretado
+como teste de prontidão da integração independente. A validação atual é feita
+pelas workflows de compilação ARM64 e pelo build CMake Android. Antes de
+redistribuir o APK, mantenha os avisos incluídos e revise as obrigações LGPL
+aplicáveis à distribuição do binário e ao mecanismo de substituição/relinkagem.

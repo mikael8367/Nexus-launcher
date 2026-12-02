@@ -1,0 +1,51 @@
+name: Build OpenAL Android ARM64
+
+on:
+  push:
+    branches:
+      - feature/audio-controls-integration
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  openal-arm64:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Install Android NDK and CMake
+        run: sdkmanager "ndk;27.2.12479018" "cmake;3.22.1"
+      - name: Build OpenAL Soft ARM64 from pinned source
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
+          bash scripts/build-openal-android-arm64.sh
+      - name: Verify generated library
+        run: |
+          set -eu
+          LIB=build/openal-arm64/libopenal.so
+          test -s "$LIB"
+          READELF="$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          "$READELF" -h "$LIB" | grep -E 'Class:.*ELF64|Machine:.*AArch64'
+          strings "$LIB" | grep -F 'libOpenSLES.so'
+          if "$READELF" -d "$LIB" | grep -qi 'liboboe'; then
+            echo "Unexpected Oboe dependency" >&2
+            exit 1
+          fi
+          "$READELF" --dyn-syms "$LIB" | grep -F 'alcOpenDevice'
+          "$READELF" --dyn-syms "$LIB" | grep -F 'alSourcePlay'
+          sha256sum "$LIB"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: openal-soft-android-arm64
+          path: build/openal-arm64/libopenal.so
+          if-no-files-found: error
+          retention-days: 7

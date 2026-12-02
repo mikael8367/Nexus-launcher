@@ -98,6 +98,9 @@ public final class LaunchInvocationPreparer {
         jars.add(0, client);
         String classpath = join(jars, r.platform.classpathSeparator);
         validateNatives(metadata, libraries, natives, r.extractedNativeFiles, r.platform, r.features);
+        File additionalNativeLibraries = r.additionalNativeLibraryDirectory == null ? null
+                : dir(r.additionalNativeLibraryDirectory, "additional native library directory");
+        String javaLibraryPath = GameNativeLibraryPath.compose(natives, additionalNativeLibraries);
         Map<String,String> vars = placeholders(r, id, assetId, game, assets, natives, libraries, classpath);
         List<String> jvm = arguments(metadata, "jvm", r.platform, r.features, vars);
         String loggingArgument = loggingArgument(metadata, assets);
@@ -125,7 +128,7 @@ public final class LaunchInvocationPreparer {
         rejectUnsafeJvm(jvm, classpath);
         List<String> finalJvm = new ArrayList<String>();
         finalJvm.add("-Xms256M"); finalJvm.add("-Xmx" + r.memoryMb + "M");
-        finalJvm.add("-Djava.library.path=" + natives.getCanonicalPath());
+        finalJvm.add("-Djava.library.path=" + javaLibraryPath);
         finalJvm.add("-cp"); finalJvm.add(classpath);
         for (int i = 0; i < jvm.size(); i++) {
             String arg = jvm.get(i);
@@ -135,6 +138,8 @@ public final class LaunchInvocationPreparer {
                 i++; continue;
             }
             if (arg.startsWith("-Djava.library.path=")) {
+                // Metadata may name only the checked instance natives directory.
+                // Its value is replaced by our app-first combined path above.
                 if (!("-Djava.library.path=" + natives.getCanonicalPath()).equals(arg))
                     throw new IOException("Metadata attempted to replace the checked native directory");
                 continue;
@@ -728,9 +733,18 @@ public final class LaunchInvocationPreparer {
         public final RuntimeInfo runtime; public final Platform platform; public final Identity identity;
         public final Map<String,Boolean> features; public final List<File> extractedNativeFiles;
         public final int memoryMb,width,height; public final String versionType;
+        public final File additionalNativeLibraryDirectory;
         public Request(File versionJson,File versionsDirectory,File librariesDirectory,File assetsDirectory,
                 File gameDirectory,File nativesDirectory,RuntimeInfo runtime,Platform platform,Identity identity,
                 Map<String,Boolean> features,List<File> extractedNativeFiles,int memoryMb,int width,int height,String versionType){
+            this(versionJson, versionsDirectory, librariesDirectory, assetsDirectory, gameDirectory,
+                    nativesDirectory, runtime, platform, identity, features, extractedNativeFiles,
+                    memoryMb, width, height, versionType, null);
+        }
+        public Request(File versionJson,File versionsDirectory,File librariesDirectory,File assetsDirectory,
+                File gameDirectory,File nativesDirectory,RuntimeInfo runtime,Platform platform,Identity identity,
+                Map<String,Boolean> features,List<File> extractedNativeFiles,int memoryMb,int width,int height,
+                String versionType, File additionalNativeLibraryDirectory){
             if(platform==null||identity==null)throw new IllegalArgumentException("Platform and identity are required");
             if(width<1||width>16384||height<1||height>16384)throw new IllegalArgumentException("Resolution must be 1–16384 pixels");
             this.versionJson=versionJson;this.versionsDirectory=versionsDirectory;this.librariesDirectory=librariesDirectory;
@@ -740,6 +754,7 @@ public final class LaunchInvocationPreparer {
             this.extractedNativeFiles=extractedNativeFiles==null?Collections.<File>emptyList():Collections.unmodifiableList(new ArrayList<File>(extractedNativeFiles));
             this.memoryMb=memoryMb;this.width=width;this.height=height;
             this.versionType=versionType==null?"release":versionType;
+            this.additionalNativeLibraryDirectory=additionalNativeLibraryDirectory;
             if(this.versionType.length()>64||this.versionType.contains("${"))throw new IllegalArgumentException("Invalid versionType");
         }
     }
