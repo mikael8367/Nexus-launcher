@@ -109,7 +109,7 @@ public final class RuntimeRegistry {
         }
         if (androidApi < 23 || !arm64Supported) throw new IOException("Android API 23+ e ABI arm64-v8a são necessários.");
         if (!SAFE_ID.matcher(result.runtimeId).matches() || (result.javaMajor != 8
-                && result.javaMajor != 17 && result.javaMajor != 21)) {
+                && result.javaMajor != 17 && result.javaMajor != 21 && result.javaMajor != 25)) {
             throw new IOException("Metadados do runtime instalado inválidos.");
         }
         File home = result.javaHome.getCanonicalFile();
@@ -136,8 +136,9 @@ public final class RuntimeRegistry {
     public synchronized Entry select(String runtimeId, int requiredJavaMajor) throws IOException {
         if (androidApi < 23) throw new IOException("Android API 23 ou superior é necessário.");
         if (!arm64Supported) throw new IOException("O dispositivo não anuncia a ABI arm64-v8a.");
-        if (requiredJavaMajor != 8 && requiredJavaMajor != 17 && requiredJavaMajor != 21) {
-            throw new IOException("A versão Java exigida deve ser 8, 17 ou 21.");
+        if (requiredJavaMajor != 8 && requiredJavaMajor != 17
+                && requiredJavaMajor != 21 && requiredJavaMajor != 25) {
+            throw new IOException("A versão Java exigida deve ser 8, 17, 21 ou 25.");
         }
         if (runtimeId == null || !SAFE_ID.matcher(runtimeId).matches()) throw new IOException("ID de runtime inválido.");
         Entry known = entries.get(runtimeId);
@@ -189,7 +190,7 @@ public final class RuntimeRegistry {
             if (!matcher.find()) problems.add("JAVA_VERSION ausente no release.");
             else {
                 major = parseMajor(matcher.group(1));
-                if (major != 8 && major != 17 && major != 21) problems.add("Versão Java não suportada.");
+                if (major != 8 && major != 17 && major != 21 && major != 25) problems.add("Versão Java não suportada.");
                 if (expectedMajor > 0 && major != expectedMajor) problems.add("Versão Java não corresponde à exigida.");
             }
         }
@@ -215,7 +216,7 @@ public final class RuntimeRegistry {
                 ? new File(home, "lib/server/libjvm.so") : jvmCandidates.get(0), false)) {
             problems.add("libjvm.so ausente, ambíguo ou não é ELF64 AArch64 compartilhado em layout reconhecido.");
         }
-        boolean compatible = androidApi >= 23 && arm64Supported && (major == 8 || major == 17 || major == 21);
+        boolean compatible = androidApi >= 23 && arm64Supported && (major == 8 || major == 17 || major == 21 || major == 25);
         if (requireCompatible && !compatible) problems.add("Runtime incompatível com API/ABI deste dispositivo.");
         String fingerprint = null;
         if (problems.isEmpty()) fingerprint = fingerprintTree(home);
