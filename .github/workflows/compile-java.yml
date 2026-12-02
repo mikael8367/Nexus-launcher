@@ -3,11 +3,6 @@ on:
   push:
     branches:
       - main
-      - feature/android-game-environment
-      - feature/complete-launch-pipeline
-      - feature/audio-controls-integration
-      - feature/java8-arm64-runtime-only
-      - graphics-foundation
   pull_request:
     branches:
       - main
@@ -20,7 +15,7 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 17
