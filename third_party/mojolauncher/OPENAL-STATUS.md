@@ -18,7 +18,7 @@
 - O smoke test só abre e fecha o dispositivo; não reproduz áudio.
 - O binding OpenAL do LWJGL ainda não foi ligado ao OpenAL Soft do aplicativo.
 - Não foi testado áudio dentro do Minecraft em aparelho Android real.
-- O fluxo JLI segue experimental e não está conectado ao botão Jogar.
+- O fluxo JLI segue experimental, fail-closed e não está conectado ao botão Jogar.
 
 Não declarar áudio do Minecraft funcional até que o binding LWJGL consiga criar
 contexto, fonte e buffer e reproduza áudio em dispositivo Android real.
