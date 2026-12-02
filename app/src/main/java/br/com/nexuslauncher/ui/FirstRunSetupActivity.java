@@ -173,7 +173,7 @@ public final class FirstRunSetupActivity extends Activity {
         }
 
         try {
-            runtimeManager = new RuntimeManager(root);
+            runtimeManager = new RuntimeManager(this, root);
         } catch (IOException | RuntimeException error) {
             headline.setText("Não foi possível abrir o instalador");
             overallStatus.setText(shortError(error));
@@ -183,23 +183,44 @@ public final class FirstRunSetupActivity extends Activity {
         }
         currentIndex = 0;
         completedCount = 0;
-        for (int i = 0; i < JAVA_MAJORS.length; i++) {
-            int major = JAVA_MAJORS[i];
-            boolean saved = getSharedPreferences("nexus_launcher_preferences", MODE_PRIVATE)
-                    .getBoolean("pinned_java_" + major + "_installed", false);
-            File existing = new File(root, "nexus-pojav-java-" + major + "-arm64-v1");
-            if (saved) {
-                setJavaState(i, "já instalado nesta preparação");
-                completedCount++;
-            } else if (existing.exists()) {
-                // Never overwrite an existing runtime. It may be the result of a process death
-                // immediately after the atomic commit, but this screen cannot re-authenticate it.
-                setJavaState(i, "pasta existente; preservada sem substituição");
-                completedCount++;
+        overallStatus.setText("Revalidando instalações anteriores com recibos protegidos…");
+        runtimeManager.refreshAsync(mainExecutor, new RuntimeManager.Callback<List<RuntimeRegistry.Entry>>() {
+            @Override public void onComplete(List<RuntimeRegistry.Entry> result, Exception error) {
+                if (finished || isFinishing() || isDestroyed()) return;
+                if (error != null) {
+                    headline.setText("Não foi possível verificar os runtimes existentes");
+                    currentStatus.setText(shortError(error));
+                    overallStatus.setText("Nenhum runtime existente foi autorizado.");
+                    retryButton.setVisibility(View.VISIBLE);
+                    continueButton.setEnabled(true);
+                    return;
+                }
+                for (int i = 0; i < JAVA_MAJORS.length; i++) {
+                    int major = JAVA_MAJORS[i];
+                    RuntimeRegistry.Entry trusted = null;
+                    if (result != null) {
+                        for (RuntimeRegistry.Entry entry : result) {
+                            if (entry.javaMajor == major && entry.validatedForUse) {
+                                trusted = entry;
+                                break;
+                            }
+                        }
+                    }
+                    File existing = new File(root, "nexus-pojav-java-" + major + "-arm64-v1");
+                    if (trusted != null) {
+                        setJavaState(i, "instalado e autenticado");
+                        completedCount++;
+                    } else if (existing.exists()) {
+                        // Preserve unknown data. A directory without a valid Keystore receipt is
+                        // not trusted and will never be overwritten by the automatic installer.
+                        setJavaState(i, "pasta existente sem recibo válido; preservada");
+                        completedCount++;
+                    }
+                }
+                updateOverall();
+                installNext();
             }
-        }
-        updateOverall();
-        installNext();
+        });
     }
 
     private void installNext() {
@@ -248,9 +269,7 @@ public final class FirstRunSetupActivity extends Activity {
                         retryButton.setVisibility(View.VISIBLE);
                         continueButton.setEnabled(true);
                     } else {
-                        getSharedPreferences("nexus_launcher_preferences", MODE_PRIVATE).edit()
-                                .putBoolean("pinned_java_" + major + "_installed", true).apply();
-                        setJavaState(index, "instalado e validado");
+                        setJavaState(index, "instalado, validado e recibo protegido salvo");
                         completedCount++;
                         currentIndex++;
                         currentProgress.setIndeterminate(false);
