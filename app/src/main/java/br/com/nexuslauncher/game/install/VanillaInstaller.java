@@ -346,17 +346,32 @@ public final class VanillaInstaller {
         JSONObject os = rule.optJSONObject("os");
         if (os != null) {
             String name = os.optString("name", "");
-            // Android reports a Linux kernel; use that platform family only for ordinary artifacts.
+            // Android uses the Linux kernel ABI. This matches Mojang's linux rules while
+            // keeping Windows/macOS-only artifacts out of the Android installation.
             if (name.length() > 0 && !"linux".equals(name)) return false;
             String arch = os.optString("arch", "");
-            if (arch.length() > 0 && !matchesRegex(arch, System.getProperty("os.arch", "")))
-                return false;
+            if (arch.length() > 0 && !matchesRegex(arch, normalizedArchitecture())) return false;
             String version = os.optString("version", "");
             if (version.length() > 0
                     && !matchesRegex(version, System.getProperty("os.version", ""))) return false;
         }
         JSONObject features = rule.optJSONObject("features");
-        return features == null || features.length() == 0;
+        if (features == null) return true;
+        // Installation does not enable optional launch-time features. Mojang's ordered
+        // rules still need false-valued feature predicates to match (e.g. demo/quick-play).
+        for (Iterator<String> it = features.keys(); it.hasNext();) {
+            String feature = it.next();
+            Object expected = features.opt(feature);
+            if (!(expected instanceof Boolean) || ((Boolean) expected).booleanValue()) return false;
+        }
+        return true;
+    }
+
+    private static String normalizedArchitecture() {
+        String arch = System.getProperty("os.arch", "").toLowerCase(Locale.US);
+        if ("arm64".equals(arch) || "armv8".equals(arch)) return "aarch64";
+        if ("amd64".equals(arch)) return "x86_64";
+        return arch;
     }
 
     private static boolean matchesRegex(String regex, String value) {
@@ -371,12 +386,15 @@ public final class VanillaInstaller {
         for (int i = 0; i < versions.length(); i++) {
             JSONObject item = versions.optJSONObject(i);
             if (item != null && id.equals(item.optString("id", ""))) {
-                if (!"release".equals(item.optString("type", "")))
-                    throw new IOException("Only stable vanilla releases are supported");
+                String type = item.optString("type", "");
+                if (!("release".equals(type) || "snapshot".equals(type)
+                        || "old_beta".equals(type) || "old_alpha".equals(type))) {
+                    throw new IOException("Unsupported Mojang version type: " + type);
+                }
                 return item;
             }
         }
-        throw new IOException("Minecraft release not found: " + id);
+        throw new IOException("Minecraft version not found in the official manifest: " + id);
     }
 
     private static JSONObject fetchJson(URL url, long limit, CancellationToken token)
