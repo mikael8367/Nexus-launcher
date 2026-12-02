@@ -204,7 +204,11 @@ if any(p.is_symlink() for p in root.rglob("*")):
 PY
 
   local jvm=""
-  for candidate in lib/server/libjvm.so lib/aarch64/server/libjvm.so jre/lib/aarch64/server/libjvm.so; do
+  for candidate in \
+      lib/server/libjvm.so lib/aarch64/server/libjvm.so \
+      lib/client/libjvm.so lib/aarch64/client/libjvm.so \
+      lib/arm64-v8a/server/libjvm.so lib/arm64-v8a/client/libjvm.so \
+      jre/lib/aarch64/server/libjvm.so jre/lib/aarch64/client/libjvm.so; do
     if [ -f "$root/$candidate" ]; then
       if [ -n "$jvm" ]; then echo "libjvm.so ambígua no Java $major." >&2; exit 1; fi
       jvm="$candidate"
@@ -212,7 +216,19 @@ PY
   done
   [ -n "$jvm" ] || { echo "Java $major sem libjvm.so." >&2; exit 1; }
 
-  for elf in "$root/bin/java" "$root/$jvm"; do
+  local jli=""
+  for candidate in \
+      lib/libjli.so lib/aarch64/libjli.so lib/aarch64/jli/libjli.so \
+      lib/arm64-v8a/libjli.so lib/arm64-v8a/jli/libjli.so \
+      lib/jli/libjli.so jre/lib/aarch64/jli/libjli.so; do
+    if [ -f "$root/$candidate" ]; then
+      if [ -n "$jli" ]; then echo "libjli.so ambígua no Java $major." >&2; exit 1; fi
+      jli="$candidate"
+    fi
+  done
+  [ -n "$jli" ] || { echo "Java $major sem libjli.so." >&2; exit 1; }
+
+  for elf in "$root/bin/java" "$root/$jvm" "$root/$jli"; do
     readelf -h "$elf" | grep -q 'Class:.*ELF64'
     readelf -h "$elf" | grep -q 'Machine:.*AArch64'
   done
