@@ -14,6 +14,9 @@ public final class AndroidNativeDependencyValidatorSelfTest {
         testValidExplicitResolution();
         testFailClosedCases();
         testParserAndBounds();
+        testAdversarialManifestLimits();
+        testAdversarialElfStructures();
+        testNoAndroidLoadabilityInference();
         System.out.println("AndroidNativeDependencyValidatorSelfTest: " + checks + " checks passed.");
     }
 
@@ -113,6 +116,144 @@ public final class AndroidNativeDependencyValidatorSelfTest {
         ambiguousFiles.put("lib/source.so", source);
         check(!AndroidNativeDependencyValidator.validate(AndroidNativeDependencyValidator.parse(ambiguous),
                 ambiguousFiles).staticChecksPassed, "platform dependency colliding with bundled SONAME rejected");
+    }
+
+    private static void testAdversarialManifestLimits() throws Exception {
+        StringBuilder maxLibraries = new StringBuilder(header());
+        for (int i = 0; i < AndroidNativeDependencyValidator.MAX_LIBRARIES; i++) {
+            String id = "l" + i;
+            maxLibraries.append("library\t").append(id).append("\tlib/").append(id).append(".so\t")
+                    .append(id).append(".so\t").append(zeros()).append('\n');
+        }
+        check(AndroidNativeDependencyValidator.parse(maxLibraries.toString()).libraries.size()
+                == AndroidNativeDependencyValidator.MAX_LIBRARIES, "maximum declared library count accepted");
+        maxLibraries.append("library\textra\tlib/extra.so\textra.so\t").append(zeros()).append('\n');
+        expectParseFailure(maxLibraries.toString(), "library count over limit rejected");
+
+        StringBuilder maxDependencies = new StringBuilder(header());
+        maxDependencies.append("library\tx\tx.so\tx.so\t").append(zeros()).append('\n');
+        for (int i = 0; i < AndroidNativeDependencyValidator.MAX_DEPENDENCIES; i++) {
+            maxDependencies.append("dependency\tx\tplatform:p").append(i).append(".so\n");
+        }
+        check(AndroidNativeDependencyValidator.parse(maxDependencies.toString()).dependencies.size()
+                == AndroidNativeDependencyValidator.MAX_DEPENDENCIES, "maximum dependency edge count accepted");
+        maxDependencies.append("dependency\tx\tplatform:overflow.so\n");
+        expectParseFailure(maxDependencies.toString(), "dependency count over limit rejected");
+
+        String[] unsafePaths = new String[] {"/absolute.so", "a//b.so", "a/./b.so", "a\\\\b.so",
+                "C:drive.so", "a/../b.so", "a/..hidden.so/../../x.so"};
+        for (String path : unsafePaths) {
+            expectParseFailure(header() + "library\tx\t" + path + "\tx.so\t" + zeros() + "\n",
+                    "unsafe or traversal path rejected: " + path);
+        }
+        expectParseFailure(header() + "library\tx\tx.so\tx.so\t" + zeros() + "\r\n",
+                "CRLF/control-byte manifest rejected");
+        expectParseFailure(header() + "library\tx\tx.so\tx.so\t" + zeros() + "\n\n",
+                "extra blank manifest row rejected");
+    }
+
+    private static void testAdversarialElfStructures() throws Exception {
+        byte[] bad = elf("libbad.so", new String[0], 183);
+        put64(bad, 32, 0);
+        expectElfFailure("libbad.so", bad, "program header table overlapping ELF header rejected");
+
+        bad = elf("libbad.so", new String[0], 183);
+        put64(bad, 32, Long.MIN_VALUE);
+        expectElfFailure("libbad.so", bad, "unsigned high-bit program header offset rejected");
+
+        bad = elf("libbad.so", new String[0], 183);
+        put16(bad, 56, 1025);
+        expectElfFailure("libbad.so", bad, "excessive program header count rejected");
+
+        bad = elf("libbad.so", new String[0], 183);
+        put64(bad, 96, bad.length + 1);
+        expectElfFailure("libbad.so", bad, "PT_LOAD file range beyond input rejected");
+
+        bad = elf("libbad.so", new String[0], 183);
+        put64(bad, 104, 0);
+        expectElfFailure("libbad.so", bad, "PT_LOAD memory size smaller than file size rejected");
+
+        bad = elf("libbad.so", new String[0], 183);
+        put32(bad, 64, 2);
+        expectElfFailure("libbad.so", bad, "duplicate PT_DYNAMIC rejected");
+
+        bad = elf("libbad.so", new String[0], 183);
+        put64(bad, 264, 0x7fffffffL);
+        expectElfFailure("libbad.so", bad, "DT_STRTAB outside PT_LOAD rejected");
+
+        bad = elf("libbad.so", new String[0], 183);
+        put64(bad, 296, 0x7fffffffL);
+        expectElfFailure("libbad.so", bad, "DT_SONAME string index outside table rejected");
+
+        bad = elf("libbad.so", new String[0], 183);
+        put64(bad, 304, 21);
+        expectElfFailure("libbad.so", bad, "unterminated dynamic table rejected");
+
+        bad = elf("libbad.so", new String[] {"libdep.so"}, 183);
+        put64(bad, 264, 0x7fffffffL);
+        expectElfFailure("libbad.so", bad, "DT_NEEDED string index outside table rejected");
+
+        bad = elf("libbad.so", new String[0], 183);
+        bad[400 + 1 + "libbad.so".length()] = 'X';
+        expectElfFailure("libbad.so", bad, "unterminated dynamic string rejected");
+
+        bad = elfWithTooManyDynamicEntries(65537);
+        expectElfFailure("libbad.so", bad, "excessive PT_DYNAMIC entry count rejected");
+    }
+
+    private static void testNoAndroidLoadabilityInference() throws Exception {
+        byte[] gnuOsAbi = elf("libosabi.so", new String[0], 183);
+        gnuOsAbi[7] = 3; // ELF OSABI=GNU is metadata, not proof of an Android/Linux runtime.
+        AndroidNativeDependencyValidator.Report report = validateSingle("libosabi.so", gnuOsAbi);
+        check(report.staticChecksPassed, "ELF OSABI value is not treated as proof of Android provenance");
+        check(!report.launchAuthorized, "static pass still never authorizes execution");
+        check(!report.gameReleaseAllowed, "static pass still forbids game release");
+    }
+
+    private static byte[] elfWithTooManyDynamicEntries(int paddingEntries) throws Exception {
+        byte[] bytes = elf("libbad.so", new String[0], 183);
+        int dynamicOffset = 256;
+        int entries = paddingEntries + 4;
+        int dynamicSize = entries * 16;
+        int stringOffset = dynamicOffset + dynamicSize;
+        byte[] expanded = Arrays.copyOf(bytes, stringOffset + 11);
+        put64(expanded, 96, expanded.length);
+        put64(expanded, 104, expanded.length);
+        put64(expanded, 128, dynamicOffset);
+        put64(expanded, 136, dynamicOffset);
+        put64(expanded, 152, dynamicSize);
+        put64(expanded, 160, dynamicSize);
+        int position = dynamicOffset;
+        for (int i = 0; i < paddingEntries; i++) {
+            put64(expanded, position, 21);
+            put64(expanded, position + 8, 0);
+            position += 16;
+        }
+        put64(expanded, position, 5);
+        put64(expanded, position + 8, stringOffset);
+        position += 16;
+        put64(expanded, position, 10);
+        put64(expanded, position + 8, 11);
+        position += 16;
+        put64(expanded, position, 14);
+        put64(expanded, position + 8, 1);
+        position += 16;
+        put64(expanded, position, 0);
+        put64(expanded, position + 8, 0);
+        byte[] strings = "\0libbad.so\0".getBytes(StandardCharsets.US_ASCII);
+        System.arraycopy(strings, 0, expanded, stringOffset, strings.length);
+        return expanded;
+    }
+
+    private static AndroidNativeDependencyValidator.Report validateSingle(String soname, byte[] bytes)
+            throws Exception {
+        String text = header() + lib("single", "lib/" + soname, soname, bytes);
+        return AndroidNativeDependencyValidator.validate(AndroidNativeDependencyValidator.parse(text),
+                map("lib/" + soname, bytes));
+    }
+
+    private static void expectElfFailure(String soname, byte[] bytes, String label) throws Exception {
+        check(!validateSingle(soname, bytes).staticChecksPassed, label);
     }
 
     private static String header() { return AndroidNativeDependencyValidator.HEADER + "\ntarget\tandroid\tarm64-v8a\n"; }
