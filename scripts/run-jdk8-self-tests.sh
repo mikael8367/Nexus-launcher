@@ -39,6 +39,8 @@ javac -source 1.8 -target 1.8 -encoding UTF-8 -d "$CLASSES" \
     "$ROOT/app/src/main/java/br/com/nexuslauncher/game/launch/ProcessTable.java" \
     "$ROOT/app/src/main/java/br/com/nexuslauncher/game/launch/OutputRing.java" \
     "$ROOT/app/src/main/java/br/com/nexuslauncher/game/launch/LaunchDiagnostics.java" \
+    "$ROOT/app/src/main/java/br/com/nexuslauncher/game/runtime/PojavRuntimeSourceCatalog.java" \
+    "$ROOT/app/src/test/java/br/com/nexuslauncher/game/runtime/PojavRuntimeSourceCatalogSelfTest.java" \
     "$ROOT/app/src/main/java/br/com/nexuslauncher/game/runtime/RuntimeDependencyManifest.java" \
     "$ROOT/app/src/main/java/br/com/nexuslauncher/game/runtime/RuntimeManifestCapture.java" \
     "$ROOT/app/src/main/java/br/com/nexuslauncher/runtime/JliOutputCapture.java" \
@@ -67,3 +69,4 @@ java -cp "$CLASSES" br.com.nexuslauncher.game.launch.LaunchDiagnosticsSelfTest
 java -cp "$CLASSES" br.com.nexuslauncher.game.runtime.RuntimeManifestCaptureSelfTest
 java -cp "$CLASSES" br.com.nexuslauncher.runtime.JliOutputCaptureSelfTest
 java -cp "$CLASSES" br.com.nexuslauncher.game.launch.JavaVersionOutputSelfTest
+java -cp "$CLASSES" br.com.nexuslauncher.game.runtime.PojavRuntimeSourceCatalogSelfTest
