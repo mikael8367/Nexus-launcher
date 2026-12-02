@@ -1110,17 +1110,33 @@ public final class LauncherActivity extends Activity {
         });
         box.addView(awake, margin(matchWrap(), 0, 5, 0, 0));
         addRuntimeDiagnostics(col);
+        LinearLayout setupCard = card(col);
+        addText(setupCard, "PREPARAÇÃO INICIAL", 14, WHITE, true);
+        addText(setupCard, "Reabra a tela de preparação para tentar novamente os runtimes que falharam. Os runtimes já autenticados serão revalidados e não serão baixados novamente.", 11, MUTED, false);
+        NexusActionButton repeatSetup = quietButton("Reabrir preparação de runtimes");
+        repeatSetup.setOnClickListener(v -> showStyledDialog(new AlertDialog.Builder(this)
+                .setTitle("Reabrir preparação?")
+                .setMessage("O launcher vai verificar os recibos protegidos e poderá baixar os runtimes Java que ainda faltam. Isso usa internet e armazenamento.")
+                .setPositiveButton("Reabrir", (dialog, which) -> {
+                    getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                            .putBoolean("first_run_setup_complete", false).apply();
+                    startActivity(new Intent(this, LauncherBootstrapActivity.class));
+                    finish();
+                })
+                .setNegativeButton("Cancelar", null).create()));
+        setupCard.addView(repeatSetup, margin(matchWrap(), 0, 8, 0, 0));
+        col.addView(setupCard, margin(matchWrap(), 0, 6, 0, 0));
         addGraphicsDiagnostics(col);
         addSpacer(col, 4);
         LinearLayout about = card(col);
         addText(about, "Nexus Launcher · 0.1.0", 14, WHITE, true);
-        addText(about, "Interface experimental. Login, instalação de runtimes e execução do jogo ainda não implementados.", 12, MUTED, false);
+        addText(about, "A instalação e validação dos runtimes Android ARM64 está em desenvolvimento. A ponte completa de JVM, renderizadores, áudio e janela ainda não está validada para iniciar Minecraft.", 12, MUTED, false);
     }
 
     private void addRuntimeDiagnostics(LinearLayout parent) {
         LinearLayout box = card(parent);
         addText(box, "DIAGNÓSTICO DE RUNTIMES", 15, WHITE, true);
-        addText(box, "Somente descoberta local. Nenhum arquivo será baixado ou executado.", 11, MUTED, false);
+        addText(box, "Mostra runtimes detectados e permite preparar pacotes. A validação local não comprova que o Minecraft possa iniciar.", 11, MUTED, false);
         runtimeScanButton = quietButton(runtimeScanInProgress ? "Verificando runtimes…" : "Atualizar diagnóstico");
         runtimeScanButton.setEnabled(!runtimeScanInProgress);
         runtimeScanButton.setOnClickListener(v -> refreshRuntimeDiagnostics());
@@ -1303,7 +1319,7 @@ public final class LauncherActivity extends Activity {
         form.addView(rootField);
         showStyledDialog(new AlertDialog.Builder(this)
                 .setTitle("Instalar runtime Java ARM64")
-                .setMessage("O pacote precisa ser um ZIP com release, bin/java e libjvm.so, e o SHA-256 deve vir de fonte independente que você confira. O projeto ainda não publica um pacote Java 8 pronto (o MojoLauncher não o distribui). A instalação registrada nesta sessão habilita o runtime para o fluxo JOGAR.")
+                .setMessage("O pacote precisa ser um ZIP com release, bin/java e libjvm.so, e o SHA-256 deve vir de fonte independente que você confira. O pacote é instalado em armazenamento privado e passa por validação estrutural. Isso não habilita a inicialização de Minecraft: a ponte JVM/JLI e os nativos ainda exigem validação separada.")
                 .setView(form)
                 .setPositiveButton("Instalar", (dialog, which) -> startRuntimeInstall(
                         urlField.getText().toString().trim(),
