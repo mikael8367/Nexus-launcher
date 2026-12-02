@@ -335,7 +335,7 @@ public final class LaunchFlowController {
         JSONObject version = readJson(versionJson);
         JSONObject java = version == null ? null : version.optJSONObject("javaVersion");
         int major = java == null ? 8 : java.optInt("majorVersion", 8);
-        if (major != 8 && major != 17 && major != 21) {
+        if (major != 8 && major != 17 && major != 21 && major != 25) {
             throw new IOException("A versão exige Java " + major + ", que não é suportado pelo runtime Android.");
         }
         return major;
