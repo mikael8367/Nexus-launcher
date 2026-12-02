@@ -188,6 +188,7 @@ public final class LauncherActivity extends Activity {
     private boolean keepAwake = false;
     private boolean loadingVersions = false;
     private boolean loadingLoaderVersions = false;
+    private boolean loaderVersionPickerPending = false;
     private int renderGeneration = 0;
     private EditText modSearchInput;
     private TextView modSearchStatusView;
@@ -537,6 +538,7 @@ public final class LauncherActivity extends Activity {
                 selectedLoader = LOADER_IDS[ix];
                 selectedLoaderVersion = "";
                 loaderVersions.clear();
+                loaderVersionPickerPending = true;
                 loaderCatalogMessage = "Consultando catálogo…";
                 savePreferences();
                 showPage(2, false);
@@ -1597,6 +1599,10 @@ public final class LauncherActivity extends Activity {
                     }
                     savePreferences();
                     updateVisibleStatus();
+                    if (loaderVersionPickerPending) {
+                        loaderVersionPickerPending = false;
+                        if (!safe.isEmpty()) chooseLoaderVersion();
+                    }
                 });
             } catch (IOException | RuntimeException e) {
                 postLoaderError(e, game, loader);
@@ -1637,6 +1643,7 @@ public final class LauncherActivity extends Activity {
             String detail = e.getMessage();
             if (detail == null || detail.trim().isEmpty()) detail = e.getClass().getSimpleName();
             loaderCatalogMessage = "Não foi possível carregar versões do loader: " + detail;
+            loaderVersionPickerPending = false;
             updateVisibleStatus();
         });
     }
