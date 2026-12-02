@@ -197,7 +197,12 @@ public final class RuntimeRegistry {
         String[] jvmRelativePaths = {
                 "lib/server/libjvm.so",
                 "lib/aarch64/server/libjvm.so",
-                "jre/lib/aarch64/server/libjvm.so"
+                "lib/client/libjvm.so",
+                "lib/aarch64/client/libjvm.so",
+                "lib/arm64-v8a/server/libjvm.so",
+                "lib/arm64-v8a/client/libjvm.so",
+                "jre/lib/aarch64/server/libjvm.so",
+                "jre/lib/aarch64/client/libjvm.so"
         };
         List<File> jvmCandidates = new ArrayList<File>();
         for (String relativePath : jvmRelativePaths) {
@@ -386,7 +391,9 @@ public final class RuntimeRegistry {
         public String getJavaExecutablePath() { return new File(javaHome, "bin/java").getAbsolutePath(); }
         public String getJvmLibraryPath() {
             String[] layouts = {"lib/server/libjvm.so", "lib/aarch64/server/libjvm.so",
-                    "jre/lib/aarch64/server/libjvm.so"};
+                    "lib/client/libjvm.so", "lib/aarch64/client/libjvm.so",
+                    "lib/arm64-v8a/server/libjvm.so", "lib/arm64-v8a/client/libjvm.so",
+                    "jre/lib/aarch64/server/libjvm.so", "jre/lib/aarch64/client/libjvm.so"};
             for (String layout : layouts) {
                 File candidate = new File(javaHome, layout);
                 if (candidate.isFile()) return candidate.getAbsolutePath();
