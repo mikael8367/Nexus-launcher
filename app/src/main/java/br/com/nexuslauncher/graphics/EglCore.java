@@ -19,6 +19,8 @@ import android.view.Surface;
  * object; {@code GameWindowSurface} enforces that with a dedicated HandlerThread.
  */
 public final class EglCore implements AutoCloseable {
+    // EGL_KHR_create_context defines this bit; older Android EGL14 wrappers omit the constant.
+    private static final int EGL_OPENGL_ES3_BIT_KHR = 0x0040;
 
     private EGLDisplay display = EGL14.EGL_NO_DISPLAY;
     private EGLContext context = EGL14.EGL_NO_CONTEXT;
@@ -58,7 +60,7 @@ public final class EglCore implements AutoCloseable {
         EGL14.eglGetConfigAttrib(display, config, EGL14.EGL_RENDERABLE_TYPE, renderable, 0);
         clientApiMask = 0;
         if ((renderable[0] & EGL14.EGL_OPENGL_ES2_BIT) != 0) clientApiMask |= GraphicsPreflight.EGL_API_ES2;
-        if ((renderable[0] & EGL14.EGL_OPENGL_ES3_BIT) != 0) clientApiMask |= GraphicsPreflight.EGL_API_ES3;
+        if ((renderable[0] & EGL_OPENGL_ES3_BIT_KHR) != 0) clientApiMask |= GraphicsPreflight.EGL_API_ES3;
     }
 
     /** Client API bits supported by the chosen config; see GraphicsPreflight. */
