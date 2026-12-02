@@ -23,15 +23,16 @@ The renderer must create a real game surface and, for that same surface:
    each event into the active LWJGL/GLFW input backend.
 4. Call `controller.reset()` before the surface/session is destroyed.
 
-The current `GameWindowSurface` on `feature/android-game-environment` is still
-an EGL diagnostic surface that clears a color frame; it does not host Minecraft,
-a GLFW window, or a game loop. That branch is owned by the parallel graphics
-work. This branch deliberately does not modify it or attach input to the
-launcher UI, which would steal touches from the launcher.
+The `GameWindowSurface` on `feature/android-game-environment` now owns a
+`GameInputController` attached directly to its SurfaceView. It exposes
+`drainGameInput()` for a future game/render loop to consume normalized events.
+It remains an EGL diagnostic surface: no Minecraft/GLFW/LWJGL event consumer or
+game loop is connected yet. Input is deliberately not attached to the launcher
+UI, which would steal touches from the launcher.
 
 ## Not yet verified
 
-Android input events are compiled and the queue is host-tested, but actual
-Minecraft key/mouse/gamepad behavior cannot be marked complete until the
-renderer exposes the game surface and consumes the queue. A physical Android
-test is still required.
+Android input events are attached to the dedicated GameWindowSurface and the
+queue is host-tested. Actual Minecraft key/mouse/gamepad behavior is not complete
+until the JVM game loop drains the queue and maps events into GLFW/LWJGL. A
+physical Android test is still required.
