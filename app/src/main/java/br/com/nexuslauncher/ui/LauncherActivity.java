@@ -1198,7 +1198,7 @@ public final class LauncherActivity extends Activity {
         if (runtimeScanInProgress || isFinishing() || isDestroyed()) return;
         try {
             if (runtimeManager == null)
-                runtimeManager = new RuntimeManager(new File(getFilesDir(), "runtimes"));
+                runtimeManager = new RuntimeManager(this, new File(getFilesDir(), "runtimes"));
         } catch (IOException | RuntimeException error) {
             runtimeScanComplete = false;
             runtimeScanMessage = "Não foi possível abrir o registro local: " + shortError(error);
@@ -1270,7 +1270,7 @@ public final class LauncherActivity extends Activity {
     private void showRuntimeInstallDialog() {
         if (runtimeInstallInProgress || isFinishing() || isDestroyed()) return;
         try {
-            if (runtimeManager == null) runtimeManager = new RuntimeManager(new File(getFilesDir(), "runtimes"));
+            if (runtimeManager == null) runtimeManager = new RuntimeManager(this, new File(getFilesDir(), "runtimes"));
         } catch (IOException | RuntimeException error) {
             runtimeInstallMessage = "Não foi possível abrir o registro local: " + shortError(error);
             updateRuntimeControls();
