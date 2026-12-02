@@ -34,6 +34,12 @@ public final class PojavRuntimeSourceCatalog {
         }
     }
 
+    /** Stable app-private directory name for the pinned package of one Java major. */
+    public static String runtimeId(int javaMajor) throws IOException {
+        get(javaMajor); // Reject unsupported versions before composing an identifier.
+        return "nexus-pojav-java-" + javaMajor + "-arm64-v1";
+    }
+
     private static Source source(int major, String asset, String sha256) {
         return new Source(major, asset, BASE + asset, sha256);
     }
