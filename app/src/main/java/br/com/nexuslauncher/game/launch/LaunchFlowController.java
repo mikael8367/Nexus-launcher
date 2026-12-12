@@ -342,10 +342,9 @@ public final class LaunchFlowController {
         try {
             AndroidJliLaunchOrchestrator.launch(context.getApplicationContext(), inputs.registry,
                     jliRequest, callbackExecutor, new AndroidJliLaunchService.Callback() {
-                        @Override public void onInputReady(final AndroidJliLaunchService.InputSender sender) {
-                            callbackExecutor.execute(new Runnable() {
-                                @Override public void run() { listener.onInputReady(sender); }
-                            });
+                        @Override public void onInputReady(AndroidJliLaunchService.InputSender sender) {
+                            // AndroidJliLaunchService already delivers callbacks on callbackExecutor.
+                            listener.onInputReady(sender);
                         }
 
                         @Override public void onComplete(Integer jliExitCode, IOException error) {
