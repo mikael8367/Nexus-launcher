@@ -55,6 +55,7 @@ import br.com.nexuslauncher.game.launch.JavaVersionOutput;
 import br.com.nexuslauncher.runtime.JliJavaVersionCheck;
 import br.com.nexuslauncher.runtime.JliRuntimeTerminator;
 import br.com.nexuslauncher.graphics.GameWindowSurface;
+import br.com.nexuslauncher.graphics.GlfwGameSurfaceView;
 
 import java.io.File;
 import java.io.IOException;
@@ -148,6 +149,9 @@ public final class LauncherActivity extends Activity {
     private NexusActionButton runtimeScanButton;
     private TextView runtimeDiagnosticView;
     private GameWindowSurface graphicsSurface;
+    private GlfwGameSurfaceView gameSurfaceView;
+    private boolean launchFlowStarted;
+    private boolean restoringGameSurface;
     private NexusActionButton graphicsToggleButton;
     private TextView graphicsDiagnosticView;
     private NexusActionButton downloadLoaderButton;
@@ -2443,30 +2447,66 @@ public final class LauncherActivity extends Activity {
 
     private void startVanillaLaunch() {
         if (launchInProgress || runtimeManager == null) return;
-        if (!"auto".equals(selectedRendererId)) {
+        if (!"auto".equals(selectedRendererId) && !"holy_gl4es".equals(selectedRendererId)) {
             showStyledDialog(new AlertDialog.Builder(this)
-                    .setTitle("Renderizador ainda não integrado")
-                    .setMessage("A preferência " + rendererLabel(selectedRendererId)
-                            + " foi salva, mas esse backend ainda não está ligado à janela e ao processo do Minecraft. Para evitar uma inicialização falsa ou tela preta, selecione Automático até a integração ser concluída.")
+                    .setTitle("Renderizador ainda não suportado")
+                    .setMessage("O backend GLFW Android está sendo integrado com GL4ES. "
+                            + rendererLabel(selectedRendererId)
+                            + " ainda não está conectado; selecione Automático ou Holy GL4ES.")
                     .setPositiveButton("Entendi", null).create());
             return;
         }
+
         launchInProgress = true;
+        launchFlowStarted = false;
         launchWorker = Executors.newSingleThreadExecutor();
         final ExecutorService worker = launchWorker;
         final java.util.concurrent.atomic.AtomicReference<LaunchFlowController.Handle> handleRef =
                 new java.util.concurrent.atomic.AtomicReference<>();
         launchDialog = new AlertDialog.Builder(this)
-                .setTitle("Iniciando Minecraft")
-                .setMessage("Preparando a inicialização…")
+                .setTitle("Preparando janela do Minecraft")
+                .setMessage("Aguardando a superfície Android para o GLFW…")
                 .setCancelable(false)
                 .setNegativeButton("Cancelar", (dialog, which) -> {
                     LaunchFlowController.Handle handle = handleRef.get();
                     if (handle != null) handle.cancel();
                     JliRuntimeTerminator.terminate(this);
+                    resetLaunchUi();
+                    restoreGameSurfaceView();
                 })
                 .create();
         launchDialog.show();
+
+        gameSurfaceView = new GlfwGameSurfaceView(this, new GlfwGameSurfaceView.Listener() {
+            @Override public void onSurfaceAvailable(android.view.Surface surface, int width, int height) {
+                startVanillaLaunchAfterSurface(surface, width, height, worker, handleRef);
+            }
+
+            @Override public void onSurfaceSizeChanged(android.view.Surface surface, int width, int height) {
+                // GLFW reads the real ANativeWindow dimensions after nativeSurfaceUpdated().
+                // Surface resize messages are forwarded by the session channel in the next stage.
+            }
+
+            @Override public void onSurfaceDestroyed() {
+                if (restoringGameSurface || !launchInProgress) return;
+                LaunchFlowController.Handle handle = handleRef.get();
+                if (handle != null) handle.cancel();
+                JliRuntimeTerminator.terminate(LauncherActivity.this);
+                resetLaunchUi();
+                restoreGameSurfaceView();
+                toast("A janela Android do jogo foi fechada.");
+            }
+        });
+        setContentView(gameSurfaceView);
+    }
+
+    private void startVanillaLaunchAfterSurface(android.view.Surface surface, int surfaceWidth,
+            int surfaceHeight, ExecutorService worker,
+            java.util.concurrent.atomic.AtomicReference<LaunchFlowController.Handle> handleRef) {
+        if (!launchInProgress || launchFlowStarted || surface == null || !surface.isValid()) return;
+        launchFlowStarted = true;
+        if (launchDialog != null) { launchDialog.dismiss(); launchDialog = null; }
+
         Handler mainHandler = new Handler(Looper.getMainLooper());
         Executor mainExecutor = mainHandler::post;
         try {
@@ -2483,12 +2523,13 @@ public final class LauncherActivity extends Activity {
                     null,
                     false, // No explicit process-exit risk acknowledgement collected here.
                     false, // No independent trust material or acknowledgement collected here.
-                    1024, 1280, 720);
+                    1024, surfaceWidth, surfaceHeight, surface, surfaceWidth, surfaceHeight);
             handleRef.set(LaunchFlowController.launch(this, inputs, worker, mainExecutor,
                     new LaunchFlowController.Listener() {
                         @Override public void onStage(String stage) {
-                            if (launchDialog != null && launchDialog.isShowing()) {
-                                ((AlertDialog) launchDialog).setMessage("Etapa: " + stage);
+                            // Do not place a modal over the game Surface; the game window owns the screen.
+                            if ("dispatch".equals(stage)) {
+                                mainHandler.post(() -> toast("Preparando GLFW e a JVM…"));
                             }
                         }
 
@@ -2498,10 +2539,20 @@ public final class LauncherActivity extends Activity {
                     }));
         } catch (RuntimeException invalidInputs) {
             resetLaunchUi();
+            restoreGameSurfaceView();
             showStyledDialog(new AlertDialog.Builder(this).setTitle("Entradas inválidas")
                     .setMessage(shortError(invalidInputs))
                     .setPositiveButton("Fechar", null).create());
         }
+    }
+
+    private void restoreGameSurfaceView() {
+        restoringGameSurface = true;
+        GlfwGameSurfaceView old = gameSurfaceView;
+        gameSurfaceView = null;
+        if (root != null) setContentView(root);
+        if (old != null) old.release();
+        restoringGameSurface = false;
     }
 
     private RuntimeRegistry.Entry selectRuntimeForLaunch(int requiredJavaMajor) throws IOException {
@@ -2541,6 +2592,7 @@ public final class LauncherActivity extends Activity {
 
     private void finishVanillaLaunch(LaunchFlowController.LaunchResult result) {
         resetLaunchUi();
+        restoreGameSurfaceView();
         boolean failure = result.error != null || (result.jliExitCode != null && result.jliExitCode.intValue() != 0);
         showStyledDialog(new AlertDialog.Builder(this)
                 .setTitle(failure ? "Falha na inicialização" : "Despacho concluído")
@@ -2550,6 +2602,7 @@ public final class LauncherActivity extends Activity {
 
     private void resetLaunchUi() {
         launchInProgress = false;
+        launchFlowStarted = false;
         if (launchDialog != null) { launchDialog.dismiss(); launchDialog = null; }
         if (launchWorker != null) { launchWorker.shutdownNow(); launchWorker = null; }
     }
