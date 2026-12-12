@@ -74,6 +74,8 @@ file(MAKE_DIRECTORY "${MOJOEXEC_COMPAT_INCLUDE}")
 file(WRITE "${MOJOEXEC_COMPAT_INCLUDE}/paths.h"
         "/* Empty compatibility header for pinned MojoExec 9ec4b836e939. */\n")
 target_include_directories(mojoexec PRIVATE "${MOJOEXEC_COMPAT_INCLUDE}")
+# The pinned fake_dlfcn.c uses bool/true/false without importing stdbool.h.
+target_compile_options(mojoexec PRIVATE -include stdbool.h)
 
 # This pinned MojoExec source uses linker_ns_load() from nsbypass.h in
 # vulkan_loader.c without including its declaration. Force-include that exact
