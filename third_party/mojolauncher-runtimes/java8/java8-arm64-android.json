@@ -1,0 +1,10 @@
+{
+  "javaMajor": 8,
+  "architecture": "aarch64",
+  "platform": "Android",
+  "sourceRepository": "MojoLauncher/android-openjdk-build-multiarch",
+  "sourceAssetId": "666933890",
+  "sourceUrl": "https://github.com/MojoLauncher/android-openjdk-build-multiarch/releases/download/rolling/jre8-pojav.zip",
+  "sourceSha256": "a97cf40dc2eb1e642c3b5188260d7c42908a8f603556cc52492bf29d03eab6b3",
+  "runtimeArchive": "java8-arm64-android.zip"
+}
