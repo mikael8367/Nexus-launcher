@@ -103,6 +103,10 @@ final class RegisteredJliLaunchGate {
         if (!constantTimeEquals(actual, expected)) {
             throw new IOException("O SHA-256 informado não corresponde ao libjli.so selecionado pelo pré-voo.");
         }
+        String libJvmDigest = sha256(jvm);
+        if (sameDigest(libJvmDigest, report.sourceArchiveSha256)) {
+            throw new IOException("O digest informado para libjvm não pode ser o digest do pacote de origem.");
+        }
 
         // The preflight checks the registry fingerprint around its ELF inspection. Re-select after
         // hashing too, so changes during this gate fail before binding the native service.
@@ -111,7 +115,7 @@ final class RegisteredJliLaunchGate {
                 || !sameDigest(entry.sourceArchiveSha256, after.sourceArchiveSha256)) {
             throw new IOException("Runtime mudou durante a validação para JLI; solicitação recusada.");
         }
-        return new LaunchSpec(home, jli, expected, arguments);
+        return new LaunchSpec(home, jli, expected, jvm, libJvmDigest, arguments);
     }
 
     static void validateArguments(String[] argv) throws IOException {
@@ -199,12 +203,17 @@ final class RegisteredJliLaunchGate {
         final File home;
         final File libJli;
         final String digest;
+        final File libJvm;
+        final String libJvmDigest;
         final String[] argv;
 
-        LaunchSpec(File home, File libJli, String digest, String[] argv) {
+        LaunchSpec(File home, File libJli, String digest, File libJvm,
+                String libJvmDigest, String[] argv) {
             this.home = home;
             this.libJli = libJli;
             this.digest = digest;
+            this.libJvm = libJvm;
+            this.libJvmDigest = libJvmDigest;
             this.argv = argv;
         }
     }
