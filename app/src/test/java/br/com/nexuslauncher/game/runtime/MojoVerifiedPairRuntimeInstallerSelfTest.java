@@ -23,6 +23,7 @@ public final class MojoVerifiedPairRuntimeInstallerSelfTest {
         testVerificationFailureRollsBack();
         testLayoutAndTraversalFailuresRollBack();
         testInvalidElfHeadersRollBack();
+        testJava25AcceptedByTransaction();
         testWrongJavaMajorAndRootAliasFailClosed();
         testOversizedManifestRejected();
         System.out.println("MojoVerifiedPairRuntimeInstallerSelfTest: " + checks + " checks passed.");
@@ -178,6 +179,25 @@ public final class MojoVerifiedPairRuntimeInstallerSelfTest {
                     check(isEmpty(root), "invalid ELF rolls back transaction");
                 }
             }
+        } finally { deleteTree(root); deleteTree(inputs); }
+    }
+
+    private static void testJava25AcceptedByTransaction() throws Exception {
+        File root = temp("java25-root");
+        File inputs = temp("java25-inputs");
+        try {
+            Artifacts a = validArtifacts(inputs, 25);
+            MojoVerifiedPairRuntimeInstaller.InstallResult result =
+                    installFixture(25, a, root, new Recorder());
+            File installed = new File(root, "mojo-java-25-arm64");
+            check(result.javaMajor == 25 && result.runtimeDirectory.equals(installed),
+                    "fixed Java 25 ID returned");
+            check(!result.pinnedArtifactsVerified && !result.launchable,
+                    "test fixture is not marked authenticated or launchable");
+            check(read(new File(installed, "release")).contains("JAVA_VERSION=\\"25."),
+                    "Java 25 release metadata retained");
+            check(isEmptyExcept(root, "mojo-java-25-arm64"),
+                    "Java 25 transaction leaves no work, stage, or lock artifacts");
         } finally { deleteTree(root); deleteTree(inputs); }
     }
 
