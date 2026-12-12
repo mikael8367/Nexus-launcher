@@ -77,6 +77,9 @@ public final class AndroidJvmLibraryProbe {
             throw new IOException("Arquivo libjvm e SHA-256 confiável são obrigatórios.");
         }
         File canonical = libJvm.getCanonicalFile();
+        if (!libJvm.getAbsoluteFile().equals(canonical)) {
+            throw new IOException("Links simbólicos não são permitidos para libjvm.so.");
+        }
         if (!canonical.isFile() || !"libjvm.so".equals(canonical.getName())
                 || canonical.length() <= 0 || !canonical.canRead()) {
             throw new IOException("O caminho não é um arquivo libjvm.so legível.");
