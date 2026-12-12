@@ -16,12 +16,16 @@ trap 'exit 1' HUP INT TERM
 GLFW_SOURCE="$ROOT/app/src/main/java/git/artdeell/dnbootstrap/glfw/GLFW.java"
 GLFW_RUNTIME="$ROOT/app/src/main/java/br/com/nexuslauncher/graphics/AndroidGlfwRuntime.java"
 grep -q 'System.loadLibrary("glfw");' "$GLFW_SOURCE"
-if grep -Eq 'static[[:space:]]*\{[^}]*GLFW\.initialize\(\)' "$GLFW_SOURCE"; then
+if grep -q 'GLFW.initialize();' "$GLFW_SOURCE"; then
     echo "GLFW.initialize must not run from the GLFW class static initializer" >&2
     exit 1
 fi
-grep -q 'installCallbacks();' "$GLFW_RUNTIME"
-grep -q 'GLFW.initialize();' "$GLFW_RUNTIME"
+CALLBACK_LINE=$(grep -n 'installCallbacks();' "$GLFW_RUNTIME" | head -n 1 | cut -d: -f1)
+INIT_LINE=$(grep -n 'GLFW.initialize();' "$GLFW_RUNTIME" | head -n 1 | cut -d: -f1)
+if [ -z "$CALLBACK_LINE" ] || [ -z "$INIT_LINE" ] || [ "$CALLBACK_LINE" -ge "$INIT_LINE" ]; then
+    echo "GLFW callbacks must be installed before native initialization" >&2
+    exit 1
+fi
 
 CLASSES="$BUILD_DIR/classes"
 mkdir -p "$CLASSES"
