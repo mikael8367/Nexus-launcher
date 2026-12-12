@@ -1,6 +1,7 @@
 package br.com.nexuslauncher.game.launch;
 
 import android.content.Context;
+import android.view.Surface;
 
 import org.json.JSONObject;
 
@@ -64,11 +65,24 @@ public final class LaunchFlowController {
         public final int memoryMb;
         public final int width;
         public final int height;
+        public final Surface gameSurface;
+        public final int surfaceWidth;
+        public final int surfaceHeight;
 
         public Inputs(String versionId, File gameDirectory, RuntimeRegistry registry,
                       RuntimeSelectionSource runtimeSource, String offlinePlayerName,
                       String pinnedLibJliSha256, boolean riskAcknowledged,
                       boolean trustMaterialAcknowledged, int memoryMb, int width, int height) {
+            this(versionId, gameDirectory, registry, runtimeSource, offlinePlayerName,
+                    pinnedLibJliSha256, riskAcknowledged, trustMaterialAcknowledged,
+                    memoryMb, width, height, null, 0, 0);
+        }
+
+        public Inputs(String versionId, File gameDirectory, RuntimeRegistry registry,
+                      RuntimeSelectionSource runtimeSource, String offlinePlayerName,
+                      String pinnedLibJliSha256, boolean riskAcknowledged,
+                      boolean trustMaterialAcknowledged, int memoryMb, int width, int height,
+                      Surface gameSurface, int surfaceWidth, int surfaceHeight) {
             if (versionId == null || versionId.trim().length() == 0) {
                 throw new IllegalArgumentException("A versão do Minecraft é obrigatória.");
             }
@@ -82,6 +96,11 @@ public final class LaunchFlowController {
             if (width < 1 || width > 16384 || height < 1 || height > 16384) {
                 throw new IllegalArgumentException("Resolução fora dos limites.");
             }
+            if (gameSurface != null && (!gameSurface.isValid()
+                    || surfaceWidth < 1 || surfaceWidth > 16384
+                    || surfaceHeight < 1 || surfaceHeight > 16384)) {
+                throw new IllegalArgumentException("A superfície Android do jogo está inválida.");
+            }
             this.versionId = versionId.trim();
             this.gameDirectory = gameDirectory;
             this.registry = registry;
@@ -93,6 +112,9 @@ public final class LaunchFlowController {
             this.memoryMb = memoryMb;
             this.width = width;
             this.height = height;
+            this.gameSurface = gameSurface;
+            this.surfaceWidth = surfaceWidth;
+            this.surfaceHeight = surfaceHeight;
         }
     }
 
@@ -231,6 +253,13 @@ public final class LaunchFlowController {
     private static LaunchOutcome runPipeline(Context context, Inputs inputs,
             AtomicBoolean cancelRequested, AtomicReference<String> currentStage,
             Executor callbackExecutor, Listener listener) throws IOException, LaunchOutcome {
+        // The renderer path is surface-backed. Never dispatch a JVM request without the
+        // Activity-owned Surface that the isolated GLFW process will acquire.
+        if (inputs.gameSurface == null || !inputs.gameSurface.isValid()
+                || inputs.surfaceWidth <= 0 || inputs.surfaceHeight <= 0) {
+            throw new IOException("A janela Android do Minecraft não foi criada ou já foi destruída.");
+        }
+
         // 1) Installed artifacts (instance directories).
         File gameDirectory = new File(inputs.gameDirectory.getPath()).getAbsoluteFile();
         File versions = requireDirectory(new File(gameDirectory, "versions"));
@@ -302,7 +331,8 @@ public final class LaunchFlowController {
         currentStage.set(stage);
         reportStage(callbackExecutor, listener, stage);
         JliLaunchRequest jliRequest = JliLaunchRequest.prepare(plan, entry.id, trustedLibJli,
-                manifest, inputs.riskAcknowledged, inputs.trustMaterialAcknowledged);
+                manifest, inputs.riskAcknowledged, inputs.trustMaterialAcknowledged,
+                inputs.gameSurface, inputs.surfaceWidth, inputs.surfaceHeight);
         JliOutputCapture.clearTail();
         final Integer[] exitCode = new Integer[] { null };
         final IOException[] failure = new IOException[] { null };
