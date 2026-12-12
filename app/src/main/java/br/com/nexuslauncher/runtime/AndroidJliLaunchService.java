@@ -29,8 +29,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Opt-in remote-process adapter for the risky JLI_Launch call. Its process is deliberately
- * separate from the launcher UI: a runtime calling exit() can kill this service process, not ART's
- * main launcher process. This is an experimental execution primitive, not wired to the Play button.
+ * separate from the launcher UI: a runtime calling exit() can kill this service process, not the
+ * launcher UI process. LaunchFlowController dispatches here only after all fail-closed launch gates pass.
  */
 public final class AndroidJliLaunchService extends Service {
     private static final int MSG_LAUNCH = 1;
@@ -159,6 +159,9 @@ public final class AndroidJliLaunchService extends Service {
             if (retainedJvmSession != null) {
                 throw new IOException("Este processo JLI já carregou uma JVM.");
             }
+            String runtimeLibraryPath = AndroidRuntimeLibraryPath.compose(home,
+                    new File(getApplicationInfo().nativeLibraryDir));
+            AndroidJvmLibraryProbe.configureLibrarySearchPath(runtimeLibraryPath, Build.VERSION.SDK_INT);
             AndroidJvmLibraryProbe.ProbeSession verifiedJvm =
                     AndroidJvmLibraryProbe.loadValidatedLibrary(jvm, data.getString(KEY_JVM_DIGEST));
             if (!verifiedJvm.isOpen()) throw new IOException("libjvm não permaneceu carregada.");
