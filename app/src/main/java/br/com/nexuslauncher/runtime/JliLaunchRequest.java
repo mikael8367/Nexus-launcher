@@ -1,5 +1,7 @@
 package br.com.nexuslauncher.runtime;
 
+import android.view.Surface;
+
 import br.com.nexuslauncher.game.launch.LaunchPlan;
 import br.com.nexuslauncher.game.runtime.RuntimeDependencyManifest;
 
@@ -20,16 +22,23 @@ public final class JliLaunchRequest {
     private final String independentlyTrustedLibJliSha256;
     private final String[] argv;
     private final RuntimeDependencyManifest manifest;
+    private final Surface gameSurface;
+    private final int surfaceWidth;
+    private final int surfaceHeight;
     private final AtomicBoolean dispatched = new AtomicBoolean(false);
 
     private JliLaunchRequest(String runtimeId, int requiredJavaMajor,
             String independentlyTrustedLibJliSha256, String[] argv,
-            RuntimeDependencyManifest manifest) {
+            RuntimeDependencyManifest manifest, Surface gameSurface, int surfaceWidth,
+            int surfaceHeight) {
         this.runtimeId = runtimeId;
         this.requiredJavaMajor = requiredJavaMajor;
         this.independentlyTrustedLibJliSha256 = independentlyTrustedLibJliSha256;
         this.argv = argv.clone();
         this.manifest = manifest;
+        this.gameSurface = gameSurface;
+        this.surfaceWidth = surfaceWidth;
+        this.surfaceHeight = surfaceHeight;
     }
 
     /**
@@ -61,7 +70,26 @@ public final class JliLaunchRequest {
         }
         String[] argv = LaunchPlanJliCoordinator.composeArgv(plan);
         return new JliLaunchRequest(runtimeId, plan.requiredJavaMajor,
-                independentlyTrustedLibJliSha256, argv, manifest);
+                independentlyTrustedLibJliSha256, argv, manifest, null, 0, 0);
+    }
+
+    /** Creates a renderer-capable request with the actual Android window surface. */
+    public static JliLaunchRequest prepare(LaunchPlan plan, String runtimeId,
+            String independentlyTrustedLibJliSha256, RuntimeDependencyManifest manifest,
+            boolean explicitRiskAcknowledgement,
+            boolean explicitIndependentTrustMaterialAcknowledgement,
+            Surface gameSurface, int surfaceWidth, int surfaceHeight) throws IOException {
+        if (gameSurface == null || !gameSurface.isValid()) {
+            throw new IOException("A superfície Android do jogo precisa estar válida para iniciar o GLFW.");
+        }
+        if (surfaceWidth <= 0 || surfaceHeight <= 0 || surfaceWidth > 16384 || surfaceHeight > 16384) {
+            throw new IOException("As dimensões da janela GLFW são inválidas.");
+        }
+        JliLaunchRequest base = prepare(plan, runtimeId, independentlyTrustedLibJliSha256,
+                manifest, explicitRiskAcknowledgement, explicitIndependentTrustMaterialAcknowledgement);
+        return new JliLaunchRequest(base.runtimeId, base.requiredJavaMajor,
+                base.independentlyTrustedLibJliSha256, base.argv, base.manifest,
+                gameSurface, surfaceWidth, surfaceHeight);
     }
 
     String consumeForDispatch() throws IOException {
@@ -75,4 +103,7 @@ public final class JliLaunchRequest {
     String independentlyTrustedLibJliSha256() { return independentlyTrustedLibJliSha256; }
     RuntimeDependencyManifest manifest() { return manifest; }
     String[] copyArgv() { return argv.clone(); }
+    Surface gameSurface() { return gameSurface; }
+    int surfaceWidth() { return surfaceWidth; }
+    int surfaceHeight() { return surfaceHeight; }
 }
