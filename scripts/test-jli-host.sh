@@ -65,14 +65,17 @@ public final class NexusRealJvmSmoke {
 JAVA
 "$JAVA_HOME/bin/javac" -source 7 -target 7 -d "$TMP/real-jli-classes" \
     "$TMP/NexusRealJvmSmoke.java"
+# JLI resolves its JRE relative to the current executable on stock Unix JDKs.
+# Place the helper under JAVA_HOME/bin so /proc/self/exe identifies the tested JDK.
+REAL_JLI_HELPER="$JAVA_HOME/bin/nexus-jli-host-smoke"
 "$CXX" -std=c++11 -Wall -Wextra -Werror \
     -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux" \
     "$ROOT/app/src/test/cpp/real_jli_host_launch.cpp" -ldl \
-    -o "$TMP/real_jli_host_launch"
+    -o "$REAL_JLI_HELPER"
 RUNTIME_SO_PATH=$(find "$JAVA_HOME" -type f -name '*.so' -printf '%h\n' | sort -u | paste -sd: -)
 test -n "$RUNTIME_SO_PATH"
 if ! LD_LIBRARY_PATH="$RUNTIME_SO_PATH${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
-    "$TMP/real_jli_host_launch" "$JLI_LIB" "$JAVA_HOME/bin/java" \
+    "$REAL_JLI_HELPER" "$JLI_LIB" "$JAVA_HOME/bin/java" \
     "$TMP/real-jli-classes" > "$TMP/real-jli.log" 2>&1; then
     cat "$TMP/real-jli.log" >&2
     exit 1
