@@ -18,6 +18,7 @@ import java.util.Locale;
  * ELF constructors and does not authenticate DT_NEEDED dependencies.
  */
 public final class AndroidJvmLibraryProbe {
+    private static volatile boolean nativeLoaded;
     private static final int ERROR_INVALID_LIBRARY = 1;
     private static final int ERROR_LOAD_FAILED = 2;
     private static final int ERROR_MISSING_CREATE_VM = 3;
@@ -26,6 +27,34 @@ public final class AndroidJvmLibraryProbe {
     private static final int ERROR_MISSING_CREATED_VMS = 6;
 
     private AndroidJvmLibraryProbe() { }
+
+    /**
+     * Updates Bionic's linker search path before libjvm/libjli are opened. Android 7+ requires
+     * the linker updater exported by libdl; unavailable updater APIs fail closed.
+     */
+    public static void configureLibrarySearchPath(String searchPath, int sdkLevel) throws IOException {
+        if (searchPath == null || searchPath.length() == 0 || searchPath.length() > 32768
+                || sdkLevel < 23 || searchPath.indexOf('\\u0000') >= 0) {
+            throw new IOException("O caminho de bibliotecas do runtime é inválido.");
+        }
+        ensureNativeLoaded();
+        int result = nativeConfigureLibrarySearchPath(searchPath, sdkLevel);
+        if (result != 0) {
+            throw new IOException(result == -2
+                    ? "O atualizador do linker Android não está disponível."
+                    : "Não foi possível configurar o caminho de bibliotecas do runtime.");
+        }
+    }
+
+    private static synchronized void ensureNativeLoaded() throws IOException {
+        if (nativeLoaded) return;
+        try {
+            System.loadLibrary("nexus_jvm_probe");
+            nativeLoaded = true;
+        } catch (UnsatisfiedLinkError error) {
+            throw new IOException("A ponte JNI do aplicativo não está disponível.", error);
+        }
+    }
 
     /**
      * Hash-checks before any runtime native code is loaded, then dlopen()s libjvm and checks for
@@ -41,11 +70,7 @@ public final class AndroidJvmLibraryProbe {
                 throw new IOException("O SHA-256 de libjvm não corresponde ao valor confiável fornecido.");
             }
 
-            try {
-                System.loadLibrary("nexus_jvm_probe");
-            } catch (UnsatisfiedLinkError e) {
-                throw new IOException("A ponte JNI do aplicativo não está disponível.", e);
-            }
+            ensureNativeLoaded();
 
             // Keep this descriptor open through dlopen. Native code consumes this exact inode,
             // not a second pathname lookup that could race with the digest check.
@@ -136,6 +161,7 @@ public final class AndroidJvmLibraryProbe {
         }
     }
 
+    static native int nativeConfigureLibrarySearchPath(String searchPath, int sdkLevel);
     static native long nativeOpen(String canonicalPath, java.io.FileDescriptor verifiedFile);
     static native void nativeClose(long handle);
 
