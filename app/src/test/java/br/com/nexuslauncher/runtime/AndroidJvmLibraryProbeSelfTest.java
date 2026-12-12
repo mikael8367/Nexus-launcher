@@ -17,6 +17,7 @@ public final class AndroidJvmLibraryProbeSelfTest {
         }
         if (args.length > 1) testNativeRejectsMissingSymbols(new File(args[1]));
         if (args.length > 2) testNativeRejectsInvalidElf(new File(args[2]));
+        if (args.length > 3) testNativeRejectsMissingCreatedVms(new File(args[3]));
         System.out.println("AndroidJvmLibraryProbeSelfTest: OK");
     }
 
@@ -101,6 +102,16 @@ public final class AndroidJvmLibraryProbeSelfTest {
             return;
         }
         throw new AssertionError("Expected rejection of malformed libjvm ELF");
+    }
+
+    private static void testNativeRejectsMissingCreatedVms(File libJvm) throws Exception {
+        try {
+            AndroidJvmLibraryProbe.loadValidatedLibrary(libJvm, sha256(libJvm));
+        } catch (AndroidJvmLibraryProbe.ProbeException expected) {
+            check(expected.nativeErrorCode == 6, "missing JNI_GetCreatedJavaVMs error code");
+            return;
+        }
+        throw new AssertionError("Expected rejection when JNI_GetCreatedJavaVMs is missing");
     }
 
     private static File createTempDirectory() throws IOException {
