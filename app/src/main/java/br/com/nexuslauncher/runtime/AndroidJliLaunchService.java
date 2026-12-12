@@ -56,6 +56,8 @@ public final class AndroidJliLaunchService extends Service {
     private static final String KEY_EXPLICIT_OPT_IN = "explicit_opt_in";
     private static final long CONNECTION_TIMEOUT_MILLIS = 30000L;
     private HandlerThread workerThread;
+    private HandlerThread inputThread;
+    private Handler launchHandler;
     private Messenger serviceMessenger;
     private final AtomicBoolean launchClaimed = new AtomicBoolean(false);
     // Keep the verified libjvm mapping alive for the lifetime of this one-shot service process.
@@ -138,19 +140,22 @@ public final class AndroidJliLaunchService extends Service {
 
     @Override public void onCreate() {
         super.onCreate();
+        // Keep the JLI call on its dedicated worker, as in the previous pipeline.
+        // A separate IPC thread remains responsive while JLI_Launch blocks.
         workerThread = new HandlerThread("nexus-jli-worker");
         workerThread.start();
-        serviceMessenger = new Messenger(new Handler(workerThread.getLooper()) {
+        launchHandler = new Handler(workerThread.getLooper());
+        inputThread = new HandlerThread("nexus-jli-ipc");
+        inputThread.start();
+        serviceMessenger = new Messenger(new Handler(inputThread.getLooper()) {
             @Override public void handleMessage(Message message) {
                 if (message.what == MSG_LAUNCH) {
-                    // JLI_Launch blocks until the game exits. Keep this IPC thread free
-                    // so it can continue receiving touch events during the game session.
                     final Message launchMessage = Message.obtain(message);
-                    Thread launchThread = new Thread(new Runnable() {
+                    if (!launchHandler.post(new Runnable() {
                         @Override public void run() { handleLaunch(launchMessage); }
-                    }, "nexus-jli-launch");
-                    launchThread.setDaemon(true);
-                    launchThread.start();
+                    })) {
+                        sendResult(message.replyTo, -1, true);
+                    }
                     return;
                 }
                 if (message.what == MSG_TOUCH) {
@@ -318,6 +323,7 @@ public final class AndroidJliLaunchService extends Service {
     }
 
     @Override public void onDestroy() {
+        if (inputThread != null) inputThread.quitSafely();
         if (workerThread != null) workerThread.quitSafely();
         super.onDestroy();
     }
