@@ -153,6 +153,9 @@ set(MOJO_LWJGL_OPENCL_CALLBACK_JNI_STUB "${CMAKE_CURRENT_BINARY_DIR}/mojo-lwjgl2
 set(MOJO_LWJGL_AWT_SURFACE_JNI_STUB "${CMAKE_CURRENT_BINARY_DIR}/mojo-lwjgl2-jni-src/org/lwjgl/opengl/AWTSurfaceLock.java")
 set(MOJO_LWJGL_GL_CONTEXT_JNI_STUB "${CMAKE_CURRENT_BINARY_DIR}/mojo-lwjgl2-jni-src/org/lwjgl/opengl/GLContext.java")
 set(MOJO_LWJGL_OPENGL_CALLBACK_JNI_STUB "${CMAKE_CURRENT_BINARY_DIR}/mojo-lwjgl2-jni-src/org/lwjgl/opengl/CallbackUtil.java")
+set(MOJO_LWJGL_NV_PRESENT_VIDEO_JNI_STUB "${CMAKE_CURRENT_BINARY_DIR}/mojo-lwjgl2-jni-src/org/lwjgl/opengl/NVPresentVideoUtil.java")
+set(MOJO_LWJGL_NV_VIDEO_CAPTURE_JNI_STUB "${CMAKE_CURRENT_BINARY_DIR}/mojo-lwjgl2-jni-src/org/lwjgl/opengl/NVVideoCaptureUtil.java")
+set(MOJO_LWJGL_LINUX_SYS_JNI_STUB "${CMAKE_CURRENT_BINARY_DIR}/mojo-lwjgl2-jni-src/org/lwjgl/LinuxSysImplementation.java")
 file(MAKE_DIRECTORY
         "${CMAKE_CURRENT_BINARY_DIR}/mojo-lwjgl2-jni-src/org/lwjgl/opencl"
         "${CMAKE_CURRENT_BINARY_DIR}/mojo-lwjgl2-jni-src/org/lwjgl/opengl")
@@ -213,6 +216,35 @@ final class CallbackUtil {
     static native long getDebugCallbackKHR();
 }
 ]=])
+file(WRITE "${MOJO_LWJGL_LINUX_SYS_JNI_STUB}" [=[
+package org.lwjgl;
+import java.lang.annotation.Native;
+final class LinuxSysImplementation { @Native private static final int JNI_VERSION = 19; }
+]=])
+file(WRITE "${MOJO_LWJGL_NV_PRESENT_VIDEO_JNI_STUB}" [=[
+package org.lwjgl.opengl;
+import java.nio.ByteBuffer;
+import java.nio.IntBuffer;
+import java.nio.LongBuffer;
+public final class NVPresentVideoUtil {
+    private static native int nglEnumerateVideoDevicesNV(ByteBuffer peerInfo, LongBuffer devices, int devicesPosition);
+    private static native boolean nglBindVideoDeviceNV(ByteBuffer peerInfo, int videoSlot, long videoDevice, IntBuffer attributes, int attributesPosition);
+    private static native boolean nglQueryContextNV(ByteBuffer peerInfo, ByteBuffer contextHandle, int attribute, IntBuffer value, int valuePosition);
+}
+]=])
+file(WRITE "${MOJO_LWJGL_NV_VIDEO_CAPTURE_JNI_STUB}" [=[
+package org.lwjgl.opengl;
+import java.nio.ByteBuffer;
+import java.nio.IntBuffer;
+import java.nio.LongBuffer;
+public final class NVVideoCaptureUtil {
+    private static native boolean nglBindVideoCaptureDeviceNV(ByteBuffer peerInfo, int videoSlot, long device);
+    private static native int nglEnumerateVideoCaptureDevicesNV(ByteBuffer peerInfo, LongBuffer devices, int devicesPosition);
+    private static native boolean nglLockVideoCaptureDeviceNV(ByteBuffer peerInfo, long device);
+    private static native boolean nglQueryVideoCaptureDeviceNV(ByteBuffer peerInfo, long device, int attribute, IntBuffer value, int valuePosition);
+    private static native boolean nglReleaseVideoCaptureDeviceNV(ByteBuffer peerInfo, long device);
+}
+]=])
 add_custom_command(
         OUTPUT "${MOJO_LWJGL_DEFAULT_HEADER}" "${MOJO_LWJGL_BUFFER_HEADER}" "${MOJO_LWJGL_OPENAL_HEADER}"
                 "${MOJO_LWJGL_JNI_HEADERS}/org_lwjgl_opencl_CL.h"
@@ -220,6 +252,9 @@ add_custom_command(
                 "${MOJO_LWJGL_JNI_HEADERS}/org_lwjgl_opengl_AWTSurfaceLock.h"
                 "${MOJO_LWJGL_JNI_HEADERS}/org_lwjgl_opengl_GLContext.h"
                 "${MOJO_LWJGL_JNI_HEADERS}/org_lwjgl_opengl_CallbackUtil.h"
+                "${MOJO_LWJGL_JNI_HEADERS}/org_lwjgl_opengl_NVPresentVideoUtil.h"
+                "${MOJO_LWJGL_JNI_HEADERS}/org_lwjgl_opengl_NVVideoCaptureUtil.h"
+                "${MOJO_LWJGL_JNI_HEADERS}/org_lwjgl_LinuxSysImplementation.h"
         COMMAND "${CMAKE_COMMAND}" -E make_directory "${MOJO_LWJGL_JNI_HEADERS}" "${MOJO_LWJGL_JAVA_CLASSES}"
         COMMAND "${MOJO_HOST_JAVAC}"
                 -encoding UTF-8
@@ -234,6 +269,9 @@ add_custom_command(
                 "${MOJO_LWJGL_AWT_SURFACE_JNI_STUB}"
                 "${MOJO_LWJGL_GL_CONTEXT_JNI_STUB}"
                 "${MOJO_LWJGL_OPENGL_CALLBACK_JNI_STUB}"
+                "${MOJO_LWJGL_NV_PRESENT_VIDEO_JNI_STUB}"
+                "${MOJO_LWJGL_NV_VIDEO_CAPTURE_JNI_STUB}"
+                "${MOJO_LWJGL_LINUX_SYS_JNI_STUB}"
         DEPENDS
                 "${mojo_lwjgl2_glfw_source_SOURCE_DIR}/src/java/org/lwjgl/DefaultSysImplementation.java"
                 "${mojo_lwjgl2_glfw_source_SOURCE_DIR}/src/java/org/lwjgl/BufferUtils.java"
@@ -245,6 +283,9 @@ add_custom_command(
                 "${MOJO_LWJGL_AWT_SURFACE_JNI_STUB}"
                 "${MOJO_LWJGL_GL_CONTEXT_JNI_STUB}"
                 "${MOJO_LWJGL_OPENGL_CALLBACK_JNI_STUB}"
+                "${MOJO_LWJGL_NV_PRESENT_VIDEO_JNI_STUB}"
+                "${MOJO_LWJGL_NV_VIDEO_CAPTURE_JNI_STUB}"
+                "${MOJO_LWJGL_LINUX_SYS_JNI_STUB}"
         COMMENT "Generating LWJGL 2 JNI headers with javac -h"
         VERBATIM)
 add_custom_target(mojo_lwjgl2_jni_headers
@@ -253,7 +294,10 @@ add_custom_target(mojo_lwjgl2_jni_headers
                 "${MOJO_LWJGL_JNI_HEADERS}/org_lwjgl_opencl_CallbackUtil.h"
                 "${MOJO_LWJGL_JNI_HEADERS}/org_lwjgl_opengl_AWTSurfaceLock.h"
                 "${MOJO_LWJGL_JNI_HEADERS}/org_lwjgl_opengl_GLContext.h"
-                "${MOJO_LWJGL_JNI_HEADERS}/org_lwjgl_opengl_CallbackUtil.h")
+                "${MOJO_LWJGL_JNI_HEADERS}/org_lwjgl_opengl_CallbackUtil.h"
+                "${MOJO_LWJGL_JNI_HEADERS}/org_lwjgl_opengl_NVPresentVideoUtil.h"
+                "${MOJO_LWJGL_JNI_HEADERS}/org_lwjgl_opengl_NVVideoCaptureUtil.h"
+                "${MOJO_LWJGL_JNI_HEADERS}/org_lwjgl_LinuxSysImplementation.h")
 
 # Android NDK supplies JNI headers through its sysroot. FindJNI is intentionally
 # not used: it searches for a desktop JDK/AWT and fails for Android cross builds.
