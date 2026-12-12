@@ -15,6 +15,7 @@ import android.os.Looper;
 import android.os.Message;
 import android.os.Messenger;
 import android.os.RemoteException;
+import android.view.MotionEvent;
 import android.view.Surface;
 
 import br.com.nexuslauncher.graphics.AndroidGlfwRuntime;
@@ -38,6 +39,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public final class AndroidJliLaunchService extends Service {
     private static final int MSG_LAUNCH = 1;
     private static final int MSG_RESULT = 2;
+    private static final int MSG_INPUT_READY = 3;
+    private static final int MSG_TOUCH = 4;
     private static final String KEY_HOME = "home";
     private static final String KEY_LIBJLI = "libjli";
     private static final String KEY_DIGEST = "digest";
@@ -46,6 +49,9 @@ public final class AndroidJliLaunchService extends Service {
     private static final String KEY_GAME_SURFACE = "game_surface";
     private static final String KEY_SURFACE_WIDTH = "surface_width";
     private static final String KEY_SURFACE_HEIGHT = "surface_height";
+    private static final String KEY_TOUCH_ACTION = "touch_action";
+    private static final String KEY_TOUCH_X = "touch_x";
+    private static final String KEY_TOUCH_Y = "touch_y";
     private static final String KEY_ARGV = "argv";
     private static final String KEY_EXPLICIT_OPT_IN = "explicit_opt_in";
     private static final long CONNECTION_TIMEOUT_MILLIS = 30000L;
@@ -136,8 +142,22 @@ public final class AndroidJliLaunchService extends Service {
         workerThread.start();
         serviceMessenger = new Messenger(new Handler(workerThread.getLooper()) {
             @Override public void handleMessage(Message message) {
-                if (message.what != MSG_LAUNCH) { super.handleMessage(message); return; }
-                handleLaunch(message);
+                if (message.what == MSG_LAUNCH) {
+                    // JLI_Launch blocks until the game exits. Keep this IPC thread free
+                    // so it can continue receiving touch events during the game session.
+                    final Message launchMessage = Message.obtain(message);
+                    Thread launchThread = new Thread(new Runnable() {
+                        @Override public void run() { handleLaunch(launchMessage); }
+                    }, "nexus-jli-launch");
+                    launchThread.setDaemon(true);
+                    launchThread.start();
+                    return;
+                }
+                if (message.what == MSG_TOUCH) {
+                    handleTouch(message);
+                    return;
+                }
+                super.handleMessage(message);
             }
         });
     }
@@ -215,6 +235,7 @@ public final class AndroidJliLaunchService extends Service {
             try {
                 if (!runtimeVersionProbe) {
                     AndroidGlfwRuntime.prepare(this, gameSurface, surfaceWidth, surfaceHeight);
+                    sendInputReady(reply);
                     boolean openAlLoaded = OpenALRuntime.load();
                     boolean openAlDeviceReady = openAlLoaded
                             && OpenALRuntime.probeDevice(new File(getApplicationInfo().nativeLibraryDir));
@@ -233,6 +254,26 @@ public final class AndroidJliLaunchService extends Service {
             sendResult(reply, -1, true);
         }
         stopSelf();
+    }
+
+    private void handleTouch(Message message) {
+        if (!AndroidGlfwRuntime.isPrepared() || message == null) return;
+        Bundle data = message.getData();
+        if (data == null) return;
+        int action = data.getInt(KEY_TOUCH_ACTION, -1);
+        float x = data.getFloat(KEY_TOUCH_X, Float.NaN);
+        float y = data.getFloat(KEY_TOUCH_Y, Float.NaN);
+        if (action != MotionEvent.ACTION_DOWN && action != MotionEvent.ACTION_MOVE
+                && action != MotionEvent.ACTION_UP && action != MotionEvent.ACTION_CANCEL) return;
+        if (Float.isNaN(x) || Float.isInfinite(x) || Float.isNaN(y) || Float.isInfinite(y)
+                || x < 0f || y < 0f || x > 16384f || y > 16384f) return;
+        AndroidGlfwRuntime.sendTouch(action, x, y);
+    }
+
+    private static void sendInputReady(Messenger target) {
+        if (target == null) return;
+        try { target.send(Message.obtain(null, MSG_INPUT_READY)); }
+        catch (RemoteException | RuntimeException ignored) { }
     }
 
     /** Only the exact non-game Java diagnostic command is permitted without a game Surface. */
@@ -281,7 +322,15 @@ public final class AndroidJliLaunchService extends Service {
         super.onDestroy();
     }
 
-    public interface Callback { void onComplete(Integer jliExitCode, IOException error); }
+    public interface InputSender {
+        /** Sends one Android MotionEvent action and its absolute game-window coordinates. */
+        void sendTouch(int action, float x, float y);
+    }
+
+    public interface Callback {
+        void onComplete(Integer jliExitCode, IOException error);
+        default void onInputReady(InputSender sender) { }
+    }
 
     private static final class RequestConnection implements ServiceConnection {
         private final Context context;
@@ -289,6 +338,7 @@ public final class AndroidJliLaunchService extends Service {
         private final Callback callback;
         private final AtomicBoolean completed = new AtomicBoolean(false);
         private final AtomicBoolean callbackDispatched = new AtomicBoolean(false);
+        private final AtomicBoolean inputReadyDispatched = new AtomicBoolean(false);
         private final Handler mainHandler = new Handler(Looper.getMainLooper());
         private final Runnable connectionTimeout = new Runnable() {
             @Override public void run() {
@@ -332,7 +382,9 @@ public final class AndroidJliLaunchService extends Service {
             gameSurface = rendererSurface; surfaceWidth = width; surfaceHeight = height;
             response = new Messenger(new Handler(Looper.getMainLooper()) {
                 @Override public void handleMessage(Message message) {
-                    if (message.what == MSG_RESULT) {
+                    if (message.what == MSG_INPUT_READY) {
+                        dispatchInputReady();
+                    } else if (message.what == MSG_RESULT) {
                         finish(message.arg1, message.arg2 == 0 ? null
                                 : new IOException("O processo JLI recusou ou não concluiu a solicitação."));
                     } else {
@@ -375,9 +427,42 @@ public final class AndroidJliLaunchService extends Service {
         @Override public void onNullBinding(ComponentName name) {
             finish(null, new IOException("O serviço JLI não forneceu uma conexão."));
         }
+        private void dispatchInputReady() {
+            final Messenger target = remote;
+            if (target == null || completed.get()
+                    || !inputReadyDispatched.compareAndSet(false, true)) return;
+            final InputSender sender = new InputSender() {
+                @Override public void sendTouch(int action, float x, float y) {
+                    if (completed.get() || target == null
+                            || (action != MotionEvent.ACTION_DOWN && action != MotionEvent.ACTION_MOVE
+                            && action != MotionEvent.ACTION_UP && action != MotionEvent.ACTION_CANCEL)
+                            || Float.isNaN(x) || Float.isInfinite(x) || Float.isNaN(y)
+                            || Float.isInfinite(y) || x < 0f || y < 0f || x > 16384f || y > 16384f) return;
+                    Message touch = Message.obtain(null, MSG_TOUCH);
+                    Bundle data = new Bundle();
+                    data.putInt(KEY_TOUCH_ACTION, action);
+                    data.putFloat(KEY_TOUCH_X, x);
+                    data.putFloat(KEY_TOUCH_Y, y);
+                    touch.setData(data);
+                    try { target.send(touch); }
+                    catch (RemoteException | RuntimeException ignored) { }
+                }
+            };
+            Runnable delivery = new Runnable() {
+                @Override public void run() {
+                    if (!completed.get()) callback.onInputReady(sender);
+                }
+            };
+            try {
+                callbackExecutor.execute(delivery);
+            } catch (RuntimeException rejected) {
+                if (!mainHandler.post(delivery)) delivery.run();
+            }
+        }
+
         private void sendRequest() {
-            if (home == null || libJli == null || libJvm == null || gameSurface == null
-                    || remote == null || completed.get()) return;
+            if (home == null || libJli == null || libJvm == null || remote == null
+                    || completed.get() || (gameSurface == null && !isRuntimeVersionProbe(argv))) return;
             Message message = Message.obtain(null, MSG_LAUNCH);
             message.replyTo = response;
             Bundle data = new Bundle();
