@@ -3,7 +3,7 @@ name: Build Android APK (artifact only)
 on:
   push:
     branches:
-      - main
+      - mobile-version
   workflow_dispatch:
 
 permissions:
