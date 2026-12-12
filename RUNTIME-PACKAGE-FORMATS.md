@@ -1,15 +1,24 @@
-# Pojav runtime package metadata and format gate
+# Formatos de pacote de runtime
 
-`RuntimePackageMetadataSelector` is a fail-closed metadata helper for a single release's split ARM64 package. It requires exactly one `universal.tar.xz` and exactly one `bin-arm64.tar.xz` (or legacy `bin-aarch64.tar.xz`), validates selected HTTPS URLs and SHA-256 syntax, and records the requested Java major. It rejects incomplete or ambiguous pairs. It does not fetch assets, establish publisher identity, or treat a syntactically valid digest as trusted. The caller must bind the list to one release and authenticate the release metadata/digests independently.
+## Instalador ZIP existente
 
-Selection is **not installation**: the returned plan always has `installable=false`. `VerifiedRuntimeInstaller` still accepts only a self-contained ZIP with the required JRE layout. After the digest check and before extraction it now checks archive magic and gives a specific fail-closed diagnosis for TAR.XZ, unknown formats, and extension/signature mismatches. It never sends TAR.XZ bytes to `ZipInputStream`.
+`VerifiedRuntimeInstaller` aceita um ZIP autocontido que contenha o layout esperado da JRE: `release`, `bin/java` e `lib/server/libjvm.so` com cabeçalho ELF AArch64. Ele confere o SHA-256 fornecido por uma fonte confiável, impõe limites e rejeita caminhos inseguros. Não interpreta arquivos TAR.XZ.
 
-## Upstream format observations
+## Pacotes MojoLauncher divididos
 
-The upstream `tarjdk.sh` at `MojoLauncher/android-openjdk-build-multiarch` uses `tar cJf` to create XZ-compressed TAR archives from the JRE and JDK image roots (the script changes into each root before archiving `.`). This confirms that these are not ZIP files. The script alone does not specify or verify a secure merging/extraction contract for a paired `universal` plus architecture archive. Pojav-style component packages expose those as separate assets; both would need to be verified and safely merged into one runtime tree.
+Os pacotes MojoLauncher de Java 17, 21 e 25 são diferentes: cada runtime é dividido em:
 
-A real installer is intentionally deferred. Java 8 on Android has no built-in XZ/TAR reader; adding one requires a reviewed, API-23-compatible decompression/TAR implementation and a safe merge policy. That implementation must cap compressed and expanded sizes, entry count and per-entry size; reject duplicate/conflicting paths, traversal, special files and links; verify both package digests against independently authenticated metadata before extraction; stage privately; validate the resulting runtime; and commit without overwriting. No dependency was added and no downloaded runtime/APK was used here.
+- `universal.tar.xz`: arquivos compartilhados, incluindo `lib/modules`;
+- `bin-arm64.tar.xz`: executáveis e bibliotecas ARM64, incluindo `bin/java`, `lib/server/libjvm.so` e `lib/libjli.so`;
+- `version`: manifesto original com assinaturas destacadas RSA/SHA-256 dos arquivos TAR.XZ.
 
-## Host regression tests
+O `MojoRuntimePackageVerifier` compara o hash do manifesto com o valor fixado por versão, valida o certificado e a chave pública pelos fingerprints fixos e verifica as assinaturas dos dois arquivos. A lista e a ordem do manifesto são específicas: Java 17/21 têm cinco entradas; Java 25 tem quatro. Não se deve reutilizar a lista de nomes do manifesto de Java 17/21 para Java 25.
 
-Run `scripts/test-runtime-package-metadata-host.sh` with JDK 8. It compiles against a tiny Android `Build` stub and tests metadata selection, missing/duplicate assets, unsafe names, unsupported Java, malformed digest/URL, and ZIP/XZ/unknown/mismatched magic. The archives are tiny synthetic header files only; no runtime binary is included or executed. The Gradle dependency list was left unchanged.
+O `MojoVerifiedPairRuntimeInstaller` é uma transação experimental para arquivos já disponíveis localmente. Primeiro cria cópias privadas dos quatro arquivos, verifica as cópias exatas que serão extraídas e usa `MojoXzRuntimeStager` e `MojoTarRuntimeStager` com limites de memória, tamanho, quantidade de entradas e bytes expandidos. O TAR aceita somente arquivos comuns, diretórios e links simbólicos relativos de arquivo; rejeita traversal, caminhos absolutos, arquivos especiais, links rígidos, extensões TAR, colisões e destinos de link fora da pasta de staging. Links são adiados até ambos os TARs serem lidos e materializados como cópias regulares; referências futuras e cadeias são suportadas, mas ciclos, diretórios e destinos ausentes são rejeitados. A árvore final passa por validação de metadados e cabeçalhos ELF AArch64 antes de ser promovida por rename no mesmo diretório, sem sobrescrever IDs existentes.
+
+## Limites atuais
+
+- O instalador pareado é experimental, não baixa os arquivos e não está conectado ao `RuntimeManager`, à interface ou ao botão Jogar.
+- O resultado do staging não significa que a runtime esteja autorizada a executar; o resultado do instalador mantém `launchable=false`.
+- Validação de cabeçalhos ELF não comprova dependências completas, possibilidade de carregar a JVM no Android, áudio/gráficos ou início do Minecraft.
+- Os testes host usam fixtures sintéticos para caminhos e transações; eles não substituem a instalação e execução em um aparelho Android ARM64.
