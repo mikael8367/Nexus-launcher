@@ -89,6 +89,10 @@ public final class RegisteredJliLaunchGateHostSelfTest {
             check(spec.libJli.equals(jli.getCanonicalFile()),
                     "Java " + major + " layout hands off the discovered libjli path");
             check(spec.digest.equals(trustedJliDigest), "Java " + major + " keeps the libjli digest");
+            check(spec.libJvm.equals(jvm.getCanonicalFile()),
+                    "Java " + major + " passes the discovered libjvm path to the isolated service");
+            check(spec.libJvmDigest.equals(sha256(jvm)),
+                    "Java " + major + " pins the exact libjvm bytes for the service-side loader");
             suppliedArguments[1] = "mutated-after-prepare";
             check("Main".equals(spec.argv[1]) && spec.argv != suppliedArguments,
                     "Java " + major + " launch spec owns an immutable argv snapshot");
