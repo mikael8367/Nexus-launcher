@@ -38,6 +38,7 @@ public final class JliLaunchRequestHostSelfTest {
             }
             RuntimeDependencyManifest manifest = manifest("runtime-fixture", 17);
             LaunchPlan plan = plan(executable, 17);
+            testRuntimeVersionProbeArguments(executable.getCanonicalPath());
 
             fails(new Action() { @Override public void run() throws Exception {
                 JliLaunchRequest.prepare(plan, "runtime-fixture", HASH, manifest, false, true);
@@ -90,6 +91,23 @@ public final class JliLaunchRequestHostSelfTest {
             deleteTree(scratch);
         }
         System.out.println("JliLaunchRequestHostSelfTest: " + checks + " checks passed");
+    }
+
+    private static void testRuntimeVersionProbeArguments(String executable) {
+        check(AndroidJliLaunchService.isRuntimeVersionProbe(
+                new String[] { executable, "-version" }, executable),
+                "the exact java -version diagnostic is allowed without a game Surface");
+        check(!AndroidJliLaunchService.isRuntimeVersionProbe(
+                new String[] { executable, "-version", "-Xmx1G" }, executable),
+                "extra JVM arguments cannot disguise a game launch as a version probe");
+        check(!AndroidJliLaunchService.isRuntimeVersionProbe(
+                new String[] { executable, "-jar", "game.jar" }, executable),
+                "Minecraft jar launches still require a game Surface");
+        check(!AndroidJliLaunchService.isRuntimeVersionProbe(
+                new String[] { "/different/java", "-version" }, executable),
+                "version probes must target the registered Java executable");
+        check(!AndroidJliLaunchService.isRuntimeVersionProbe(null, executable),
+                "null argv is not a valid version probe");
     }
 
     private static void testConcurrentConsume(LaunchPlan plan, RuntimeDependencyManifest manifest)
