@@ -376,6 +376,26 @@ public final class VerifiedRuntimeInstaller {
         if (jvm == null || !isAarch64Elf(jvm, false)) {
             throw new IOException("libjvm.so ausente ou não é ELF AArch64 em layout reconhecido.");
         }
+        String[] jliLayouts = {
+                "lib/libjli.so",
+                "lib/aarch64/libjli.so",
+                "lib/arm64-v8a/libjli.so",
+                "lib/jli/libjli.so",
+                "lib/aarch64/jli/libjli.so",
+                "lib/arm64-v8a/jli/libjli.so",
+                "jre/lib/aarch64/jli/libjli.so"
+        };
+        File jli = null;
+        for (String layout : jliLayouts) {
+            File candidate = new File(home, layout);
+            if (candidate.exists()) {
+                if (jli != null) throw new IOException("Runtime contém múltiplas bibliotecas libjli.so.");
+                jli = candidate;
+            }
+        }
+        if (jli == null || !isAarch64Elf(jli, false)) {
+            throw new IOException("libjli.so ausente ou não é ELF AArch64 em layout reconhecido.");
+        }
     }
 
     private static int parseJavaMajor(String version) {

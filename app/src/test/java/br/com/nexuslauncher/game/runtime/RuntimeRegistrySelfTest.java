@@ -25,6 +25,8 @@ public final class RuntimeRegistrySelfTest {
     public static void main(String[] args) throws Exception {
         testDiscoverySelectionAndVersionGates();
         testJava8ClientJvmLayout();
+        testMissingJliRejected();
+        testPinnedRecoveryFingerprint();
         testTamperingAndPermissions();
         testReleaseSizeLimits();
         testElfHeaderValidation();
@@ -89,6 +91,43 @@ public final class RuntimeRegistrySelfTest {
         } finally { deleteTree(root); }
     }
 
+    private static void testMissingJliRejected() throws Exception {
+        File root = temp("missing-jli");
+        try {
+            File home = makeRuntime(root, ID, 17);
+            File jli = new File(home, "lib/libjli.so");
+            check(jli.delete(), "remove only test JLI fixture");
+            RuntimeRegistry registry = new RuntimeRegistry(root, 35, true);
+            RuntimeRegistry.Entry discovered = registry.discover().get(0);
+            check(!discovered.validatedForUse && !discovered.problems.isEmpty(),
+                    "registry refuses runtime without libjli.so");
+            fails(() -> registry.registerVerified(result(ID, home, 17)),
+                    "registration refuses runtime without libjli.so");
+            expectInvocationIOException(() -> invokeInstaller("validateRuntime",
+                    new Class<?>[] {File.class, int.class}, home, 17),
+                    "installer refuses runtime without libjli.so");
+        } finally { deleteTree(root); }
+    }
+
+    private static void testPinnedRecoveryFingerprint() throws Exception {
+        File firstRoot = temp("recovery-fingerprint-a");
+        File secondRoot = temp("recovery-fingerprint-b");
+        try {
+            File first = makeRuntime(firstRoot, "first-runtime", 17);
+            File second = makeRuntime(secondRoot, "second-runtime", 17);
+            String firstHash = RuntimeRegistry.fingerprintPackageTree(first);
+            String secondHash = RuntimeRegistry.fingerprintPackageTree(second);
+            check(firstHash.matches("[0-9a-f]{64}") && firstHash.equals(secondHash),
+                    "equal runtime trees have the same content fingerprint");
+            writeText(new File(second, "lib/extra.bin"), "modified");
+            check(!firstHash.equals(RuntimeRegistry.fingerprintPackageTree(second)),
+                    "changed runtime tree cannot pass pinned recovery comparison");
+        } finally {
+            deleteTree(firstRoot);
+            deleteTree(secondRoot);
+        }
+    }
+
     private static void testTamperingAndPermissions() throws Exception {
         File root = temp("tamper");
         try {
@@ -140,7 +179,8 @@ public final class RuntimeRegistrySelfTest {
         File root = temp("elf-header");
         try {
             File home = makeRuntime(root, ID, 17);
-            File[] binaries = {new File(home, "bin/java"), new File(home, "lib/server/libjvm.so")};
+            File[] binaries = {new File(home, "bin/java"), new File(home, "lib/server/libjvm.so"),
+                    new File(home, "lib/libjli.so")};
             for (File binary : binaries) {
                 int type = binary.getName().equals("java") ? 2 : 3;
                 for (int length : new int[] {20, 24, 63}) {
@@ -225,6 +265,7 @@ public final class RuntimeRegistrySelfTest {
                 zip.putNextEntry(new java.util.zip.ZipEntry("bundle/release")); zip.write("JAVA_VERSION=\"17.0.1\"\n".getBytes("UTF-8")); zip.closeEntry();
                 zip.putNextEntry(new java.util.zip.ZipEntry("bundle/bin/java")); zip.write(elf(2)); zip.closeEntry();
                 zip.putNextEntry(new java.util.zip.ZipEntry("bundle/lib/server/libjvm.so")); zip.write(elf(3)); zip.closeEntry();
+                zip.putNextEntry(new java.util.zip.ZipEntry("bundle/lib/libjli.so")); zip.write(elf(3)); zip.closeEntry();
             } finally { zip.close(); }
             File stage = new File(temp, "stage"); check(stage.mkdir(), "create stage");
             invokeInstaller("extractSafely", new Class<?>[] {File.class, File.class, String.class}, archive, stage, "bundle");
@@ -363,11 +404,12 @@ public final class RuntimeRegistrySelfTest {
     private static File makeRuntime(File root, String id, int major) throws IOException {
         File home = new File(root, id);
         check(home.mkdirs(), "create runtime home");
-        File bin = new File(home, "bin"), server = new File(home, "lib/server");
+        File bin = new File(home, "bin"), server = new File(home, "lib/server"), lib = new File(home, "lib");
         check(bin.mkdirs() && server.mkdirs(), "create runtime dirs");
         writeText(new File(home, "release"), "JAVA_VERSION=\"" + (major == 8 ? "1.8.0_402" : major + ".0.10") + "\"\n");
         File java = new File(bin, "java"); writeBytes(java, elf(2));
         writeBytes(new File(server, "libjvm.so"), elf(3));
+        writeBytes(new File(lib, "libjli.so"), elf(3));
         if (!java.setExecutable(true, false) && !java.canExecute()) throw new IOException("set executable failed");
         return home;
     }

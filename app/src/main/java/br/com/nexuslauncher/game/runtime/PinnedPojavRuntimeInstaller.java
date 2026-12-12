@@ -42,6 +42,12 @@ public final class PinnedPojavRuntimeInstaller {
 
     private PinnedPojavRuntimeInstaller() { }
 
+    /** Conservative per-package working-space bound, including extraction and safety margin. */
+    public static long requiredFreeSpaceBytes() {
+        return MAX_SOURCE_ZIP_BYTES + MAX_UNIVERSAL_BYTES + MAX_ARM64_BYTES
+                + MojoTarRuntimeStager.MAX_EXPANDED_BYTES + 128L * 1024L * 1024L;
+    }
+
     public interface Cancellation {
         boolean isCancelled();
     }
@@ -55,6 +61,12 @@ public final class PinnedPojavRuntimeInstaller {
         PojavRuntimeSourceCatalog.Source source = PojavRuntimeSourceCatalog.get(javaMajor);
         if (runtimeRoot == null) throw new IOException("Pasta privada de runtimes ausente.");
         checkCancelled(cancellation);
+        RuntimeDiskSpace.Check space = RuntimeDiskSpace.inspect(runtimeRoot, requiredFreeSpaceBytes(), 0L);
+        if (!space.measured || !space.enough) {
+            throw new IOException("Espaço livre insuficiente para instalar ou recuperar Java " + javaMajor
+                    + ". Necessário reservar aproximadamente "
+                    + (requiredFreeSpaceBytes() / (1024L * 1024L)) + " MiB. " + space.diagnostic);
+        }
 
         File root = ensurePrivateDirectory(runtimeRoot);
         File lock = new File(root, LOCK_NAME);
@@ -79,8 +91,16 @@ public final class PinnedPojavRuntimeInstaller {
             }
             if (lockLease == null) throw new IOException("Já existe uma instalação de runtime em andamento.");
             cleanupAbandonedInstallData(root);
-            if (existsNoFollow(destination)) {
-                throw new IOException("O Java " + javaMajor + " já possui uma pasta instalada; ela não será substituída.");
+            // Recover only if a previous atomic rename completed but receipt persistence did not.
+            // The existing directory is preserved and compared with a fresh pinned extraction.
+            boolean recoverExisting = existsNoFollow(destination);
+            if (recoverExisting) {
+                File canonicalDestination = destination.getCanonicalFile();
+                if (!destination.getAbsoluteFile().equals(canonicalDestination)
+                        || !canonicalDestination.isDirectory()
+                        || !root.equals(canonicalDestination.getParentFile())) {
+                    throw new IOException("Já existe um destino de runtime inválido ou redirecionado; ele foi preservado.");
+                }
             }
             work = createPrivateChild(root, WORK_PREFIX + UUID.randomUUID().toString());
             File archive = new File(work, source.assetName);
@@ -110,6 +130,18 @@ public final class PinnedPojavRuntimeInstaller {
                     || !root.equals(canonicalStage.getParentFile())
                     || !canonicalStage.getName().startsWith(STAGE_PREFIX)) {
                 throw new IOException("A pasta extraída não pertence ao staging privado esperado.");
+            }
+            if (recoverExisting) {
+                String stagedFingerprint = RuntimeRegistry.fingerprintPackageTree(canonicalStage);
+                String existingFingerprint = RuntimeRegistry.fingerprintPackageTree(destination);
+                if (!constantTimeEquals(stagedFingerprint, existingFingerprint)) {
+                    throw new IOException("Já existe uma pasta Java " + javaMajor
+                            + " com conteúdo diferente do pacote oficial. Nenhum arquivo existente foi alterado.");
+                }
+                VerifiedRuntimeInstaller.prepareStagedRuntime(destination, javaMajor);
+                emit(listener, javaMajor, "Instalação anterior recuperada sem sobrescrever arquivos", 1, 1);
+                return VerifiedRuntimeInstaller.createPinnedInstallResult(
+                        destination.getName(), destination, javaMajor, actualSha);
             }
             if (existsNoFollow(destination)) {
                 throw new IOException("A pasta de destino apareceu durante a instalação; nada foi substituído.");

@@ -1441,7 +1441,7 @@ public final class LauncherActivity extends Activity {
         form.addView(rootField);
         showStyledDialog(new AlertDialog.Builder(this)
                 .setTitle("Instalar runtime Java ARM64")
-                .setMessage("O pacote precisa ser um ZIP com release, bin/java e libjvm.so, e o SHA-256 deve vir de fonte independente que você confira. O pacote é instalado em armazenamento privado e passa por validação estrutural. Isso não habilita a inicialização de Minecraft: a ponte JVM/JLI e os nativos ainda exigem validação separada.")
+                .setMessage("O pacote precisa ser um ZIP com release, bin/java, libjvm.so e libjli.so. O SHA-256 deve vir de uma fonte independente que você confira. O pacote é instalado em armazenamento privado e passa por validação estrutural. Isso ainda não comprova que o Minecraft possa iniciar.")
                 .setView(form)
                 .setPositiveButton("Instalar", (dialog, which) -> startRuntimeInstall(
                         urlField.getText().toString().trim(),
@@ -1485,15 +1485,6 @@ public final class LauncherActivity extends Activity {
         }
         if (runtimeManager == null) {
             toast("Registro de runtimes indisponível. Atualize o diagnóstico.");
-            return;
-        }
-        File existingRuntime = new File(new File(getFilesDir(), "runtimes"),
-                "nexus-pojav-java-" + major + "-arm64-v1");
-        if (existingRuntime.exists()) {
-            runtimeInstallMessage = "A pasta do Java " + major
-                    + " já existe. O launcher não vai sobrescrevê-la; atualize o diagnóstico para revalidar o recibo protegido.";
-            updateRuntimeControls();
-            refreshRuntimeDiagnostics();
             return;
         }
         runtimeInstallInProgress = true;
@@ -1692,7 +1683,7 @@ public final class LauncherActivity extends Activity {
                 if (entry != null && entry.javaMajor == major) matching.add(entry);
             text.append("\n\nJava ").append(major).append(": ");
             if (matching.isEmpty()) {
-                text.append("não encontrado. Motivo: não há runtime local identificável desta versão; nenhuma origem e SHA-256 confiáveis estão configurados para instalá-lo.");
+                text.append("não encontrado. Use “Instalar Java oficial” para baixar e verificar o pacote ARM64 desta versão.");
                 continue;
             }
             int shown = Math.min(3, matching.size());

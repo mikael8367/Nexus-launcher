@@ -109,6 +109,15 @@ public final class RuntimeManager implements AutoCloseable {
                     throw new IllegalStateException("Instalação automática exige recibo Android Keystore.");
                 }
                 receiptStore.ensureReady();
+                operation.throwIfCancelled();
+                registry.discover();
+                receiptStore.restore(registry);
+                for (RuntimeRegistry.Entry existing : registry.snapshot()) {
+                    if (existing != null && existing.javaMajor == javaMajor
+                            && existing.validatedForUse && existing.deviceCompatible) {
+                        return registry.select(existing.id, javaMajor);
+                    }
+                }
                 VerifiedRuntimeInstaller.InstallResult installed = PinnedPojavRuntimeInstaller.install(
                         javaMajor, registryRoot(), new PinnedPojavRuntimeInstaller.Cancellation() {
                             @Override public boolean isCancelled() { return operation.isCancelled(); }

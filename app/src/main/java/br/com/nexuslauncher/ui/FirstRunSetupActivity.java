@@ -16,7 +16,6 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 import br.com.nexuslauncher.game.runtime.PinnedPojavRuntimeInstaller;
-import br.com.nexuslauncher.game.runtime.RuntimeDiskSpace;
 import br.com.nexuslauncher.game.runtime.RuntimeManager;
 import br.com.nexuslauncher.game.runtime.RuntimeRegistry;
 import br.com.nexuslauncher.game.runtime.VerifiedRuntimeInstaller;
@@ -34,9 +33,6 @@ import java.util.concurrent.Executor;
  */
 public final class FirstRunSetupActivity extends Activity {
     private static final int[] JAVA_MAJORS = {8, 17, 21, 25};
-    private static final long REQUIRED_SPACE = 2L * 1024L * 1024L * 1024L;
-    private static final long SPACE_MARGIN = 256L * 1024L * 1024L;
-
     private final Handler main = new Handler(Looper.getMainLooper());
     private final List<TextView> javaRows = new ArrayList<>();
     private final List<String> javaStates = new ArrayList<>();
@@ -183,19 +179,9 @@ public final class FirstRunSetupActivity extends Activity {
             runtimeManager = null;
         }
         File root = new File(getFilesDir(), "runtimes");
-        RuntimeDiskSpace.Check disk = RuntimeDiskSpace.inspect(root, REQUIRED_SPACE, SPACE_MARGIN);
-        if (!disk.measured || !disk.enough) {
-            headline.setText("Espaço insuficiente para preparar todos os runtimes");
-            overallStatus.setText(disk.diagnostic + " Necessário reservar até aproximadamente 2,25 GiB.");
-            currentStatus.setText("Libere espaço e toque em Tentar novamente, ou continue sem os runtimes.");
-            currentProgress.setIndeterminate(false);
-            currentProgress.setProgress(0);
-            retryButton.setVisibility(View.VISIBLE);
-            continueButton.setEnabled(true);
-            return;
-        }
-
         try {
+            // Available space is checked separately per package by the pinned installer.
+            // Already-installed runtimes can be restored on a nearly full device.
             runtimeManager = new RuntimeManager(this, root);
         } catch (IOException | RuntimeException error) {
             headline.setText("Não foi possível abrir o instalador");
@@ -234,10 +220,12 @@ public final class FirstRunSetupActivity extends Activity {
                         setJavaState(i, "instalado e autenticado");
                         completedCount++;
                     } else if (existing.exists()) {
-                        // Preserve unknown data. A directory without a valid Keystore receipt is
-                        // not trusted and will never be overwritten by the automatic installer.
-                        setJavaState(i, "pasta existente sem recibo válido; preservada");
-                        completedCount++;
+                        // Do not count an orphaned directory as complete. The pinned installer
+                        // downloads the official package and restores its receipt only if every
+                        // file in the existing tree matches the package exactly.
+                        javaStates.set(i, "aguardando");
+                        javaRows.get(i).setText("Java " + major
+                                + "  ·  pasta anterior detectada; verificando recuperação segura");
                     }
                 }
                 updateOverall();
@@ -314,7 +302,7 @@ public final class FirstRunSetupActivity extends Activity {
         currentProgress.setMax(100);
         currentProgress.setProgress(100);
         overallStatus.setText(completedCount + " de " + JAVA_MAJORS.length
-                + " pacotes Java concluídos ou preservados. Consulte os itens gráficos pendentes abaixo.");
+                + " runtimes instalados e autenticados. Consulte os itens gráficos pendentes abaixo.");
         continueButton.setEnabled(true);
     }
 
@@ -352,7 +340,7 @@ public final class FirstRunSetupActivity extends Activity {
 
     private void updateOverall() {
         overallProgress.setProgress(completedCount);
-        overallStatus.setText(completedCount + " de " + JAVA_MAJORS.length + " runtimes concluídos ou preservados.");
+        overallStatus.setText(completedCount + " de " + JAVA_MAJORS.length + " runtimes instalados e autenticados.");
     }
 
     private void addComponentRow(LinearLayout parent, String name, String details) {

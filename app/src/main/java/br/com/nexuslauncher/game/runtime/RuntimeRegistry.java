@@ -258,11 +258,43 @@ public final class RuntimeRegistry {
                 ? new File(home, "lib/server/libjvm.so") : jvmCandidates.get(0), false)) {
             problems.add("libjvm.so ausente, ambíguo ou não é ELF64 AArch64 compartilhado em layout reconhecido.");
         }
+        String[] jliRelativePaths = {
+                "lib/libjli.so",
+                "lib/aarch64/libjli.so",
+                "lib/arm64-v8a/libjli.so",
+                "lib/jli/libjli.so",
+                "lib/aarch64/jli/libjli.so",
+                "lib/arm64-v8a/jli/libjli.so",
+                "jre/lib/aarch64/jli/libjli.so"
+        };
+        List<File> jliCandidates = new ArrayList<File>();
+        for (String relativePath : jliRelativePaths) {
+            File candidate = new File(home, relativePath);
+            if (candidate.exists()) jliCandidates.add(candidate);
+        }
+        if (jliCandidates.size() != 1 || !isElf(jliCandidates.isEmpty()
+                ? new File(home, "lib/libjli.so") : jliCandidates.get(0), false)) {
+            problems.add("libjli.so ausente, ambíguo ou não é ELF64 AArch64 compartilhado em layout reconhecido.");
+        }
         boolean compatible = androidApi >= 23 && arm64Supported && (major == 8 || major == 17 || major == 21 || major == 25);
         if (requireCompatible && !compatible) problems.add("Runtime incompatível com API/ABI deste dispositivo.");
         String fingerprint = null;
         if (problems.isEmpty()) fingerprint = fingerprintTree(home);
         return new Validation(major, compatible, fingerprint, problems);
+    }
+
+    /**
+     * Deterministic tree fingerprint for comparing a possibly interrupted install with a fresh,
+     * checksum-pinned extraction. This comparison never registers or authorizes a runtime.
+     */
+    static String fingerprintPackageTree(File home) throws IOException {
+        if (home == null) throw new IOException("Pasta de runtime ausente para comparação.");
+        File canonical = home.getCanonicalFile();
+        if (!canonical.equals(home.getAbsoluteFile()) || !canonical.isDirectory()) {
+            throw new IOException("Pasta candidata inválida ou contém alias simbólico.");
+        }
+        RuntimeRegistry helper = new RuntimeRegistry(canonical.getParentFile(), 23, true);
+        return helper.fingerprintTree(canonical);
     }
 
     private String fingerprintTree(File home) throws IOException {

@@ -1,17 +1,21 @@
-# Instalador de runtime Java — estado e limites
+# Instalador de runtimes Java ARM64
 
-O `VerifiedRuntimeInstaller` é um instalador ZIP autocontido. Ele espera um ZIP cujo diretório-raiz contenha `release`, `bin/java` e `lib/server/libjvm.so` com cabeçalhos ELF AArch64. O chamador deve fornecer URL HTTPS e SHA-256 confiável. A execução ocorre em uma thread de trabalho, com limites de arquivo, proteção contra traversal, staging privado e proteção para não sobrescrever IDs existentes.
+O fluxo ativo do aplicativo é `RuntimeManager.installPinnedPojavAsync` → `PinnedPojavRuntimeInstaller` → `RuntimeRegistry` → `PinnedRuntimeReceiptStore`.
 
-## Pacotes MojoLauncher divididos
+## Verificação e instalação
 
-Os pacotes Java 17, 21 e 25 armazenados em `third_party/mojolauncher-runtimes/` são pares TAR.XZ, não ZIP autocontidos. Há um verificador e uma transação experimental separados:
+Para Java 8, 17, 21 e 25, o instalador baixa o pacote oficial Mojo/Pojav Android ARM64 pela URL HTTPS fixada no código e verifica o SHA-256 completo antes de extrair qualquer payload. O ZIP precisa conter `universal.tar.xz` e `bin-arm64.tar.xz`. Os dois TAR.XZ são decodificados com limites de tamanho/memória, extraídos para staging privado e validados antes do rename final.
 
-- `MojoRuntimePackageVerifier`: compara os manifestos e digests fixados e verifica assinaturas RSA/SHA-256 com certificado e chave pública ancorados por fingerprints.
-- `MojoXzRuntimeStager` e `MojoTarRuntimeStager`: fazem decodificação e extração com limites, caminhos confinados e tratamento seguro de links simbólicos como cópias de arquivos.
-- `MojoVerifiedPairRuntimeInstaller`: valida e promove a árvore extraída sem sobrescrever IDs existentes.
+A validação estrutural exige `release` com a versão esperada, `bin/java` ELF64 AArch64 executável, exatamente uma `libjvm.so` ELF64 AArch64 e exatamente uma `libjli.so` ELF64 AArch64 em layouts reconhecidos. Java 8 também passa pela inspeção adicional de `Java8AndroidRuntimeInspector`.
 
-Esse caminho experimental recebe os quatro arquivos já presentes no dispositivo; não realiza downloads. Ele ainda não está conectado a `RuntimeManager`, `RuntimeRegistry`, tela de runtimes ou botão Jogar e mantém `launchable=false`.
+Depois da validação, o instalador registra o runtime no `RuntimeRegistry` e persiste um recibo autenticado por HMAC no Android Keystore. Na próxima abertura, o recibo e a impressão digital completa da árvore são revalidados antes de liberar a seleção.
 
-## Testes e compatibilidade
+## Recuperação sem sobrescrever
 
-Os testes host usam JDK 8 para verificar os parsers, assinaturas sintéticas, cotas, caminhos, links, transações e falhas. Eles não executam uma JVM ARM64 real. Um teste aprovado em computador/CI não comprova que o runtime seja carregável no Android; instalação e execução em aparelho ARM64 ainda são necessárias.
+Se o processo Android for encerrado depois do rename final, mas antes de salvar o recibo, a pasta pode existir sem estar registrada. O instalador baixa novamente o pacote oficial fixado, confere o SHA-256, extrai para uma pasta temporária e compara o fingerprint completo com a pasta existente. Somente conteúdo idêntico pode ser recuperado; conteúdo diferente ou redirecionado é preservado e recusado. Nenhuma pasta de runtime existente é apagada ou sobrescrita.
+
+## Armazenamento e limites
+
+O espaço livre é verificado por pacote com base nos limites máximos de download/extração e uma margem de segurança. Não é necessário reservar 2,25 GiB antes de verificar instalações existentes ou instalar uma única versão.
+
+Os testes host verificam parsers, limites, hashes, extração TAR.XZ, validação estrutural e comportamento de registro. Eles não executam os binários ARM64, não carregam a JVM no Android e não iniciam Minecraft. A execução real ainda depende da ponte Android/JNI/JLI, bibliotecas nativas, renderizador e janela do jogo.
