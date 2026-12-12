@@ -28,5 +28,18 @@ jobs:
         run: sh scripts/test-runtime-manifest-host.sh
       - name: Run runtime package metadata host tests
         run: sh scripts/test-runtime-package-metadata-host.sh
+      - name: Download pinned XZ 1.12 host dependency
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 --silent --show-error \
+            https://repo.maven.apache.org/maven2/org/tukaani/xz/1.12/xz-1.12.jar \
+            -o "${RUNNER_TEMP}/xz-1.12.jar"
+          printf '%s  %s\n' \
+            3e158a87bd73d8afb4b6e8239c013b7d049c48563f45860ce99cd2e448cf4a6b \
+            "${RUNNER_TEMP}/xz-1.12.jar" | sha256sum --check -
+      - name: Test Mojo TAR.XZ staging and real signed Java 17/21/25 packages
+        env:
+          XZ_JAR: ${{ runner.temp }}/xz-1.12.jar
+        run: sh scripts/test-mojo-verified-pair-installer-host.sh
       - name: Run JLI host tests with local fakes
         run: sh scripts/test-jli-host.sh
