@@ -31,6 +31,6 @@ Portanto, esta integração finaliza o caminho de carregamento JNI/JLI e prepara
 
 ## Testes
 
-scripts/test-jli-host.sh compila os bridges JNI/JLI no host, carrega um libjvm.so real do JDK de teste, valida o uso do descritor aberto, rejeita bibliotecas sem símbolos JNI, ELF inválido e libjvm.so sem o conjunto completo de símbolos. Também verifica a composição do caminho de bibliotecas do runtime.
+scripts/test-jli-host.sh compila os bridges JNI/JLI no host, carrega um libjvm.so real do JDK de teste, verifica o descritor aberto, rejeita símbolos ausentes/ELF inválido e confere o caminho de bibliotecas. O mesmo script também inicia um processo nativo limpo, chama o JLI_Launch real do JDK 8 host e confirma que uma classe Java mínima executou.
 
-Esses testes host verificam ABI e lógica do bridge; não simulam o linker Bionic, o processo Android secundário, drivers ARM64 ou o jogo. A confirmação final exige build Android e teste em dispositivo real.
+O smoke test de JLI real comprova a sequência no Linux host, não o linker Bionic, o processo Android secundário, drivers ARM64 ou o jogo. A confirmação final exige build Android e teste em dispositivo real.
