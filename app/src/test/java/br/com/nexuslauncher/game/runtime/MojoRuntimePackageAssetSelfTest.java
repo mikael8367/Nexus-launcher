@@ -3,7 +3,6 @@ package br.com.nexuslauncher.game.runtime;
 import java.io.File;
 import java.io.RandomAccessFile;
 import java.nio.file.Files;
-import java.util.Arrays;
 
 /**
  * Host integration test for the real, source-pinned Java 17/21/25 Mojo ARM64 package pairs.
@@ -23,8 +22,9 @@ public final class MojoRuntimePackageAssetSelfTest {
         check(certificate.isFile(), "pinned MojoLauncher certificate exists");
 
         File installRoot = Files.createTempDirectory("nexus-mojo-real-runtimes-").toFile();
-        File tamperRoot = Files.createTempDirectory("nexus-mojo-tamper-").toFile();
-        File corruptCopy = new File(tamperRoot, "universal-corrupt.tar.xz");
+        File tamperRoot = Files.createTempDirectory("nexus-mojo-tamper-root-").toFile();
+        File tamperInput = Files.createTempDirectory("nexus-mojo-tamper-input-").toFile();
+        File corruptCopy = new File(tamperInput, "universal-corrupt.tar.xz");
         try {
             for (int major : new int[] {17, 21, 25}) {
                 File source = new File(packages, "java" + major);
@@ -73,6 +73,7 @@ public final class MojoRuntimePackageAssetSelfTest {
         } finally {
             deleteTree(installRoot);
             deleteTree(tamperRoot);
+            deleteTree(tamperInput);
         }
     }
 
