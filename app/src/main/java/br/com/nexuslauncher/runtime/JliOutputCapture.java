@@ -1,10 +1,12 @@
 package br.com.nexuslauncher.runtime;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.io.PrintStream;
+import java.nio.charset.Charset;
 import java.util.List;
 
 import br.com.nexuslauncher.game.launch.OutputRing;
@@ -98,7 +100,7 @@ public final class JliOutputCapture {
         private final OutputStream upstream;
         private final OutputStream file;
         private final OutputRing ring;
-        private final StringBuilder line = new StringBuilder();
+        private final ByteArrayOutputStream line = new ByteArrayOutputStream();
 
         TeeStream(OutputStream upstream, OutputStream file, OutputRing ring) {
             this.upstream = upstream;
@@ -107,7 +109,7 @@ public final class JliOutputCapture {
         }
 
         @Override public void write(int b) throws IOException {
-            record((char) (b & 0xff));
+            record(b & 0xff);
             try {
                 upstream.write(b);
             } catch (IOException upstreamFailure) {
@@ -117,7 +119,7 @@ public final class JliOutputCapture {
         }
 
         @Override public void write(byte[] buffer, int offset, int count) throws IOException {
-            for (int i = offset; i < offset + count; i++) record((char) (buffer[i] & 0xff));
+            for (int i = offset; i < offset + count; i++) record(buffer[i] & 0xff);
             try {
                 upstream.write(buffer, offset, count);
             } catch (IOException upstreamFailure) {
@@ -142,20 +144,22 @@ public final class JliOutputCapture {
             file.close();
         }
 
-        private void record(char c) {
-            if (c == '\n') {
+        private void record(int value) {
+            if (value == '\n') {
                 flushLine();
-            } else if (c != '\r') {
-                line.append(c);
-                if (line.length() > 4000) flushLine();
+            } else if (value != '\r') {
+                line.write(value);
+                if (line.size() > 16000) flushLine();
             }
         }
 
         private void flushLine() {
-            if (line.length() > 0) {
-                String value = line.toString();
+            if (line.size() > 0) {
+                // Decode the complete line as UTF-8 so Portuguese text and mod names
+                // are not corrupted when a multi-byte character spans write() calls.
+                String value = new String(line.toByteArray(), Charset.forName("UTF-8"));
                 ring.add(value);
-                line.setLength(0);
+                line.reset();
                 notifyLine(value);
             }
         }
