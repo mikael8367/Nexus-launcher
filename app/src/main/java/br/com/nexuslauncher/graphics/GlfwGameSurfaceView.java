@@ -26,6 +26,7 @@ public final class GlfwGameSurfaceView extends SurfaceView implements SurfaceHol
     private boolean surfaceReady;
     private boolean surfaceAnnounced;
     private boolean released;
+    private int resolutionPercent = 100;
 
     public GlfwGameSurfaceView(Context context, Listener listener) {
         super(context);
@@ -72,6 +73,21 @@ public final class GlfwGameSurfaceView extends SurfaceView implements SurfaceHol
     public void setTouchEventSink(GameTouchInput.Sink sink) {
         touchInput.setSink(sink);
     }
+
+    /**
+     * Scales the Surface buffer while Android continues displaying it in the full-size view.
+     * The SurfaceHolder callback reports the new buffer dimensions to the GLFW session.
+     */
+    public void setResolutionPercent(int percent) {
+        int value = Math.max(1, Math.min(100, percent));
+        resolutionPercent = value;
+        if (!surfaceReady || released || getWidth() <= 0 || getHeight() <= 0) return;
+        int bufferWidth = Math.max(1, Math.round(getWidth() * value / 100f));
+        int bufferHeight = Math.max(1, Math.round(getHeight() * value / 100f));
+        getHolder().setFixedSize(bufferWidth, bufferHeight);
+    }
+
+    public int getResolutionPercent() { return resolutionPercent; }
 
     /**
      * A finger acts as the primary mouse button: press, move while held, and release.
