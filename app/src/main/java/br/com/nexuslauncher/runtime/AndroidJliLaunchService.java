@@ -38,12 +38,16 @@ public final class AndroidJliLaunchService extends Service {
     private static final String KEY_HOME = "home";
     private static final String KEY_LIBJLI = "libjli";
     private static final String KEY_DIGEST = "digest";
+    private static final String KEY_LIBJVM = "libjvm";
+    private static final String KEY_JVM_DIGEST = "jvm_digest";
     private static final String KEY_ARGV = "argv";
     private static final String KEY_EXPLICIT_OPT_IN = "explicit_opt_in";
     private static final long CONNECTION_TIMEOUT_MILLIS = 30000L;
     private HandlerThread workerThread;
     private Messenger serviceMessenger;
     private final AtomicBoolean launchClaimed = new AtomicBoolean(false);
+    // Keep the verified libjvm mapping alive for the lifetime of this one-shot service process.
+    private static volatile AndroidJvmLibraryProbe.ProbeSession retainedJvmSession;
 
     /** Launch is disabled unless the caller explicitly passes allowRiskOfProcessExit=true. */
     public static void launch(Context context, RuntimeRegistry registry, String runtimeId,
@@ -88,7 +92,8 @@ public final class AndroidJliLaunchService extends Service {
         final RequestConnection connection = new RequestConnection(appContext, callbackExecutor, callback);
         // Prepare all parcel/callback state before binding, so setup failures cannot leak a bound
         // service. The connection serializes bind completion against onServiceConnected().
-        connection.setRequest(home, request.libJli, request.digest, request.argv);
+        connection.setRequest(home, request.libJli, request.digest,
+                request.libJvm, request.libJvmDigest, request.argv);
         Intent intent = new Intent(appContext, AndroidJliLaunchService.class);
         final boolean bound;
         try {
@@ -128,6 +133,8 @@ public final class AndroidJliLaunchService extends Service {
             File home = new File(requestedHome).getCanonicalFile();
             String requestedJli = data.getString(KEY_LIBJLI, "");
             File jli = new File(requestedJli).getCanonicalFile();
+            String requestedJvm = data.getString(KEY_LIBJVM, "");
+            File jvm = new File(requestedJvm).getCanonicalFile();
             File files = getFilesDir().getCanonicalFile();
             File javaPath = new File(home, "bin/java").getAbsoluteFile();
             File java = javaPath.getCanonicalFile();
@@ -135,7 +142,9 @@ public final class AndroidJliLaunchService extends Service {
                     || !home.getPath().startsWith(files.getPath() + File.separator)
                     || !javaPath.equals(java) || !java.isFile() || !java.canExecute()
                     || !jli.getPath().equals(requestedJli) || !isInside(home, jli)
-                    || !"libjli.so".equals(jli.getName()) || !jli.isFile() || !jli.canRead()) {
+                    || !"libjli.so".equals(jli.getName()) || !jli.isFile() || !jli.canRead()
+                    || !jvm.getPath().equals(requestedJvm) || !isInside(home, jvm)
+                    || !"libjvm.so".equals(jvm.getName()) || !jvm.isFile() || !jvm.canRead()) {
                 sendResult(reply, -1, true);
                 stopSelf();
                 return;
@@ -145,6 +154,16 @@ public final class AndroidJliLaunchService extends Service {
                 sendResult(reply, -1, true); stopSelf(); return;
             }
             String[] argv = values.toArray(new String[values.size()]);
+            // Validate and load the exact registered libjvm in this isolated service process.
+            // JLI_Launch below owns VM creation; this is not a second JNI_CreateJavaVM call.
+            if (retainedJvmSession != null) {
+                throw new IOException("Este processo JLI já carregou uma JVM.");
+            }
+            AndroidJvmLibraryProbe.ProbeSession verifiedJvm =
+                    AndroidJvmLibraryProbe.loadValidatedLibrary(jvm, data.getString(KEY_JVM_DIGEST));
+            if (!verifiedJvm.isOpen()) throw new IOException("libjvm não permaneceu carregada.");
+            retainedJvmSession = verifiedJvm;
+
             // The launched JVM inherits this process's stdout/stderr; tee both into a
             // bounded log so the launcher can diagnose real game output and report the
             // last lines in its final diagnostics. Capture is stopped in all paths.
@@ -228,6 +247,8 @@ public final class AndroidJliLaunchService extends Service {
         private File home;
         private File libJli;
         private String digest;
+        private File libJvm;
+        private String libJvmDigest;
         private String[] argv;
 
         RequestConnection(Context context, Executor callbackExecutor, Callback callback) {
@@ -244,8 +265,9 @@ public final class AndroidJliLaunchService extends Service {
             return true;
         }
         synchronized void setRequest(File runtimeHome, File runtimeLibJli, String trustedDigest,
-                String[] arguments) {
+                File runtimeLibJvm, String trustedJvmDigest, String[] arguments) {
             home = runtimeHome; libJli = runtimeLibJli; digest = trustedDigest;
+            libJvm = runtimeLibJvm; libJvmDigest = trustedJvmDigest;
             argv = Arrays.copyOf(arguments, arguments.length);
             response = new Messenger(new Handler(Looper.getMainLooper()) {
                 @Override public void handleMessage(Message message) {
@@ -293,13 +315,16 @@ public final class AndroidJliLaunchService extends Service {
             finish(null, new IOException("O serviço JLI não forneceu uma conexão."));
         }
         private void sendRequest() {
-            if (home == null || libJli == null || remote == null || completed.get()) return;
+            if (home == null || libJli == null || libJvm == null
+                    || remote == null || completed.get()) return;
             Message message = Message.obtain(null, MSG_LAUNCH);
             message.replyTo = response;
             Bundle data = new Bundle();
             data.putString(KEY_HOME, home.getPath());
             data.putString(KEY_LIBJLI, libJli.getPath());
             data.putString(KEY_DIGEST, digest);
+            data.putString(KEY_LIBJVM, libJvm.getPath());
+            data.putString(KEY_JVM_DIGEST, libJvmDigest);
             data.putStringArrayList(KEY_ARGV, new ArrayList<String>(Arrays.asList(argv)));
             data.putBoolean(KEY_EXPLICIT_OPT_IN, true);
             message.setData(data);
@@ -308,6 +333,7 @@ public final class AndroidJliLaunchService extends Service {
                 finish(null, new IOException("Processo JLI indisponível."));
             }
             home = null;
+            libJvm = null;
         }
         @Override public void onServiceDisconnected(ComponentName name) {
             finish(null, new IOException("O processo JLI terminou sem retornar um resultado."));
