@@ -134,6 +134,20 @@ set(MOJO_LWJGL_JAVA_CLASSES "${CMAKE_CURRENT_BINARY_DIR}/mojo-lwjgl2-java-classe
 set(MOJO_LWJGL_DEFAULT_HEADER "${MOJO_LWJGL_JNI_HEADERS}/org_lwjgl_DefaultSysImplementation.h")
 set(MOJO_LWJGL_BUFFER_HEADER "${MOJO_LWJGL_JNI_HEADERS}/org_lwjgl_BufferUtils.h")
 set(MOJO_LWJGL_OPENAL_HEADER "${MOJO_LWJGL_JNI_HEADERS}/org_lwjgl_openal_AL.h")
+# AL.java pulls in the full generated OpenGL capability graph when javac resolves
+# its source dependencies. Only JNI declarations are needed for this header, so
+# compile a minimal ABI-matching declaration stub instead of the full class.
+set(MOJO_LWJGL_AL_JNI_STUB "${CMAKE_CURRENT_BINARY_DIR}/mojo-lwjgl2-jni-src/org/lwjgl/openal/AL.java")
+file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/mojo-lwjgl2-jni-src/org/lwjgl/openal")
+file(WRITE "${MOJO_LWJGL_AL_JNI_STUB}" [=[
+package org.lwjgl.openal;
+public final class AL {
+    private static native void nCreate(String oalPath);
+    private static native void nCreateDefault();
+    private static native void nDestroy();
+    private static native void resetNativeStubs(Class clazz);
+}
+]=])
 add_custom_command(
         OUTPUT "${MOJO_LWJGL_DEFAULT_HEADER}" "${MOJO_LWJGL_BUFFER_HEADER}" "${MOJO_LWJGL_OPENAL_HEADER}"
         COMMAND "${CMAKE_COMMAND}" -E make_directory "${MOJO_LWJGL_JNI_HEADERS}" "${MOJO_LWJGL_JAVA_CLASSES}"
@@ -144,13 +158,13 @@ add_custom_command(
                 -d "${MOJO_LWJGL_JAVA_CLASSES}"
                 "${mojo_lwjgl2_glfw_source_SOURCE_DIR}/src/java/org/lwjgl/DefaultSysImplementation.java"
                 "${mojo_lwjgl2_glfw_source_SOURCE_DIR}/src/java/org/lwjgl/BufferUtils.java"
-                "${mojo_lwjgl2_glfw_source_SOURCE_DIR}/src/java/org/lwjgl/openal/AL.java"
+                "${MOJO_LWJGL_AL_JNI_STUB}"
         DEPENDS
                 "${mojo_lwjgl2_glfw_source_SOURCE_DIR}/src/java/org/lwjgl/DefaultSysImplementation.java"
                 "${mojo_lwjgl2_glfw_source_SOURCE_DIR}/src/java/org/lwjgl/BufferUtils.java"
                 "${mojo_lwjgl2_glfw_source_SOURCE_DIR}/src/java/org/lwjgl/SysImplementation.java"
                 "${mojo_lwjgl2_glfw_source_SOURCE_DIR}/src/java/org/lwjgl/PointerBuffer.java"
-                "${mojo_lwjgl2_glfw_source_SOURCE_DIR}/src/java/org/lwjgl/openal/AL.java"
+                "${MOJO_LWJGL_AL_JNI_STUB}"
         COMMENT "Generating LWJGL 2 JNI headers with javac -h"
         VERBATIM)
 add_custom_target(mojo_lwjgl2_jni_headers
