@@ -58,6 +58,7 @@ public final class GameSessionOverlay extends FrameLayout {
     private Spinner keySpinner;
     private final StringBuilder logBuffer = new StringBuilder();
     private boolean drawerOpen;
+    private int animationGeneration;
     private int resolutionPercent = 100;
 
     public GameSessionOverlay(Context context, View gameSurface, Listener listener) {
@@ -218,20 +219,31 @@ public final class GameSessionOverlay extends FrameLayout {
     public void openDrawer() {
         if (drawerOpen) return;
         drawerOpen = true;
+        final int generation = ++animationGeneration;
         scrim.setVisibility(VISIBLE);
         drawer.setVisibility(VISIBLE);
-        scrim.animate().alpha(1f).setDuration(180L).start();
+        scrim.animate().alpha(1f).setDuration(180L)
+                .withEndAction(() -> { if (generation == animationGeneration) scrim.setAlpha(1f); })
+                .start();
         drawer.animate().translationX(0f).setDuration(220L)
-                .setInterpolator(new DecelerateInterpolator()).start();
+                .setInterpolator(new DecelerateInterpolator())
+                .withEndAction(() -> { if (generation == animationGeneration) drawer.setTranslationX(0f); })
+                .start();
     }
 
     public void closeDrawer() {
         if (!drawerOpen) return;
         drawerOpen = false;
-        scrim.animate().alpha(0f).setDuration(160L).withEndAction(() -> scrim.setVisibility(GONE)).start();
+        final int generation = ++animationGeneration;
+        scrim.animate().alpha(0f).setDuration(160L)
+                .withEndAction(() -> {
+                    if (generation == animationGeneration && !drawerOpen) scrim.setVisibility(GONE);
+                }).start();
         drawer.animate().translationX(-panelWidth).setDuration(180L)
                 .setInterpolator(new DecelerateInterpolator())
-                .withEndAction(() -> drawer.setVisibility(GONE)).start();
+                .withEndAction(() -> {
+                    if (generation == animationGeneration && !drawerOpen) drawer.setVisibility(GONE);
+                }).start();
     }
 
     public void appendLog(String line) {
