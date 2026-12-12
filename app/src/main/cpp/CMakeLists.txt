@@ -209,15 +209,15 @@ add_custom_command(
                 "${MOJO_LWJGL_CL_JNI_STUB}"
                 "${MOJO_LWJGL_OPENCL_CALLBACK_JNI_STUB}"
                 "${MOJO_LWJGL_AWT_SURFACE_JNI_STUB}"
-                "${MOJO_LWJGL_CL_JNI_STUB}"
-                "${MOJO_LWJGL_OPENCL_CALLBACK_JNI_STUB}"
-                "${MOJO_LWJGL_AWT_SURFACE_JNI_STUB}"
         DEPENDS
                 "${mojo_lwjgl2_glfw_source_SOURCE_DIR}/src/java/org/lwjgl/DefaultSysImplementation.java"
                 "${mojo_lwjgl2_glfw_source_SOURCE_DIR}/src/java/org/lwjgl/BufferUtils.java"
                 "${mojo_lwjgl2_glfw_source_SOURCE_DIR}/src/java/org/lwjgl/SysImplementation.java"
                 "${mojo_lwjgl2_glfw_source_SOURCE_DIR}/src/java/org/lwjgl/PointerBuffer.java"
                 "${MOJO_LWJGL_AL_JNI_STUB}"
+                "${MOJO_LWJGL_CL_JNI_STUB}"
+                "${MOJO_LWJGL_OPENCL_CALLBACK_JNI_STUB}"
+                "${MOJO_LWJGL_AWT_SURFACE_JNI_STUB}"
         COMMENT "Generating LWJGL 2 JNI headers with javac -h"
         VERBATIM)
 add_custom_target(mojo_lwjgl2_jni_headers
