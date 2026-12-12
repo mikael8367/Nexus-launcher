@@ -187,8 +187,9 @@ Java_br_com_nexuslauncher_runtime_JliLaunchBridge_nativeLaunch(
                 jboolean, jboolean, jint);
         JliLaunchFunction launch = reinterpret_cast<JliLaunchFunction>(raw_symbol);
         std::vector<char*> argv;
-        argv.reserve(storage.size());
+        argv.reserve(storage.size() + 1);
         for (size_t i = 0; i < storage.size(); ++i) argv.push_back(storage[i].data());
+        argv.push_back(nullptr);
 
         // JLI_Launch may call exit() or terminate its process. Production calls are accepted only
         // by the dedicated Android service process. Keep libjli mapped until that process exits.
