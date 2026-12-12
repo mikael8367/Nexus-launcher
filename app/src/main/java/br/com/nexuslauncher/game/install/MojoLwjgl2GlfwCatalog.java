@@ -42,16 +42,16 @@ public final class MojoLwjgl2GlfwCatalog {
         return "net.java.jinput:jinput-platform:2.0.5".equals(coordinate);
     }
 
+    private static boolean isMojoPlatformCoordinate(String coordinate) {
+        return ("org.lwjgl.lwjgl:lwjgl-platform:" + VERSION).equals(coordinate);
+    }
+
     public static boolean isSupportedNativeClassifier(String coordinate, String classifier) {
-        return replacementCoordinate(coordinate) != null
-                && coordinate.startsWith("org.lwjgl.lwjgl:lwjgl-platform:")
-                && NATIVE_CLASSIFIER.equals(classifier);
+        return isMojoPlatformCoordinate(coordinate) && NATIVE_CLASSIFIER.equals(classifier);
     }
 
     public static boolean isSupportedNativeMapping(String coordinate, String mapping) {
-        return replacementCoordinate(coordinate) != null
-                && coordinate.startsWith("org.lwjgl.lwjgl:lwjgl-platform:")
-                && NATIVE_CLASSIFIER.equals(mapping);
+        return isMojoPlatformCoordinate(coordinate) && NATIVE_CLASSIFIER.equals(mapping);
     }
 
     public static boolean isLwjgl2Coordinate(String coordinate) {
