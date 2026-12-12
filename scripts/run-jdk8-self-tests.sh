@@ -22,6 +22,8 @@ javac -source 1.8 -target 1.8 -encoding UTF-8 -d "$CLASSES" \
     "$ROOT/app/src/main/java/br/com/nexuslauncher/graphics/GameInputSink.java" \
     "$ROOT/app/src/main/java/br/com/nexuslauncher/graphics/GameInputQueue.java" \
     "$ROOT/app/src/test/java/br/com/nexuslauncher/graphics/GameInputQueueSelfTest.java" \
+    "$ROOT/app/src/main/java/br/com/nexuslauncher/graphics/GameTouchInput.java" \
+    "$ROOT/app/src/test/java/br/com/nexuslauncher/graphics/GameTouchInputSelfTest.java" \
     "$ROOT/app/src/main/java/br/com/nexuslauncher/game/launch/LaunchPlan.java" \
     "$ROOT/app/src/main/java/br/com/nexuslauncher/game/launch/LaunchCommandPlan.java" \
     "$ROOT/app/src/test/java/br/com/nexuslauncher/game/launch/LaunchCommandPlanSelfTest.java" \
@@ -57,6 +59,7 @@ javac -source 1.8 -target 1.8 -encoding UTF-8 -d "$CLASSES" \
 
 java -cp "$CLASSES" br.com.nexuslauncher.game.launch.GameNativeLibraryPathSelfTest
 java -cp "$CLASSES" br.com.nexuslauncher.graphics.GameInputQueueSelfTest
+java -cp "$CLASSES" br.com.nexuslauncher.graphics.GameTouchInputSelfTest
 java -cp "$CLASSES" br.com.nexuslauncher.graphics.RendererCacheManagerSelfTest
 java -cp "$CLASSES" br.com.nexuslauncher.runtime.AndroidRuntimeArchitectureSelfTest
 java -cp "$CLASSES" br.com.nexuslauncher.graphics.EglSurfaceStateMachineSelfTest
