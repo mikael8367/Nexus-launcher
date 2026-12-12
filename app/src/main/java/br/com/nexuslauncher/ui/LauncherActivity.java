@@ -57,6 +57,7 @@ import br.com.nexuslauncher.runtime.JliJavaVersionCheck;
 import br.com.nexuslauncher.runtime.JliRuntimeTerminator;
 import br.com.nexuslauncher.graphics.GameWindowSurface;
 import br.com.nexuslauncher.graphics.GlfwGameSurfaceView;
+import br.com.nexuslauncher.graphics.GameSessionOverlay;
 
 import java.io.File;
 import java.io.IOException;
@@ -151,6 +152,8 @@ public final class LauncherActivity extends Activity {
     private TextView runtimeDiagnosticView;
     private GameWindowSurface graphicsSurface;
     private GlfwGameSurfaceView gameSurfaceView;
+    private GameSessionOverlay gameSessionOverlay;
+    private AndroidJliLaunchService.InputSender gameInputSender;
     private boolean launchFlowStarted;
     private boolean restoringGameSurface;
     private NexusActionButton graphicsToggleButton;
@@ -2484,8 +2487,8 @@ public final class LauncherActivity extends Activity {
             }
 
             @Override public void onSurfaceSizeChanged(android.view.Surface surface, int width, int height) {
-                // GLFW reads the real ANativeWindow dimensions after nativeSurfaceUpdated().
-                // Surface resize messages are forwarded by the session channel in the next stage.
+                AndroidJliLaunchService.InputSender sender = gameInputSender;
+                if (sender != null) sender.updateSurface(width, height);
             }
 
             @Override public void onSurfaceDestroyed() {
@@ -2498,7 +2501,29 @@ public final class LauncherActivity extends Activity {
                 toast("A janela Android do jogo foi fechada.");
             }
         });
-        setContentView(gameSurfaceView);
+        gameSessionOverlay = new GameSessionOverlay(this, gameSurfaceView,
+                new GameSessionOverlay.Listener() {
+                    @Override public void onForceClose() {
+                        boolean requested = JliRuntimeTerminator.terminate(LauncherActivity.this);
+                        toast(requested ? "Encerramento forçado solicitado." :
+                                "O processo do jogo já encerrou ou não foi encontrado.");
+                    }
+
+                    @Override public void onResolutionChanged(int percent) {
+                        GlfwGameSurfaceView active = gameSurfaceView;
+                        if (active != null) active.setResolutionPercent(percent);
+                    }
+
+                    @Override public void onSendKey(int androidKeyCode, int unicodeChar, int metaState) {
+                        AndroidJliLaunchService.InputSender sender = gameInputSender;
+                        if (sender == null) {
+                            toast("A entrada do jogo ainda não está pronta.");
+                            return;
+                        }
+                        sender.sendKey(androidKeyCode, unicodeChar, metaState);
+                    }
+                });
+        setContentView(gameSessionOverlay);
     }
 
     private void startVanillaLaunchAfterSurface(android.view.Surface surface, int surfaceWidth,
@@ -2537,9 +2562,19 @@ public final class LauncherActivity extends Activity {
                         @Override public void onInputReady(AndroidJliLaunchService.InputSender sender) {
                             GlfwGameSurfaceView active = gameSurfaceView;
                             if (active != null && launchInProgress) {
+                                gameInputSender = sender;
                                 active.setTouchEventSink(sender::sendTouch);
-                                toast("Toques ativados: toque e arraste para clicar/mover.");
+                                GameSessionOverlay overlay = gameSessionOverlay;
+                                if (overlay != null) {
+                                    overlay.setResolutionPercent(active.getResolutionPercent());
+                                    overlay.appendLog("[Nexus] Entrada de toque e GLFW prontas.");
+                                }
                             }
+                        }
+
+                        @Override public void onLog(String line) {
+                            GameSessionOverlay overlay = gameSessionOverlay;
+                            if (overlay != null && launchInProgress) overlay.appendLog(line);
                         }
 
                         @Override public void onFinished(LaunchFlowController.LaunchResult result) {
@@ -2559,6 +2594,8 @@ public final class LauncherActivity extends Activity {
         restoringGameSurface = true;
         GlfwGameSurfaceView old = gameSurfaceView;
         gameSurfaceView = null;
+        gameInputSender = null;
+        gameSessionOverlay = null;
         if (root != null) setContentView(root);
         if (old != null) old.release();
         restoringGameSurface = false;
