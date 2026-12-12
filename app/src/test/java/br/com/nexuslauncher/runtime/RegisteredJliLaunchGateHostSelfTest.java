@@ -106,7 +106,10 @@ public final class RegisteredJliLaunchGateHostSelfTest {
             write(java, elf(2, 183)); java.setExecutable(true, false);
             write(new File(home, "lib/server/libjvm.so"), elf(3, 183));
             RuntimeRegistry registry = new RuntimeRegistry(root, 35, true);
-            registry.registerVerified(installResult(id, home, 17));
+            try {
+                registry.registerVerified(installResult(id, home, 17));
+                throw new AssertionError("runtime without libjli must not be registered");
+            } catch (IOException expected) { assertions++; }
             final RuntimeDependencyManifest manifest = runtimeManifest(home, id, 17, null);
             expectFailure(new Action() { @Override public void run() throws Exception {
                 RegisteredJliLaunchGate.prepare(registry, id, 17, repeat('b', 64),
@@ -114,7 +117,7 @@ public final class RegisteredJliLaunchGateHostSelfTest {
             }}, "missing libjli must block before service handoff");
             expectFailure(new Action() { @Override public void run() throws Exception {
                 registry.select(id, 17);
-            }}, "failed preflight must revoke session authorization");
+            }}, "runtime without JLI never receives session authorization");
         } finally { deleteTree(root); }
     }
 
