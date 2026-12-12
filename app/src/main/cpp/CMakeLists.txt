@@ -82,10 +82,11 @@ set_source_files_properties(
         "${mojoexec_upstream_SOURCE_DIR}/vulkan_loader.c"
         PROPERTIES COMPILE_OPTIONS "-include${mojoexec_upstream_SOURCE_DIR}/driver_helper/nsbypass.h")
 
-# The pinned fake_dlfcn.c uses bool/true/false as C tokens without including
-# <stdbool.h>. Inject the standard header into this C translation unit only.
-set_property(SOURCE "${mojoexec_upstream_SOURCE_DIR}/driver_helper/fake_dlfcn.c"
-        APPEND PROPERTY COMPILE_OPTIONS "-include;stdbool.h")
+# The pinned MojoExec fake_dlfcn.c uses bool/true/false as C tokens without
+# including <stdbool.h>. Apply the standard header to the target (the source
+# lives in a FetchContent subdirectory, so directory-local SOURCE properties
+# from this CMakeLists do not reliably reach its compile rule).
+target_compile_options(mojoexec PRIVATE -include stdbool.h)
 
 FetchContent_Declare(glfw_android
         GIT_REPOSITORY https://github.com/MojoLauncher/glfw.git
