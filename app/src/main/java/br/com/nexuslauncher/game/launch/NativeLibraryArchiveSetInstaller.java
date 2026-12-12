@@ -60,9 +60,11 @@ public final class NativeLibraryArchiveSetInstaller {
                 throw new IOException("Native classifier archive is missing or unreadable.");
             String archiveSha256 = sha256File(archive);
             File destination = new File(nativeRoot, "archive-" + archiveSha256.substring(0, 32));
+            Map<String, EntryInfo> expected = inspectArchive(archive);
             Set<String> relativePaths;
             if (destination.exists()) {
-                relativePaths = verifyExistingCache(archive, destination);
+                verifyExistingCache(destination, expected);
+                relativePaths = expected.keySet();
             } else {
                 NativeLibraryArchiveExtractor.Limits limits = new NativeLibraryArchiveExtractor.Limits(
                         NativeLibraryArchiveExtractor.DEFAULT_MAX_ARCHIVE_BYTES,
@@ -72,7 +74,9 @@ public final class NativeLibraryArchiveSetInstaller {
                 NativeLibraryArchiveExtractor.Result result =
                         NativeLibraryArchiveExtractor.extract(archive, destination, archiveSha256, limits);
                 relativePaths = result.relativePaths();
-                verifyExistingCache(archive, destination);
+                if (!relativePaths.equals(expected.keySet()))
+                    throw new IOException("Extracted native files differ from the verified source archive.");
+                verifyExistingCache(destination, expected);
             }
             for (String relative : relativePaths) {
                 File file = new File(destination, relative.replace('/', File.separatorChar)).getCanonicalFile();
@@ -89,20 +93,20 @@ public final class NativeLibraryArchiveSetInstaller {
         return new Result(nativeRoot.getCanonicalFile(), extracted);
     }
 
-    private static Set<String> verifyExistingCache(File archiveFile, File destination) throws IOException {
+    private static void verifyExistingCache(File destination, Map<String, EntryInfo> expected)
+            throws IOException {
         if (!destination.isDirectory()
                 || !destination.getAbsolutePath().equals(destination.getCanonicalPath()))
             throw new IOException("Existing native cache is not a safe directory.");
-        Map<String, EntryInfo> expected = inspectArchive(archiveFile);
         Set<String> seen = new HashSet<String>();
         verifyTree(destination, destination, expected, seen);
         if (!seen.equals(expected.keySet()))
             throw new IOException("Existing native cache does not match the source archive.");
-        return expected.keySet();
     }
 
     private static Map<String, EntryInfo> inspectArchive(File archiveFile) throws IOException {
         Map<String, EntryInfo> expected = new HashMap<String, EntryInfo>();
+        Set<String> normalized = new HashSet<String>();
         ZipFile zip = new ZipFile(archiveFile);
         try {
             Enumeration<? extends ZipEntry> entries = zip.entries();
@@ -115,6 +119,8 @@ public final class NativeLibraryArchiveSetInstaller {
                 String name = entry.getName();
                 validateName(name);
                 if (entry.isDirectory() || !name.endsWith(".so")) continue;
+                if (!normalized.add(name.toLowerCase(java.util.Locale.ROOT)))
+                    throw new IOException("Native archive contains case-aliased shared-library paths.");
                 if (entry.getSize() <= 0 || entry.getSize() > NativeLibraryArchiveExtractor.DEFAULT_MAX_ENTRY_BYTES
                         || entry.getSize() > NativeLibraryArchiveExtractor.DEFAULT_MAX_TOTAL_UNCOMPRESSED_BYTES - total)
                     throw new IOException("Native archive entry exceeds extraction limits.");

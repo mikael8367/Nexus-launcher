@@ -41,7 +41,9 @@ public final class GameNativeLibraryPath {
                 paths.add(safe.getParentFile().getCanonicalPath());
             }
         }
-        if (paths.isEmpty()) paths.add(game.getPath());
+        // Keep the root itself in the search path for legacy root-level libraries and
+        // preserve the previous app-first, game-directory-second behavior.
+        paths.add(game.getPath());
         StringBuilder result = new StringBuilder();
         for (String path : paths) {
             if (result.length() > 0) result.append(File.pathSeparator);

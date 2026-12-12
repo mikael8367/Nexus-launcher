@@ -19,6 +19,15 @@ public final class GameNativeLibraryPathSelfTest {
                     "duplicate directory is not repeated");
             check(game.getCanonicalPath().equals(GameNativeLibraryPath.compose(game, null)),
                     "legacy game-only path remains supported");
+            File nested = new File(game, "archive-one");
+            check(nested.mkdir(), "create extracted archive directory");
+            File library = new File(nested, "libtest.so");
+            check(library.createNewFile(), "create extracted native file");
+            String withExtracted = app.getCanonicalPath() + File.pathSeparator
+                    + nested.getCanonicalPath() + File.pathSeparator + game.getCanonicalPath();
+            check(withExtracted.equals(GameNativeLibraryPath.compose(game, app,
+                    java.util.Collections.singletonList(library))),
+                    "extracted library parent is included without recursive lookup");
             System.out.println("GameNativeLibraryPathSelfTest: OK");
         } finally {
             deleteTree(root);
