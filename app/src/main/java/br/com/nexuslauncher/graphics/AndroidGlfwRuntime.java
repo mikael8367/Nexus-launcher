@@ -103,6 +103,27 @@ public final class AndroidGlfwRuntime {
         GLFW.nativeSurfaceUpdated();
     }
 
+    /** Updates the native buffer size after the Android SurfaceHolder changes resolution. */
+    public static synchronized void surfaceUpdated(Surface surface, int width, int height)
+            throws IOException {
+        if (!PREPARED.get() || surface == null || !surface.isValid()
+                || width < 1 || height < 1 || width > 16384 || height > 16384) {
+            throw new IOException("A atualização de resolução GLFW é inválida.");
+        }
+        MojoExec.setDisplayParams(width, height, 60.0f);
+        GLFW.nativeSurfaceUpdated();
+    }
+
+    /** Sends a raw Android key transition through the pinned GLFW JNI bridge. */
+    public static synchronized boolean sendKey(int androidKeyCode, int state,
+            int modifiers, int unicodeChar) {
+        if (!PREPARED.get() || androidKeyCode <= 0 || androidKeyCode > 400
+                || (state != 0 && state != 1)) return false;
+        char codepoint = unicodeChar <= 0 || unicodeChar > Character.MAX_VALUE
+                ? (char) 0 : (char) unicodeChar;
+        return GLFW.sendRawKeyEvent(androidKeyCode, state, modifiers, codepoint);
+    }
+
     /**
      * Must be called only after the game render thread has stopped using the EGLSurface.
      * The GLFW backend synchronizes native window release with its EGL owner.
