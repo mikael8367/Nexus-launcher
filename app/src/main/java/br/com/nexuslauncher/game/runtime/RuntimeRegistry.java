@@ -28,6 +28,8 @@ public final class RuntimeRegistry {
     private static final Pattern SAFE_ID = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._-]{0,79}");
     private static final Pattern JAVA_VERSION = Pattern.compile("(?m)^JAVA_VERSION=\"([^\"]+)\"$");
     private static final long MAX_TREE_BYTES = 1536L * 1024L * 1024L;
+    // Pinned Pojav TAR staging hard limit; kept local so the registry remains host-testable alone.
+    private static final long MAX_PACKAGE_TREE_BYTES = 512L * 1024L * 1024L;
     private static final int MAX_TREE_ENTRIES = 100000;
     private static final Charset UTF8 = Charset.forName("UTF-8");
 
@@ -332,7 +334,7 @@ public final class RuntimeRegistry {
             for (File child : children) measurePackageNode(rootHome, child, counts);
         } else if (node.isFile()) {
             long length = node.length();
-            if (length < 0 || length > MojoTarRuntimeStager.MAX_EXPANDED_BYTES - counts[1]) {
+            if (length < 0 || length > MAX_PACKAGE_TREE_BYTES - counts[1]) {
                 throw new IOException("Runtime existente excede o limite de extração suportado.");
             }
             counts[1] += length;
