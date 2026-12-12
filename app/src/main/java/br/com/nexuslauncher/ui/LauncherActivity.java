@@ -1452,6 +1452,70 @@ public final class LauncherActivity extends Activity {
                 .setNegativeButton("Cancelar", null).create());
     }
 
+    /** Installs one of the four checksum-pinned Mojo/Pojav Android ARM64 packages. */
+    private void showOfficialRuntimeInstallDialog() {
+        if (runtimeInstallInProgress || isFinishing() || isDestroyed()) return;
+        if (runtimeManager == null) {
+            try {
+                runtimeManager = new RuntimeManager(this, new File(getFilesDir(), "runtimes"));
+            } catch (IOException | RuntimeException error) {
+                runtimeInstallMessage = "Não foi possível abrir o registro local: " + shortError(error);
+                updateRuntimeControls();
+                return;
+            }
+        }
+        final int[] majors = {8, 17, 21, 25};
+        String[] labels = {
+                "Java 8 — compatibilidade com Minecraft antigo (ex.: 1.12.2)",
+                "Java 17 — versões modernas",
+                "Java 21 — versões modernas",
+                "Java 25 — runtime mais recente disponível"
+        };
+        showStyledDialog(new AlertDialog.Builder(this)
+                .setTitle("Instalar runtime oficial ARM64")
+                .setItems(labels, (dialog, which) -> startOfficialRuntimeInstall(majors[which]))
+                .setNegativeButton("Cancelar", null).create());
+    }
+
+    private void startOfficialRuntimeInstall(final int major) {
+        if (runtimeInstallInProgress) return;
+        if (major != 8 && major != 17 && major != 21 && major != 25) {
+            toast("Versão Java não suportada.");
+            return;
+        }
+        if (runtimeManager == null) {
+            toast("Registro de runtimes indisponível. Atualize o diagnóstico.");
+            return;
+        }
+        runtimeInstallInProgress = true;
+        runtimeInstallMessage = "Preparando instalação oficial do Java " + major + "…";
+        final int generation = ++runtimeInstallGeneration;
+        updateRuntimeControls();
+        try {
+            runtimeInstallOperation = runtimeManager.installPinnedPojavAsync(major,
+                    new br.com.nexuslauncher.game.runtime.PinnedPojavRuntimeInstaller.Listener() {
+                        @Override public void onProgress(int version, String phase, long complete, long total) {
+                            MAIN_EXECUTOR.execute(() -> {
+                                if (generation != runtimeInstallGeneration || isFinishing() || isDestroyed()) return;
+                                runtimeInstallMessage = "Java " + version + ": " + phase
+                                        + (total > 0 ? " (" + formatBytes(complete) + " / " + formatBytes(total) + ")" : "");
+                                updateRuntimeControls();
+                            });
+                        }
+                    }, MAIN_EXECUTOR, new RuntimeManager.Callback<RuntimeRegistry.Entry>() {
+                        @Override public void onComplete(RuntimeRegistry.Entry entry, Exception error) {
+                            onRuntimeInstallComplete(generation,
+                                    "nexus-pojav-java-" + major + "-arm64-v1", entry, error);
+                        }
+                    });
+        } catch (RuntimeException error) {
+            runtimeInstallInProgress = false;
+            runtimeInstallOperation = null;
+            runtimeInstallMessage = "Não foi possível iniciar a instalação oficial: " + shortError(error);
+            updateRuntimeControls();
+        }
+    }
+
     private void startRuntimeInstall(String url, String digest, String id, String majorText, String root) {
         if (runtimeInstallInProgress) return;
         if (!url.startsWith("https://") || url.length() > 2048) {
