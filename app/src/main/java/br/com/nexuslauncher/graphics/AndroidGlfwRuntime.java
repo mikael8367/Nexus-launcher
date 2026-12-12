@@ -81,6 +81,10 @@ public final class AndroidGlfwRuntime {
 
             installCallbacks();
             touchButtonDown = false;
+            // GLFW's JNI library is loaded by the bridge class, but native initialization is
+            // deliberately deferred until every callback above is non-null.
+            GLFW.initialize();
+            GLFW_INITIALIZED.set(true);
             // The native backend acquires an ANativeWindow reference from this Surface. It later
             // creates the EGLSurface from the GLFW render thread; no EGL context is shared with ART.
             GLFW.nativeSurfaceCreated(surface);
