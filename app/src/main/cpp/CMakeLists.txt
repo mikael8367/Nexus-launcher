@@ -159,6 +159,8 @@ target_include_directories(lwjgl64 PRIVATE
 target_link_directories(lwjgl64 PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../jniLibs/arm64-v8a")
 target_link_libraries(lwjgl64 PRIVATE glfw jawt m Threads::Threads)
 target_compile_options(lwjgl64 PRIVATE -O2 -Wall)
+target_link_options(lwjgl64 PRIVATE
+        "-Wl,--version-script=${MOJO_LWJGL_NATIVE}/linux/lwjgl.map")
 set_property(TARGET lwjgl64 PROPERTY C_STANDARD 99)
 set_property(TARGET lwjgl64 PROPERTY C_STANDARD_REQUIRED ON)
 
