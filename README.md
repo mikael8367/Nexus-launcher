@@ -12,6 +12,7 @@ Launcher nativo para Android ARM64, em desenvolvimento, com foco em preparar e f
 - Perfis Offline locais. Também existem implementações experimentais de autenticação Microsoft por authorization code + PKCE e Ely.by; os fluxos ainda precisam de validação ponta a ponta e não estão ligados à execução do jogo.
 - Ferramentas para consulta de mods e integração com fontes como CurseForge/Modrinth, sujeitas à configuração e validação das APIs.
 - Componentes de diagnóstico e testes independentes para catálogo, downloads, metadados, integridade de arquivos, runtimes e preparação de argumentos.
+- Compatibilidade experimental de instalação para LWJGL 2 no Minecraft legado: o instalador aplica a substituição Android ARM64 do MojoLauncher para as coordenadas suportadas de LWJGL 2. O JSON oficial permanece intacto; um overlay local separado aponta para os JARs e o classificador nativo ARM64 verificados por tamanho e SHA-1.
 
 ## O que ainda impede iniciar o Minecraft
 
@@ -34,7 +35,7 @@ O pacote Java 8 não faz parte destes arquivos Mojo Java 17/21/25; o projeto man
 
 ### Gráficos, áudio e entrada
 
-O repositório inclui o binário GL4ES ARM64 e referências de código-fonte do MojoLauncher, GLFW e SDL. GL4ES ainda não está integrado a uma superfície de jogo funcional. As bibliotecas e adaptações Android necessárias para LWJGL, GLFW/SDL, OpenAL, entrada por toque/teclado/controle e ciclo de vida da janela ainda precisam ser integradas e validadas. Arquivos de referência ou bibliotecas presentes isoladamente não comprovam compatibilidade.
+O repositório inclui GL4ES ARM64 e o CMake busca GLFW Android e MojoExec em revisões fixadas. A camada Java GLFW copiada do upstream já carrega `libglfw.so`; o fluxo Android prepara EGL/GL4ES e entrega a superfície ao backend. Para Minecraft 1.12.2, foi adicionada a substituição de instalação LWJGL2-GLFW do MojoLauncher, incluindo o JAR Java e o classificador nativo ARM64. Ainda falta provar que a JVM real enxerga e carrega essas classes e bibliotecas no mesmo processo, concluir AWT/LWJGL e validar o renderizador, áudio e entrada em dispositivo. A presença dos componentes e a compilação não comprovam que o Minecraft renderize.
 
 ## Uso do MojoLauncher
 
