@@ -31,3 +31,9 @@ The adaptation is intentionally limited to architecture classification and does 
 - Integration: `MojoLwjgl2GlfwCatalog` and `MojoLwjgl2GlfwMetadata` map the specific legacy LWJGL2 coordinates listed by MojoLauncher to `2.9.4-mojo`. `VanillaInstaller` downloads the pinned Java JARs and ARM64 native classifier using the upstream SHA-1 and size values. The original Mojang version JSON is kept unchanged; a separate `.nexus.json` launch overlay is created. The JInput platform-native entry is skipped, matching MojoLauncher's substitution metadata.
 - `LaunchInvocationPreparer` keeps the LWJGL2 platform entry out of the Java classpath and validates/extracts its ARM64 native archive through the existing native-archive checks.
 - The artifacts are fetched at install time from the upstream release; they are not checked into this repository. This compatibility layer does not make the Nexus launcher launchable: JVM/JLI, AWT, complete graphics, audio and on-device tests remain outstanding.
+
+## MojoLauncher AWT headless compatibility shims
+
+- Upstream: [MojoLauncher/MojoLauncher](https://github.com/MojoLauncher/MojoLauncher), pinned source branch `v3_openjdk`; the copied files are `app_mojo/src/main/jni/awt_xawt/dummy.c` and `xawt_fake.c`.
+- License: LGPL-3.0-only; the upstream license is preserved in `third_party/licenses/MojoLauncher-LGPL-3.0.txt`.
+- Integration: CMake builds `libawt_headless.so` and `libawt_xawt.so` for the Android native ABI. The XAWT JNI entry points are no-op compatibility stubs and report GTK unavailable. They can satisfy selected native symbol lookups; they do not provide a desktop GUI, full AWT rendering, or proof that Java 8 AWT works on-device.
