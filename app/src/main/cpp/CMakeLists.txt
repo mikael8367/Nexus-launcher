@@ -72,8 +72,15 @@ FetchContent_MakeAvailable(mojoexec_upstream)
 set(MOJOEXEC_COMPAT_INCLUDE "${CMAKE_CURRENT_BINARY_DIR}/mojoexec-compat")
 file(MAKE_DIRECTORY "${MOJOEXEC_COMPAT_INCLUDE}")
 file(WRITE "${MOJOEXEC_COMPAT_INCLUDE}/paths.h"
-        "/* Empty compatibility header for pinned MojoExec 9ec4b836e939. */\\n")
+        "/* Empty compatibility header for pinned MojoExec 9ec4b836e939. */\n")
 target_include_directories(mojoexec PRIVATE "${MOJOEXEC_COMPAT_INCLUDE}")
+
+# This pinned MojoExec source uses linker_ns_load() from nsbypass.h in
+# vulkan_loader.c without including its declaration. Force-include that exact
+# upstream header for this translation unit only.
+set_source_files_properties(
+        "${mojoexec_upstream_SOURCE_DIR}/vulkan_loader.c"
+        PROPERTIES COMPILE_OPTIONS "-include${mojoexec_upstream_SOURCE_DIR}/driver_helper/nsbypass.h")
 
 FetchContent_Declare(glfw_android
         GIT_REPOSITORY https://github.com/MojoLauncher/glfw.git
