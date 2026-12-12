@@ -125,6 +125,34 @@ set(MOJO_LWJGL_GLFW_SRC
         "${MOJO_LWJGL_GLFW_BASE}/glfw_hints.c"
         "${MOJO_LWJGL_GLFW_BASE}/extgl_glfw.c")
 
+# The upstream LWJGL 2 Ant build generates these JNI headers from the
+# compiled Java classes. Ant's legacy <javah> task is not available on JDK 17,
+# so reproduce that exact header-generation step with javac -h on the host JDK.
+find_program(MOJO_HOST_JAVAC javac HINTS "$ENV{JAVA_HOME}/bin" REQUIRED)
+set(MOJO_LWJGL_JNI_HEADERS "${CMAKE_CURRENT_BINARY_DIR}/mojo-lwjgl2-jni-headers")
+set(MOJO_LWJGL_JAVA_CLASSES "${CMAKE_CURRENT_BINARY_DIR}/mojo-lwjgl2-java-classes")
+set(MOJO_LWJGL_DEFAULT_HEADER "${MOJO_LWJGL_JNI_HEADERS}/org_lwjgl_DefaultSysImplementation.h")
+set(MOJO_LWJGL_BUFFER_HEADER "${MOJO_LWJGL_JNI_HEADERS}/org_lwjgl_BufferUtils.h")
+add_custom_command(
+        OUTPUT "${MOJO_LWJGL_DEFAULT_HEADER}" "${MOJO_LWJGL_BUFFER_HEADER}"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${MOJO_LWJGL_JNI_HEADERS}" "${MOJO_LWJGL_JAVA_CLASSES}"
+        COMMAND "${MOJO_HOST_JAVAC}"
+                -encoding UTF-8
+                -sourcepath "${mojo_lwjgl2_glfw_source_SOURCE_DIR}/src/java"
+                -h "${MOJO_LWJGL_JNI_HEADERS}"
+                -d "${MOJO_LWJGL_JAVA_CLASSES}"
+                "${mojo_lwjgl2_glfw_source_SOURCE_DIR}/src/java/org/lwjgl/DefaultSysImplementation.java"
+                "${mojo_lwjgl2_glfw_source_SOURCE_DIR}/src/java/org/lwjgl/BufferUtils.java"
+        DEPENDS
+                "${mojo_lwjgl2_glfw_source_SOURCE_DIR}/src/java/org/lwjgl/DefaultSysImplementation.java"
+                "${mojo_lwjgl2_glfw_source_SOURCE_DIR}/src/java/org/lwjgl/BufferUtils.java"
+                "${mojo_lwjgl2_glfw_source_SOURCE_DIR}/src/java/org/lwjgl/SysImplementation.java"
+                "${mojo_lwjgl2_glfw_source_SOURCE_DIR}/src/java/org/lwjgl/PointerBuffer.java"
+        COMMENT "Generating LWJGL 2 JNI headers with javac -h"
+        VERBATIM)
+add_custom_target(mojo_lwjgl2_jni_headers
+        DEPENDS "${MOJO_LWJGL_DEFAULT_HEADER}" "${MOJO_LWJGL_BUFFER_HEADER}")
+
 # Android NDK supplies JNI headers through its sysroot. FindJNI is intentionally
 # not used: it searches for a desktop JDK/AWT and fails for Android cross builds.
 find_path(MOJO_ANDROID_JNI_INCLUDE jni.h
@@ -151,6 +179,7 @@ add_library(lwjgl64 SHARED
 target_include_directories(lwjgl64 PRIVATE
         "${MOJO_ANDROID_JNI_INCLUDE}"
         "${MOJO_LWJGL_NATIVE}/common"
+        "${MOJO_LWJGL_JNI_HEADERS}"
         "${MOJO_LWJGL_NATIVE}/common/opengl"
         "${MOJO_LWJGL_NATIVE}/linux"
         "${mojo_lwjgl2_glfw_source_SOURCE_DIR}/platform_build/glfw-android")
@@ -158,6 +187,7 @@ target_include_directories(lwjgl64 PRIVATE
 # avoid declaring the same .so as both an imported CMake target and jniLibs input.
 target_link_directories(lwjgl64 PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../jniLibs/arm64-v8a")
 target_link_libraries(lwjgl64 PRIVATE glfw jawt m Threads::Threads)
+add_dependencies(lwjgl64 mojo_lwjgl2_jni_headers)
 target_compile_options(lwjgl64 PRIVATE -O2 -Wall)
 target_link_options(lwjgl64 PRIVATE
         "-Wl,--version-script=${MOJO_LWJGL_NATIVE}/linux/lwjgl.map")
