@@ -8,17 +8,19 @@ import java.io.IOException;
 import java.util.concurrent.Executor;
 
 /**
- * Actionable, one-shot entry point from a prepared JLI request to the real isolated Android service.
- * Deliberately not connected to the Play button: an app-owned confirmation UI and independently
- * provisioned trust material must exist before a caller can prepare and dispatch a request.
+ * One-shot entry point from LaunchFlowController to the real isolated Android JLI service.
+ * LaunchFlowController calls this only after runtime, trust and native-stack gates pass. The
+ * current AndroidNativeLaunchGate intentionally remains closed until Android ARM64 game natives
+ * and their device-side load checks are integrated; this orchestrator does not bypass that gate.
  */
 public final class AndroidJliLaunchOrchestrator {
     private AndroidJliLaunchOrchestrator() { }
 
     /**
      * Dispatches a request created with explicit risk acknowledgement. The service repeats the
-     * registry, ABI, manifest, libjli hash, canonical-path and argument preflights before binding.
-     * The request can be dispatched once only; no runtime or JAR is launched by this adapter.
+     * registry, ABI, manifest, library hash, canonical-path and argument preflights before binding.
+     * The request can be dispatched once only. The isolated service calls JLI_Launch with the
+     * Minecraft LaunchPlan argument vector; real rendering still depends on the separate native gate.
      */
     public static void launch(Context context, RuntimeRegistry registry, JliLaunchRequest request,
             Executor callbackExecutor, AndroidJliLaunchService.Callback callback) throws IOException {
