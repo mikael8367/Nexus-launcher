@@ -71,7 +71,7 @@ public final class JliOutputCapture {
 
     /** Restores the original streams; idempotent. */
     public static synchronized void stop() {
-        lineListener = null;
+        // Flush pending partial lines while the live listener is still connected.
         if (teeOut != null) {
             teeOut.flush();
             System.setOut(originalOut);
@@ -84,6 +84,7 @@ public final class JliOutputCapture {
             teeErr = null;
             originalErr = null;
         }
+        lineListener = null;
     }
 
     /** Last captured lines of the most recent session; never null. */
