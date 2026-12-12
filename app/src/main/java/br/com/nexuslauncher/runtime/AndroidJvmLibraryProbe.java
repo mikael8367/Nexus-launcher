@@ -23,12 +23,13 @@ public final class AndroidJvmLibraryProbe {
     private static final int ERROR_MISSING_CREATE_VM = 3;
     private static final int ERROR_MISSING_DEFAULT_ARGS = 4;
     private static final int ERROR_INTERNAL = 5;
+    private static final int ERROR_MISSING_CREATED_VMS = 6;
 
     private AndroidJvmLibraryProbe() { }
 
     /**
      * Hash-checks before any runtime native code is loaded, then dlopen()s libjvm and checks for
-     * JNI_CreateJavaVM and JNI_GetDefaultJavaVMInitArgs. It never calls either symbol.
+     * JNI_CreateJavaVM, JNI_GetDefaultJavaVMInitArgs and JNI_GetCreatedJavaVMs. It never calls these symbols directly.
      */
     public static ProbeSession loadValidatedLibrary(File libJvm, String independentlyTrustedSha256)
             throws IOException {
@@ -130,6 +131,7 @@ public final class AndroidJvmLibraryProbe {
             case ERROR_LOAD_FAILED: return "O carregador Android não conseguiu carregar libjvm.";
             case ERROR_MISSING_CREATE_VM: return "JNI_CreateJavaVM não foi exportado por libjvm.";
             case ERROR_MISSING_DEFAULT_ARGS: return "JNI_GetDefaultJavaVMInitArgs não foi exportado por libjvm.";
+            case ERROR_MISSING_CREATED_VMS: return "JNI_GetCreatedJavaVMs não foi exportado por libjvm.";
             default: return "Falha interna ao inspecionar a ABI de libjvm.";
         }
     }
