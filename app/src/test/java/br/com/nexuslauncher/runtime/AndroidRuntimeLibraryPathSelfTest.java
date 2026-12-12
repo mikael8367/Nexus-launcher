@@ -70,6 +70,14 @@ public final class AndroidRuntimeLibraryPathSelfTest {
         if (!condition) throw new AssertionError(label);
     }
     private static void delete(File file) {
+        if (java.nio.file.Files.isSymbolicLink(file.toPath())) {
+            try {
+                java.nio.file.Files.delete(file.toPath());
+            } catch (IOException failure) {
+                throw new AssertionError("Could not unlink test symlink: " + file, failure);
+            }
+            return;
+        }
         File[] children = file.listFiles();
         if (children != null) for (File child : children) delete(child);
         if (file.exists() && !file.delete()) throw new AssertionError("delete failed: " + file);
