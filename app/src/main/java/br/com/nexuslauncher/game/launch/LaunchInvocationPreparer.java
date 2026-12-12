@@ -47,6 +47,7 @@ public final class LaunchInvocationPreparer {
     private static final long MAX_CHECKED_ARTIFACT = 1024L * 1024L * 1024L;
     private static final long MAX_LIBRARY_BYTES = 2L * 1024L * 1024L * 1024L;
     private static final long MAX_NATIVE_ARCHIVE_BYTES = 1024L * 1024L * 1024L;
+    private static final long MAX_NATIVE_EXTRACTION_ARCHIVE_BYTES = 128L * 1024L * 1024L;
     private static final long MAX_ASSET_BYTES = 4L * 1024L * 1024L * 1024L;
     private static final int MAX_ASSET_OBJECTS = 100000;
     private static final int MAX_ARGUMENTS = 4096, MAX_ARGUMENT_LENGTH = 16384, MAX_DEPTH = 16;
@@ -396,8 +397,8 @@ public final class LaunchInvocationPreparer {
                 throw new IOException("Native classifier must declare SHA-1 and size metadata.");
             File archive = relativeFile(libraries, path, "native artifact");
             long length = archive.length();
-            if (length > MAX_NATIVE_ARCHIVE_BYTES - totalBytes)
-                throw new IOException("Native archives exceed total integrity size limit.");
+            if (length > MAX_NATIVE_EXTRACTION_ARCHIVE_BYTES - totalBytes)
+                throw new IOException("Native archives exceed the Android extraction size limit.");
             totalBytes += length;
             verifyArtifact(archive, artifact, "native library artifact", MAX_CHECKED_ARTIFACT, false);
             verifyNativeArchive(archive);
