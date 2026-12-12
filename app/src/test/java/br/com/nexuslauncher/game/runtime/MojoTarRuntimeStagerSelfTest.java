@@ -16,7 +16,7 @@ public final class MojoTarRuntimeStagerSelfTest {
         if (args.length == 1 && "--tar-only".equals(args[0])) {
             testValidPairAndOverlayDirectories();
             testSafeFileSymlinkCopies();
-            testRejectedSymlinkTargetsAndOrdering();
+            testDeferredSymlinkTargetsAndOrdering();
             testSymlinkTypeConflictsAndQuota();
             testTraversalAndAbsolutePath();
             testLinksAndUnknownTypes();
@@ -29,7 +29,7 @@ public final class MojoTarRuntimeStagerSelfTest {
         }
         testValidPairAndOverlayDirectories();
         testSafeFileSymlinkCopies();
-        testRejectedSymlinkTargetsAndOrdering();
+        testDeferredSymlinkTargetsAndOrdering();
         testSymlinkTypeConflictsAndQuota();
         testValidXzPair();
         testXzFailureAndBounds();
@@ -190,12 +190,43 @@ public final class MojoTarRuntimeStagerSelfTest {
         } finally { deleteTree(crossParent); }
     }
 
-    private static void testRejectedSymlinkTargetsAndOrdering() throws Exception {
-        expectFailure(tarRaw(rawLinkEntry("alias", "target"),
-                rawEntry("target", '0', 1, bytes("x"))), emptyTar(), "forward link target rejected");
+    private static void testDeferredSymlinkTargetsAndOrdering() throws Exception {
+        File parent = temp("links-forward-same-archive");
+        try {
+            MojoTarRuntimeStager.StagedPair staged = stage(
+                    tarRaw(rawLinkEntry("alias", "target"),
+                            rawEntry("target", '0', 1, bytes("x"))), emptyTar(), parent);
+            check(read(new File(staged.directory, "alias")).equals("x"),
+                    "forward link target later in the same TAR is materialized safely");
+            check(new File(staged.directory, "alias").getCanonicalFile()
+                    .equals(new File(staged.directory, "alias").getAbsoluteFile()),
+                    "forward link becomes a regular file, not a filesystem symlink");
+            deleteTree(staged.directory);
+            check(isEmpty(parent), "forward-link staging leaves no extra files");
+        } finally { deleteTree(parent); }
+
+        File crossArchive = temp("links-forward-cross-archive");
+        try {
+            MojoTarRuntimeStager.StagedPair staged = stage(
+                    tarRaw(rawLinkEntry("alias", "target")),
+                    tar(entry("target", '0', bytes("second archive"))), crossArchive);
+            check(read(new File(staged.directory, "alias")).equals("second archive"),
+                    "universal TAR link can resolve to a later ARM64 TAR file");
+        } finally { deleteTree(crossArchive); }
+
+        File chainParent = temp("links-forward-chain");
+        try {
+            MojoTarRuntimeStager.StagedPair staged = stage(
+                    tarRaw(rawLinkEntry("first", "second"), rawLinkEntry("second", "actual"),
+                            rawEntry("actual", '0', 7, bytes("payload"))), emptyTar(), chainParent);
+            check(read(new File(staged.directory, "first")).equals("payload")
+                    && read(new File(staged.directory, "second")).equals("payload"),
+                    "forward link chains resolve iteratively to their regular target");
+        } finally { deleteTree(chainParent); }
+
         expectFailure(tarRaw(rawLinkEntry("self", "self")), emptyTar(), "self-cycle rejected");
         expectFailure(tarRaw(rawLinkEntry("a", "b"), rawLinkEntry("b", "a")),
-                emptyTar(), "multi-link cycle rejected by prior-target ordering");
+                emptyTar(), "multi-link cycle rejected");
         expectFailure(tarRaw(rawLinkEntry("inside/alias", "../../escape")),
                 emptyTar(), "link traversal outside stage rejected");
         expectFailure(tarRaw(rawLinkEntry("alias", "/absolute")), emptyTar(), "absolute link target rejected");
