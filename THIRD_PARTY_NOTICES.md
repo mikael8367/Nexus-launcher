@@ -28,9 +28,11 @@ The adaptation is intentionally limited to architecture classification and does 
 - Upstream source: [MojoLauncher/lwjgl2-glfw](https://github.com/MojoLauncher/lwjgl2-glfw), release tag `vv8m`.
 - Upstream README reports testing with Minecraft 1.12.2 and Forge 1.12.2. This is upstream test information, not a Nexus device test.
 - Upstream license: 3-Clause BSD; the upstream `doc/LICENSE` notice is preserved in `third_party/licenses/LWJGL2-GLFW-BSD-3-Clause.txt`.
+- Native source revision: `bf01b1b05c417b55cffc04d85dbc3a9cfa3b93df`. CMake compiles the upstream `src/native` sources into `liblwjgl64.so`, links the separately built Android GLFW target, and links the ARM64 `libjawt.so` binary from the same upstream repository. The `libjawt.so` file is preserved at `app/src/main/jniLibs/arm64-v8a/libjawt.so`.
 - Integration: `MojoLwjgl2GlfwCatalog` and `MojoLwjgl2GlfwMetadata` map the specific legacy LWJGL2 coordinates listed by MojoLauncher to `2.9.4-mojo`. `VanillaInstaller` downloads the pinned Java JARs and ARM64 native classifier using the upstream SHA-1 and size values. The original Mojang version JSON is kept unchanged; a separate `.nexus.json` launch overlay is created. The JInput platform-native entry is skipped, matching MojoLauncher's substitution metadata.
 - `LaunchInvocationPreparer` keeps the LWJGL2 platform entry out of the Java classpath and validates/extracts its ARM64 native archive through the existing native-archive checks.
-- The artifacts are fetched at install time from the upstream release; they are not checked into this repository. This compatibility layer does not make the Nexus launcher launchable: JVM/JLI, AWT, complete graphics, audio and on-device tests remain outstanding.
+- The GLFW Android bridge defers native initialization until its Java callbacks are installed, preventing synchronous native callbacks from dereferencing null callback fields during class initialization.
+- The artifacts are pinned to the upstream release/source and built or fetched during installation; the presence of `liblwjgl64.so` in the build output does not establish that the embedded HotSpot JVM successfully loads or uses it. AWT, full graphics, audio and on-device tests remain outstanding.
 
 ## MojoLauncher AWT headless compatibility shims
 
