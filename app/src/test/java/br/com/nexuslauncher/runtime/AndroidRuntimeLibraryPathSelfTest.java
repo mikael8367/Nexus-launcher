@@ -18,11 +18,13 @@ public final class AndroidRuntimeLibraryPathSelfTest {
         try {
             String result = AndroidRuntimeLibraryPath.compose(home, app);
             String[] paths = result.split(java.util.regex.Pattern.quote(File.pathSeparator));
-            check(paths.length == 3, "only existing directories included");
+            check(paths.length == 4, "only existing directories included");
             check(paths[0].equals(app.getCanonicalPath()), "app native library dir is first");
             check(paths[1].equals(new File(home, "lib").getCanonicalPath()), "runtime base dir included");
             check(paths[2].equals(new File(home, "lib/aarch64").getCanonicalPath()),
                     "ARM64 library dir included");
+            check(paths[3].equals(new File(home, "lib/server").getCanonicalPath()),
+                    "JVM server library dir included");
             expectFailure(new Action() {
                 @Override public void run() throws Exception {
                     AndroidRuntimeLibraryPath.compose(home, new File(root, "missing"));
