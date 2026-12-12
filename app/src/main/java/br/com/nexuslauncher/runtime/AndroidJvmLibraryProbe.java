@@ -34,7 +34,7 @@ public final class AndroidJvmLibraryProbe {
      */
     public static void configureLibrarySearchPath(String searchPath, int sdkLevel) throws IOException {
         if (searchPath == null || searchPath.length() == 0 || searchPath.length() > 32768
-                || sdkLevel < 23 || searchPath.indexOf('\\u0000') >= 0) {
+                || sdkLevel < 23 || searchPath.indexOf(0) >= 0) {
             throw new IOException("O caminho de bibliotecas do runtime é inválido.");
         }
         ensureNativeLoaded();
