@@ -211,6 +211,7 @@ public final class GameSessionOverlay extends FrameLayout {
         } catch (RuntimeException ignored) {
             // Non-printable and platform-specific keys are still sent with Unicode zero.
         }
+        if (unicode < 0 || unicode > Character.MAX_VALUE) unicode = 0;
         listener.onSendKey(option.keyCode, unicode, 0);
     }
 
