@@ -30,6 +30,7 @@ import br.com.nexuslauncher.runtime.JliLaunchRequest;
 import br.com.nexuslauncher.runtime.JliOutputCapture;
 import br.com.nexuslauncher.runtime.JliRuntimeTerminator;
 import br.com.nexuslauncher.runtime.RuntimeTrustMaterial;
+import br.com.nexuslauncher.game.install.MojoLwjgl2GlfwMetadata;
 
 /**
  * Complete vanilla launch pipeline.
@@ -267,10 +268,13 @@ public final class LaunchFlowController {
         // 1) Installed artifacts (instance directories).
         File gameDirectory = new File(inputs.gameDirectory.getPath()).getAbsoluteFile();
         File versions = requireDirectory(new File(gameDirectory, "versions"));
-        File versionJson = new File(versions, inputs.versionId + File.separator + inputs.versionId + ".json");
-        if (!versionJson.isFile()) {
+        File officialVersionJson = new File(versions,
+                inputs.versionId + File.separator + inputs.versionId + ".json");
+        if (!officialVersionJson.isFile()) {
             throw new IOException("A versão " + inputs.versionId + " não está instalada (JSON da versão ausente).");
         }
+        // Use the launch-only Mojo overlay only when its SHA-1 still matches the official JSON.
+        File versionJson = MojoLwjgl2GlfwMetadata.selectForLaunch(officialVersionJson, inputs.versionId);
         File libraries = requireDirectory(new File(gameDirectory, "libraries"));
         File assets = requireDirectory(new File(gameDirectory, "assets"));
         if (!gameDirectory.isDirectory() && !gameDirectory.mkdirs()) {
