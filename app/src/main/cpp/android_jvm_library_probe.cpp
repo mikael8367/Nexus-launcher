@@ -8,6 +8,7 @@
 #include <limits.h>
 #include <sys/stat.h>
 #include <atomic>
+#include <cstdlib>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -62,6 +63,54 @@ struct LibraryCloser {
 };
 
 }  // namespace
+
+
+extern "C" JNIEXPORT jint JNICALL
+Java_br_com_nexuslauncher_runtime_AndroidJvmLibraryProbe_nativeConfigureLibrarySearchPath(
+        JNIEnv* env, jclass, jstring java_path, jint sdk_level) {
+    if (java_path == nullptr || sdk_level < 23) return -1;
+    const jsize length = env->GetStringLength(java_path);
+    const jchar* chars = env->GetStringChars(java_path, nullptr);
+    if (chars == nullptr) return -1;
+    std::string path;
+    path.reserve(static_cast<size_t>(length));
+    bool valid = length > 0;
+    for (jsize i = 0; i < length; ++i) {
+        if (chars[i] == 0 || chars[i] > 0x7f) {
+            valid = false;
+            break;
+        }
+        path.push_back(static_cast<char>(chars[i]));
+    }
+    env->ReleaseStringChars(java_path, chars);
+    if (!valid || path.empty() || path.size() > 32768
+            || setenv("LD_LIBRARY_PATH", path.c_str(), 1) != 0) {
+        return -1;
+    }
+
+#if defined(__ANDROID__)
+    if (sdk_level >= 24) {
+        typedef void (*UpdateLibraryPath)(const char*);
+        void* libdl = dlopen("libdl.so", RTLD_NOW | RTLD_LOCAL);
+        if (libdl == nullptr) return -2;
+        UpdateLibraryPath update = reinterpret_cast<UpdateLibraryPath>(
+                dlsym(libdl, "android_update_LD_LIBRARY_PATH"));
+        if (update == nullptr) {
+            update = reinterpret_cast<UpdateLibraryPath>(
+                    dlsym(libdl, "__loader_android_update_LD_LIBRARY_PATH"));
+        }
+        if (update == nullptr) {
+            dlclose(libdl);
+            return -2;
+        }
+        update(path.c_str());
+        dlclose(libdl);
+    }
+#else
+    (void) sdk_level;
+#endif
+    return 0;
+}
 
 extern "C" JNIEXPORT jlong JNICALL
 Java_br_com_nexuslauncher_runtime_AndroidJvmLibraryProbe_nativeOpen(
