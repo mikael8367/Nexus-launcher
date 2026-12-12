@@ -16,6 +16,7 @@ public final class AndroidJvmLibraryProbeSelfTest {
             testNativeUsesVerifiedDescriptor(new File(args[0]));
         }
         if (args.length > 1) testNativeRejectsMissingSymbols(new File(args[1]));
+        if (args.length > 2) testNativeRejectsInvalidElf(new File(args[2]));
         System.out.println("AndroidJvmLibraryProbeSelfTest: OK");
     }
 
@@ -90,6 +91,16 @@ public final class AndroidJvmLibraryProbeSelfTest {
             return;
         }
         throw new AssertionError("Expected rejection of library without JNI symbols");
+    }
+
+    private static void testNativeRejectsInvalidElf(File libJvm) throws Exception {
+        try {
+            AndroidJvmLibraryProbe.loadValidatedLibrary(libJvm, sha256(libJvm));
+        } catch (AndroidJvmLibraryProbe.ProbeException expected) {
+            check(expected.nativeErrorCode == 2, "invalid ELF must fail at native loader");
+            return;
+        }
+        throw new AssertionError("Expected rejection of malformed libjvm ELF");
     }
 
     private static File createTempDirectory() throws IOException {
