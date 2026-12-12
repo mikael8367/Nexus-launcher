@@ -1,6 +1,7 @@
 package br.com.nexuslauncher.game.launch;
 
 import br.com.nexuslauncher.runtime.VersionRequirements;
+import br.com.nexuslauncher.game.install.MojoLwjgl2GlfwCatalog;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -338,6 +339,10 @@ public final class LaunchInvocationPreparer {
         for(int i=0;i<list.length();i++) {
             JSONObject lib=list.optJSONObject(i); if(lib==null) throw new IOException("Malformed library entry");
             if(!rules(lib.optJSONArray("rules"),platform,features)) continue;
+            String libraryName = lib.optString("name", null);
+            // Mojo's replacement platform coordinate represents only the separately downloaded
+            // ARM64 native classifier; it is deliberately absent from the Java classpath.
+            if (MojoLwjgl2GlfwCatalog.isMojoPlatformCoordinate(libraryName)) continue;
             JSONObject dl=lib.optJSONObject("downloads");
             if (lib.has("downloads") && dl == null) throw new IOException("Malformed library downloads metadata");
             JSONObject art=dl==null?null:dl.optJSONObject("artifact");
