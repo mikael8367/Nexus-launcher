@@ -31,6 +31,7 @@ public final class AndroidJliLaunchOrchestrator {
         String runtimeId = request.consumeForDispatch();
         AndroidJliLaunchService.launch(context, registry, runtimeId,
                 request.requiredJavaMajor(), request.independentlyTrustedLibJliSha256(),
-                request.copyArgv(), request.manifest(), true, callbackExecutor, callback);
+                request.copyArgv(), request.manifest(), request.gameSurface(),
+                request.surfaceWidth(), request.surfaceHeight(), true, callbackExecutor, callback);
     }
 }
