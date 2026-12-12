@@ -1,0 +1,1 @@
+/* Intentionally empty upstream MojoLauncher AWT headless shim source. */
