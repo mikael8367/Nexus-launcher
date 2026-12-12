@@ -42,7 +42,7 @@ public final class MojoLwjgl2GlfwCatalog {
         return "net.java.jinput:jinput-platform:2.0.5".equals(coordinate);
     }
 
-    private static boolean isMojoPlatformCoordinate(String coordinate) {
+    public static boolean isMojoPlatformCoordinate(String coordinate) {
         return ("org.lwjgl.lwjgl:lwjgl-platform:" + VERSION).equals(coordinate);
     }
 
