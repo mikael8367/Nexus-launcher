@@ -51,11 +51,11 @@ public final class GameSessionOverlay extends FrameLayout {
     private final View scrim;
     private final LinearLayout drawer;
     private final TextView gear;
-    private final TextView resolutionLabel;
-    private final TextView logText;
-    private final ScrollView logScroll;
-    private final SeekBar resolutionSeek;
-    private final Spinner keySpinner;
+    private TextView resolutionLabel;
+    private TextView logText;
+    private ScrollView logScroll;
+    private SeekBar resolutionSeek;
+    private Spinner keySpinner;
     private final StringBuilder logBuffer = new StringBuilder();
     private boolean drawerOpen;
     private int resolutionPercent = 100;
