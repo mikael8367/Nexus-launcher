@@ -13,17 +13,18 @@ typedef jint (*JliLaunchFunction)(jint, char**, jint, const char**, jint,
  * must accept the normal java argv layout and load JLI from the inherited env var.
  */
 int main(int argc, char** argv) {
-    const char* jliPath = std::getenv("NEXUS_TEST_JLI_PATH");
-    if (argc < 1 || argv == nullptr || argv[0] == nullptr
-            || jliPath == nullptr || jliPath[0] == '\0') {
-        std::fprintf(stderr, "NEXUS_TEST_JLI_PATH or java argv is missing\n");
+    const char* configuredJliPath = std::getenv("NEXUS_TEST_JLI_PATH");
+    const char* jliPath = configuredJliPath != nullptr && configuredJliPath[0] != '\0'
+            ? configuredJliPath : "libjli.so";
+    if (argc < 1 || argv == nullptr || argv[0] == nullptr) {
+        std::fprintf(stderr, "java argv is missing (argc=%d)\n", argc);
         return 2;
     }
 
     void* library = dlopen(jliPath, RTLD_NOW | RTLD_LOCAL);
     if (library == nullptr) {
-        std::fprintf(stderr, "HOST_HELPER_DLOPEN_FAILED path=%s error=%s\n",
-                jliPath, dlerror());
+        std::fprintf(stderr, "HOST_HELPER_DLOPEN_FAILED path=%s argc=%d argv0=%s argv1=%s error=%s\n",
+                jliPath, argc, argv[0], argc > 1 ? argv[1] : "(none)", dlerror());
         return 3;
     }
     dlerror();
