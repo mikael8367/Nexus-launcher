@@ -81,7 +81,12 @@ public final class AndroidJliLaunchService extends Service {
         if (context == null || registry == null || callbackExecutor == null || callback == null) {
             throw new IllegalArgumentException("Context, registry e callback são obrigatórios.");
         }
-        if (gameSurface == null || !gameSurface.isValid()
+        boolean runtimeVersionProbe = isRuntimeVersionProbe(argv);
+        if (runtimeVersionProbe) {
+            if (gameSurface != null || surfaceWidth != 0 || surfaceHeight != 0) {
+                throw new IOException("O diagnóstico Java -version não aceita uma Surface de jogo.");
+            }
+        } else if (gameSurface == null || !gameSurface.isValid()
                 || surfaceWidth <= 0 || surfaceHeight <= 0
                 || surfaceWidth > 16384 || surfaceHeight > 16384) {
             throw new IOException("A inicialização do Minecraft exige uma Surface Android válida.");
@@ -174,12 +179,20 @@ public final class AndroidJliLaunchService extends Service {
             Surface gameSurface = data.getParcelable(KEY_GAME_SURFACE);
             int surfaceWidth = data.getInt(KEY_SURFACE_WIDTH, 0);
             int surfaceHeight = data.getInt(KEY_SURFACE_HEIGHT, 0);
-            if (values == null || values.isEmpty() || !java.getPath().equals(values.get(0))
-                    || gameSurface == null || !gameSurface.isValid()
-                    || surfaceWidth <= 0 || surfaceHeight <= 0) {
+            if (values == null || values.isEmpty()) {
                 sendResult(reply, -1, true); stopSelf(); return;
             }
             String[] argv = values.toArray(new String[values.size()]);
+            boolean runtimeVersionProbe = isRuntimeVersionProbe(argv, java.getPath());
+            boolean validGameSurface = gameSurface != null && gameSurface.isValid()
+                    && surfaceWidth > 0 && surfaceHeight > 0
+                    && surfaceWidth <= 16384 && surfaceHeight <= 16384;
+            boolean surfaceStateMatchesRequest = runtimeVersionProbe
+                    ? gameSurface == null && surfaceWidth == 0 && surfaceHeight == 0
+                    : validGameSurface;
+            if (!java.getPath().equals(values.get(0)) || !surfaceStateMatchesRequest) {
+                sendResult(reply, -1, true); stopSelf(); return;
+            }
             // Validate and load the exact registered libjvm in this isolated service process.
             // JLI_Launch below owns VM creation; this is not a second JNI_CreateJavaVM call.
             if (retainedJvmSession != null) {
@@ -198,18 +211,20 @@ public final class AndroidJliLaunchService extends Service {
             // last lines in its final diagnostics. Capture is stopped in all paths.
             JliOutputCapture.clearTail();
             JliOutputCapture.start(new File(getFilesDir(), "jli-launch-output.log"));
-            AndroidGlfwRuntime.prepare(this, gameSurface, surfaceWidth, surfaceHeight);
-            boolean openAlLoaded = OpenALRuntime.load();
-            boolean openAlDeviceReady = openAlLoaded
-                    && OpenALRuntime.probeDevice(new File(getApplicationInfo().nativeLibraryDir));
-            System.out.println("[Nexus audio] OpenAL library=" + openAlLoaded
-                    + ", Android device open/close=" + openAlDeviceReady
-                    + (openAlDeviceReady ? "" : ": " + OpenALRuntime.getFailure()));
             int result;
             try {
+                if (!runtimeVersionProbe) {
+                    AndroidGlfwRuntime.prepare(this, gameSurface, surfaceWidth, surfaceHeight);
+                    boolean openAlLoaded = OpenALRuntime.load();
+                    boolean openAlDeviceReady = openAlLoaded
+                            && OpenALRuntime.probeDevice(new File(getApplicationInfo().nativeLibraryDir));
+                    System.out.println("[Nexus audio] OpenAL library=" + openAlLoaded
+                            + ", Android device open/close=" + openAlDeviceReady
+                            + (openAlDeviceReady ? "" : ": " + OpenALRuntime.getFailure()));
+                }
                 result = JliLaunchBridge.launch(jli, data.getString(KEY_DIGEST), argv);
             } finally {
-                AndroidGlfwRuntime.surfaceDestroyed();
+                if (!runtimeVersionProbe) AndroidGlfwRuntime.surfaceDestroyed();
                 JliOutputCapture.stop();
             }
             sendResult(reply, result, false);
@@ -218,6 +233,16 @@ public final class AndroidJliLaunchService extends Service {
             sendResult(reply, -1, true);
         }
         stopSelf();
+    }
+
+    /** Only the exact non-game Java diagnostic command is permitted without a game Surface. */
+    private static boolean isRuntimeVersionProbe(String[] argv) {
+        return argv != null && argv.length == 2 && "-version".equals(argv[1]);
+    }
+
+    static boolean isRuntimeVersionProbe(String[] argv, String expectedJavaPath) {
+        return expectedJavaPath != null && isRuntimeVersionProbe(argv)
+                && expectedJavaPath.equals(argv[0]);
     }
 
     private static boolean isInside(File root, File child) {
