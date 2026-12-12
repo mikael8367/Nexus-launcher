@@ -45,3 +45,44 @@ if(TARGET OpenAL)
 else()
     message(FATAL_ERROR "OpenAL Soft did not define its shared OpenAL target.")
 endif()
+
+# Android GLFW backend used by Mojang/LWJGL game windows.
+# Keep both upstreams pinned to immutable commits; this is not desktop GLFW.
+include(FetchContent)
+
+set(GLFW_BUILD_ANDROID ON CACHE BOOL "Build GLFW Android platform" FORCE)
+set(GLFW_BUILD_X11 OFF CACHE BOOL "Disable X11 on Android" FORCE)
+set(GLFW_BUILD_WAYLAND OFF CACHE BOOL "Disable Wayland on Android" FORCE)
+set(GLFW_BUILD_EXAMPLES OFF CACHE BOOL "Disable GLFW examples" FORCE)
+set(GLFW_BUILD_TESTS OFF CACHE BOOL "Disable GLFW tests" FORCE)
+set(GLFW_BUILD_DOCS OFF CACHE BOOL "Disable GLFW docs" FORCE)
+set(GLFW_INSTALL OFF CACHE BOOL "Disable GLFW install rules" FORCE)
+set(BUILD_SHARED_LIBS ON CACHE BOOL "Build shared GLFW library" FORCE)
+
+FetchContent_Declare(mojoexec_upstream
+        GIT_REPOSITORY https://github.com/MojoLauncher/mojoexec.git
+        GIT_TAG 9ec4b836e93900135bad823eaac16ebc81cf6b98
+        GIT_PROGRESS TRUE)
+FetchContent_MakeAvailable(mojoexec_upstream)
+
+# This pinned MojoExec revision includes the header in its C sources but not in
+# its repository tree. The header has no declarations in this revision; provide
+# the empty compatibility include rather than silently compiling against an
+# unpinned local file.
+set(MOJOEXEC_COMPAT_INCLUDE "${CMAKE_CURRENT_BINARY_DIR}/mojoexec-compat")
+file(MAKE_DIRECTORY "${MOJOEXEC_COMPAT_INCLUDE}")
+file(WRITE "${MOJOEXEC_COMPAT_INCLUDE}/paths.h"
+        "/* Empty compatibility header for pinned MojoExec 9ec4b836e939. */\\n")
+target_include_directories(mojoexec PRIVATE "${MOJOEXEC_COMPAT_INCLUDE}")
+
+FetchContent_Declare(glfw_android
+        GIT_REPOSITORY https://github.com/MojoLauncher/glfw.git
+        GIT_TAG 7a6c6ceb51f20cd0db84dec2914ac1a0237051f6
+        GIT_PROGRESS TRUE)
+FetchContent_MakeAvailable(glfw_android)
+
+if(NOT TARGET glfw OR NOT TARGET mojoexec)
+    message(FATAL_ERROR "The Android GLFW/MojoExec targets were not created.")
+endif()
+
+target_compile_options(glfw PRIVATE -Wno-nullability-completeness)
