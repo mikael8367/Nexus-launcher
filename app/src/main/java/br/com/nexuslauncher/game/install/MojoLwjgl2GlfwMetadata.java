@@ -33,13 +33,47 @@ public final class MojoLwjgl2GlfwMetadata {
     private MojoLwjgl2GlfwMetadata() { }
 
     public static JSONObject apply(JSONObject official, String sourceSha1) throws IOException {
-        if (official == null) throw new IllegalArgumentException("Version metadata is required");
         if (sourceSha1 == null || !sourceSha1.matches("(?i)[0-9a-f]{40}"))
             throw new IOException("Official version metadata SHA-1 is invalid");
+        JSONObject transformed = transform(official);
+        if (transformed == official) return official;
+        try {
+            JSONObject marker = new JSONObject();
+            marker.put("sourceSha1", sourceSha1.toLowerCase(Locale.US));
+            marker.put("upstreamRelease", "vv8m");
+            transformed.put(OVERLAY_MARKER, marker);
+            return transformed;
+        } catch (JSONException error) {
+            throw new IOException("Could not add Mojo metadata provenance", error);
+        }
+    }
+
+    /** Applies the pinned replacement after inherited metadata has been merged in memory. */
+    public static JSONObject applyForEffectiveLaunch(JSONObject metadata) throws IOException {
+        return transform(metadata);
+    }
+
+    private static JSONObject transform(JSONObject official) throws IOException {
+        if (official == null) throw new IllegalArgumentException("Version metadata is required");
         try {
             JSONObject copy = new JSONObject(official.toString());
             JSONArray source = copy.optJSONArray("libraries");
-            if (source == null) return copy;
+            if (source == null) return official;
+
+            boolean hasLwjgl2 = false;
+            for (int i = 0; i < source.length(); i++) {
+                JSONObject library = source.optJSONObject(i);
+                if (library != null) {
+                    String coordinate = library.optString("name", "");
+                    if (MojoLwjgl2GlfwCatalog.replacementCoordinate(coordinate) != null
+                            || "org.lwjgl.lwjgl:lwjgl:2.9.4-mojo".equals(coordinate)
+                            || MojoLwjgl2GlfwCatalog.isMojoPlatformCoordinate(coordinate)) {
+                        hasLwjgl2 = true;
+                        break;
+                    }
+                }
+            }
+
             JSONArray replacement = new JSONArray();
             boolean foundLwjgl = false;
             boolean foundPlatform = false;
@@ -48,27 +82,29 @@ public final class MojoLwjgl2GlfwMetadata {
                 JSONObject original = source.optJSONObject(i);
                 if (original == null) throw new IOException("Malformed Minecraft library metadata");
                 String coordinate = original.optString("name", "");
-                if (MojoLwjgl2GlfwCatalog.isSkippedCoordinate(coordinate)) {
+                if (hasLwjgl2 && MojoLwjgl2GlfwCatalog.isSkippedCoordinate(coordinate)) {
                     changed = true;
                     continue;
                 }
                 String mapped = MojoLwjgl2GlfwCatalog.replacementCoordinate(coordinate);
                 if (mapped == null) {
+                    if ("org.lwjgl.lwjgl:lwjgl:2.9.4-mojo".equals(coordinate)) foundLwjgl = true;
+                    if (MojoLwjgl2GlfwCatalog.isMojoPlatformCoordinate(coordinate)) foundPlatform = true;
                     replacement.put(original);
                     continue;
                 }
                 changed = true;
-                String artifact = coordinate.split(":", -1)[1];
+                String artifactName = coordinate.split(":", -1)[1];
                 JSONObject item = new JSONObject(original.toString());
                 item.put("name", mapped);
-                if ("lwjgl".equals(artifact)) {
+                if ("lwjgl".equals(artifactName)) {
                     item.put("downloads", downloads(artifact(LWJGL_PATH, LWJGL_SHA1,
                             LWJGL_SIZE, "lwjgl.jar")));
                     foundLwjgl = true;
-                } else if ("lwjgl_util".equals(artifact)) {
+                } else if ("lwjgl_util".equals(artifactName)) {
                     item.put("downloads", downloads(artifact(UTIL_PATH, UTIL_SHA1,
                             UTIL_SIZE, "lwjgl_util.jar")));
-                } else if ("lwjgl-platform".equals(artifact)) {
+                } else if ("lwjgl-platform".equals(artifactName)) {
                     JSONObject classifiers = new JSONObject();
                     classifiers.put(MojoLwjgl2GlfwCatalog.NATIVE_CLASSIFIER,
                             artifact(NATIVE_PATH, NATIVE_SHA1, NATIVE_SIZE,
@@ -87,15 +123,11 @@ public final class MojoLwjgl2GlfwMetadata {
                 }
                 replacement.put(item);
             }
-            if (foundLwjgl != foundPlatform) {
+            if (hasLwjgl2 && (!foundLwjgl || !foundPlatform)) {
                 throw new IOException("LWJGL 2 metadata is incomplete: both the Java artifact and Android ARM64 platform artifact are required.");
             }
             if (!changed) return official;
             copy.put("libraries", replacement);
-            JSONObject marker = new JSONObject();
-            marker.put("sourceSha1", sourceSha1.toLowerCase(Locale.US));
-            marker.put("upstreamRelease", "vv8m");
-            copy.put(OVERLAY_MARKER, marker);
             return copy;
         } catch (JSONException error) {
             throw new IOException("Could not build the pinned Mojo LWJGL 2 metadata overlay", error);
