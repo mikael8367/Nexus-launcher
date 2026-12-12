@@ -12,7 +12,7 @@ fi
 CXX=${CXX:-g++}
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/nexus-jli-host.XXXXXX")
 trap 'rm -rf "$TMP"' EXIT HUP INT TERM
-mkdir -p "$TMP/classes" "$TMP/with-jli" "$TMP/no-jli" "$TMP/invalid" "$TMP/no-jvm"
+mkdir -p "$TMP/classes" "$TMP/with-jli" "$TMP/no-jli" "$TMP/invalid" "$TMP/no-jvm" "$TMP/two-jvm-symbols"
 "$CXX" -std=c++11 -Wall -Wextra -Werror -fPIC -shared \
     -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux" \
     "$ROOT/app/src/main/cpp/android_jvm_library_probe.cpp" \
@@ -27,6 +27,11 @@ extern "C" int unrelated_symbol() { return 1; }
 CPP
 printf 'not an ELF shared object\n' > "$TMP/invalid/libjli.so"
 cp "$TMP/no-jli/libjli.so" "$TMP/no-jvm/libjvm.so"
+"$CXX" -std=c++11 -Wall -Wextra -Werror -fPIC -shared -x c++ - \
+    -o "$TMP/two-jvm-symbols/libjvm.so" <<'CPP'
+extern "C" int JNI_CreateJavaVM() { return 0; }
+extern "C" int JNI_GetDefaultJavaVMInitArgs() { return 0; }
+CPP
 printf 'not an ELF shared object\n' > "$TMP/invalid/libjvm.so"
 HOST_LIBJVM=$(find "$JAVA_HOME" -type f -name libjvm.so -print -quit)
 test -n "$HOST_LIBJVM" && test -s "$HOST_LIBJVM"
@@ -40,4 +45,5 @@ test -n "$HOST_LIBJVM" && test -s "$HOST_LIBJVM"
     "$TMP/with-jli/libjli.so" "$TMP/no-jli/libjli.so" "$TMP/invalid/libjli.so"
 "$JAVA_HOME/bin/java" -Djava.library.path="$TMP" -cp "$TMP/classes" \
     br.com.nexuslauncher.runtime.AndroidJvmLibraryProbeSelfTest \
-    "$HOST_LIBJVM" "$TMP/no-jvm/libjvm.so" "$TMP/invalid/libjvm.so"
+    "$HOST_LIBJVM" "$TMP/no-jvm/libjvm.so" "$TMP/invalid/libjvm.so" \
+    "$TMP/two-jvm-symbols/libjvm.so"
