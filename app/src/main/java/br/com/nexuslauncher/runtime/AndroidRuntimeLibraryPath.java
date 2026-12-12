@@ -33,7 +33,8 @@ public final class AndroidRuntimeLibraryPath {
         }
         File home = javaHome.getCanonicalFile();
         File appNative = appNativeLibraryDir.getCanonicalFile();
-        if (!home.isDirectory() || !appNative.isDirectory()
+        if (!home.isDirectory() || !javaHome.getAbsoluteFile().equals(home)
+                || !appNative.isDirectory()
                 || !appNativeLibraryDir.getAbsoluteFile().equals(appNative)) {
             throw new IOException("Diretório de runtime ou nativos do aplicativo inválido.");
         }
