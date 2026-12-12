@@ -22,6 +22,10 @@ jobs:
           java-version: '8'
       - name: Run standalone tests (no APK task)
         run: sh scripts/run-jdk8-self-tests.sh
+      - name: Test native archive extraction (no APK task)
+        run: sh scripts/test-native-library-archive-extractor-host.sh
+      - name: Test native archive cache installation (no APK task)
+        run: sh scripts/test-native-library-archive-set-installer-host.sh
       - name: Run registered-runtime host tests (no Android SDK)
         run: sh scripts/test-runtime-preflight-host.sh
       - name: Run runtime manifest host tests

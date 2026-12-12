@@ -11,6 +11,7 @@ public final class LaunchDiagnostics {
 
     public static final String STAGE_FILES = "arquivos instalados";
     public static final String STAGE_RUNTIME = "seleção do runtime";
+    public static final String STAGE_NATIVES = "extração das bibliotecas nativas";
     public static final String STAGE_PLAN = "plano de invocação";
     public static final String STAGE_DISPATCH = "despacho JLI";
 
@@ -58,6 +59,9 @@ public final class LaunchDiagnostics {
         }
         if (STAGE_RUNTIME.equals(stage)) {
             return "instale e registre um runtime verificado nesta sessão (instalador de runtimes) antes de jogar.";
+        }
+        if (STAGE_NATIVES.equals(stage)) {
+            return "confira os classificadores ARM64 da versão instalada e a integridade dos JARs em libraries; bibliotecas desktop x86/x86_64 são recusadas.";
         }
         if (STAGE_PLAN.equals(stage)) {
             return "confira a integridade dos arquivos da versão e o runtime selecionado; o plano recusa placeholder não resolvido ou argumento inválido.";

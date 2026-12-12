@@ -268,21 +268,29 @@ public final class LaunchFlowController {
                 ? inputs.pinnedLibJliSha256 : libJliDigest(entry.javaHome);
         if (cancelRequested.get()) throw cancelled(stage);
 
-        // 4) Invocation plan from the installed artifacts (classpath, JVM and game arguments).
-        stage = LaunchDiagnostics.STAGE_PLAN;
-        currentStage.set(stage);
-        reportStage(callbackExecutor, listener, stage);
+        // 4) Extract only metadata-pinned ARM64 natives before preparing the invocation.
         LaunchInvocationPreparer.Request request = new LaunchInvocationPreparer.Request(
                 versionJson, versions, libraries, assets, gameDirectory, natives,
                 new LaunchInvocationPreparer.RuntimeInfo(javaExecutable, entry.javaMajor, true),
-                new LaunchInvocationPreparer.Platform("linux", "arm64",
-                        System.getProperty("os.version", "Linux"), "aarch64", ":"),
+                new LaunchInvocationPreparer.Platform("linux", "aarch64",
+                        System.getProperty("os.version", "Linux"), "64", ":"),
                 offlineIdentity(inputs.offlinePlayerName),
                 Collections.<String, Boolean>emptyMap(),
                 Collections.<File>emptyList(),
                 inputs.memoryMb, inputs.width, inputs.height, "release",
                 new File(context.getApplicationInfo().nativeLibraryDir));
-        final LaunchPlan plan = LaunchInvocationPreparer.prepare(request);
+        stage = LaunchDiagnostics.STAGE_NATIVES;
+        currentStage.set(stage);
+        reportStage(callbackExecutor, listener, stage);
+        LaunchInvocationPreparer.NativeExtractionResult nativeResult =
+                LaunchInvocationPreparer.extractNatives(request);
+        if (cancelRequested.get()) throw cancelled(stage);
+
+        // 5) Build the plan with the actual extracted native file list.
+        stage = LaunchDiagnostics.STAGE_PLAN;
+        currentStage.set(stage);
+        reportStage(callbackExecutor, listener, stage);
+        final LaunchPlan plan = LaunchInvocationPreparer.prepare(request.withNativeExtraction(nativeResult));
         if (cancelRequested.get()) throw cancelled(stage);
 
         // A valid launch plan is not proof that Android ARM64 LWJGL/GLFW/OpenAL natives

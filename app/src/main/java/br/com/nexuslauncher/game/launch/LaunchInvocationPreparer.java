@@ -100,7 +100,8 @@ public final class LaunchInvocationPreparer {
         validateNatives(metadata, libraries, natives, r.extractedNativeFiles, r.platform, r.features);
         File additionalNativeLibraries = r.additionalNativeLibraryDirectory == null ? null
                 : dir(r.additionalNativeLibraryDirectory, "additional native library directory");
-        String javaLibraryPath = GameNativeLibraryPath.compose(natives, additionalNativeLibraries);
+        String javaLibraryPath = GameNativeLibraryPath.compose(natives, additionalNativeLibraries,
+                r.extractedNativeFiles);
         Map<String,String> vars = placeholders(r, id, assetId, game, assets, natives, libraries, classpath);
         List<String> jvm = arguments(metadata, "jvm", r.platform, r.features, vars);
         String loggingArgument = loggingArgument(metadata, assets);
@@ -354,6 +355,71 @@ public final class LaunchInvocationPreparer {
         }
         if(result.isEmpty()) throw new IOException("No compatible installed libraries");
         return result;
+    }
+
+    /**
+     * Verify native classifier JARs against the installed version metadata, then extract
+     * their ARM64 ELF shared objects into content-addressed private cache directories.
+     */
+    public static NativeExtractionResult extractNatives(Request request) throws IOException {
+        if (request == null) throw new IllegalArgumentException("Request is required");
+        File versions = dir(request.versionsDirectory, "versions directory");
+        File libraries = dir(request.librariesDirectory, "libraries directory");
+        File nativeRoot = dir(request.nativesDirectory, "native cache root");
+        File selected = contained(versions, request.versionJson, "version JSON");
+        JSONObject metadata = effective(selected, versions, new HashSet<String>(), 0);
+        JSONArray list = metadata.optJSONArray("libraries");
+        if (list == null || list.length() == 0 || list.length() > MAX_LIBRARIES)
+            throw new IOException("No valid library list for native extraction.");
+        List<File> archives = new ArrayList<File>();
+        Set<String> seen = new HashSet<String>();
+        long totalBytes = 0;
+        for (int i = 0; i < list.length(); i++) {
+            JSONObject library = list.optJSONObject(i);
+            if (library == null) throw new IOException("Malformed library entry during native extraction.");
+            if (!rules(library.optJSONArray("rules"), request.platform, request.features)) continue;
+            String classifier = nativeClassifier(library, request.platform);
+            if (classifier == null) continue;
+            JSONObject downloads = library.optJSONObject("downloads");
+            if (library.has("downloads") && downloads == null)
+                throw new IOException("Malformed native downloads metadata.");
+            JSONObject classifiers = downloads == null ? null : downloads.optJSONObject("classifiers");
+            if (downloads != null && downloads.has("classifiers") && classifiers == null)
+                throw new IOException("Malformed native classifiers metadata.");
+            JSONObject artifact = classifiers == null ? null : classifiers.optJSONObject(classifier);
+            if (classifiers != null && classifiers.has(classifier) && artifact == null)
+                throw new IOException("Malformed native classifier artifact metadata.");
+            String path = artifact == null ? null : artifact.optString("path", null);
+            if (path == null) path = maven(library.optString("name", null), classifier);
+            if (path == null) throw new IOException("Required native classifier path is missing.");
+            if (artifact == null || !artifact.has("sha1") || !artifact.has("size"))
+                throw new IOException("Native classifier must declare SHA-1 and size metadata.");
+            File archive = relativeFile(libraries, path, "native artifact");
+            long length = archive.length();
+            if (length > MAX_NATIVE_ARCHIVE_BYTES - totalBytes)
+                throw new IOException("Native archives exceed total integrity size limit.");
+            totalBytes += length;
+            verifyArtifact(archive, artifact, "native library artifact", MAX_CHECKED_ARTIFACT, false);
+            verifyNativeArchive(archive);
+            String canonical = archive.getCanonicalPath();
+            if (seen.add(canonical)) archives.add(archive);
+            if (archives.size() > 128) throw new IOException("Too many native classifier archives.");
+        }
+        if (archives.isEmpty())
+            return new NativeExtractionResult(nativeRoot, Collections.<File>emptyList());
+        NativeLibraryArchiveSetInstaller.Result installed =
+                NativeLibraryArchiveSetInstaller.install(archives, nativeRoot);
+        return new NativeExtractionResult(nativeRoot, installed.files);
+    }
+
+    public static final class NativeExtractionResult {
+        public final File nativesDirectory;
+        public final List<File> files;
+        NativeExtractionResult(File directory, List<File> files) {
+            if (directory == null || files == null) throw new IllegalArgumentException("Native extraction result is incomplete.");
+            this.nativesDirectory = directory;
+            this.files = Collections.unmodifiableList(new ArrayList<File>(files));
+        }
     }
 
     private static void validateNatives(JSONObject m,File libs,File nativeDir,List<File> extracted,
@@ -756,6 +822,12 @@ public final class LaunchInvocationPreparer {
             this.versionType=versionType==null?"release":versionType;
             this.additionalNativeLibraryDirectory=additionalNativeLibraryDirectory;
             if(this.versionType.length()>64||this.versionType.contains("${"))throw new IllegalArgumentException("Invalid versionType");
+        }
+        public Request withNativeExtraction(NativeExtractionResult result) {
+            if (result == null) throw new IllegalArgumentException("Native extraction result is required");
+            return new Request(versionJson, versionsDirectory, librariesDirectory, assetsDirectory,
+                    gameDirectory, result.nativesDirectory, runtime, platform, identity, features,
+                    result.files, memoryMb, width, height, versionType, additionalNativeLibraryDirectory);
         }
     }
     /** Runtime manager provides a verified executable, exact major and ARM64 verification result. */

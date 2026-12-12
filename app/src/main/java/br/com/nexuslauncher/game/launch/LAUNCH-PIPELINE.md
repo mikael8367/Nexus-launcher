@@ -43,12 +43,12 @@ Este documento descreve a cadeia real de inicialização e seus limites honestos
 
 ## Bloqueios identificados na auditoria de integração
 
-- **Nativos ainda não são extraídos:** `LaunchFlowController` prepara `natives/`,
-  mas passa uma lista vazia de arquivos nativos para `LaunchInvocationPreparer`.
-  O preparador valida os JARs nativos, porém exige que os arquivos `.so` já
-  tenham sido extraídos. Em versões com natives obrigatórios, como o alvo
-  Minecraft 1.12.2, o fluxo para antes do JLI com
-  `Required natives have not been extracted`.
+- **Extração nativa integrada; validação em aparelho pendente:** `LaunchFlowController`
+  agora valida os JARs de classifier pelo SHA-1/tamanho do version JSON, exige
+  ELF ARM64, extrai os `.so` para diretórios privados identificados por SHA-256
+  e passa a lista real de arquivos ao `LaunchInvocationPreparer`. O caminho
+  `java.library.path` inclui os diretórios-pai de cada biblioteca (não presume
+  busca recursiva). Classificadores desktop x86/x86_64 são recusados.
 - **Instalação de runtime não está ligada à interface:** a tela atual oferece
   varredura/diagnóstico local; não chama `RuntimeManager.installAsync`.
   A descoberta local não concede confiança persistente e o registro autoriza
