@@ -140,9 +140,6 @@ set(MOJO_JAWT_LIBRARY "${CMAKE_CURRENT_SOURCE_DIR}/../jniLibs/arm64-v8a/libjawt.
 if(NOT EXISTS "${MOJO_JAWT_LIBRARY}")
     message(FATAL_ERROR "The pinned MojoLauncher arm64-v8a libjawt.so is missing.")
 endif()
-add_library(jawt SHARED IMPORTED GLOBAL)
-set_target_properties(jawt PROPERTIES IMPORTED_LOCATION "${MOJO_JAWT_LIBRARY}")
-
 add_library(lwjgl64 SHARED
         ${MOJO_LWJGL_OPENAL_SRC}
         ${MOJO_LWJGL_OPENCL_SRC}
@@ -157,6 +154,9 @@ target_include_directories(lwjgl64 PRIVATE
         "${MOJO_LWJGL_NATIVE}/common/opengl"
         "${MOJO_LWJGL_NATIVE}/linux"
         "${mojo_lwjgl2_glfw_source_SOURCE_DIR}/platform_build/glfw-android")
+# libjawt.so is packaged once through jniLibs; link it by search path to
+# avoid declaring the same .so as both an imported CMake target and jniLibs input.
+target_link_directories(lwjgl64 PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../jniLibs/arm64-v8a")
 target_link_libraries(lwjgl64 PRIVATE glfw jawt m Threads::Threads)
 target_compile_options(lwjgl64 PRIVATE -O2 -Wall)
 set_property(TARGET lwjgl64 PROPERTY C_STANDARD 99)
