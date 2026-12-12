@@ -22,6 +22,7 @@ public final class GlfwGameSurfaceView extends SurfaceView implements SurfaceHol
 
     private final Listener listener;
     private boolean surfaceReady;
+    private boolean surfaceAnnounced;
     private boolean released;
 
     public GlfwGameSurfaceView(Context context, Listener listener) {
@@ -40,12 +41,18 @@ public final class GlfwGameSurfaceView extends SurfaceView implements SurfaceHol
         if (released || surface == null || !surface.isValid()) return;
         surfaceReady = true;
         requestFocus();
-        listener.onSurfaceAvailable(surface, getWidth(), getHeight());
+        announceSurfaceIfSized(surface);
     }
 
     @Override public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
         Surface surface = holder.getSurface();
-        if (!released && surfaceReady && surface != null && surface.isValid()) {
+        if (released || !surfaceReady || surface == null || !surface.isValid()) return;
+        if (!surfaceAnnounced) {
+            if (width > 0 && height > 0) {
+                surfaceAnnounced = true;
+                listener.onSurfaceAvailable(surface, width, height);
+            }
+        } else {
             listener.onSurfaceSizeChanged(surface, width, height);
         }
     }
@@ -53,7 +60,18 @@ public final class GlfwGameSurfaceView extends SurfaceView implements SurfaceHol
     @Override public void surfaceDestroyed(SurfaceHolder holder) {
         if (!surfaceReady) return;
         surfaceReady = false;
+        surfaceAnnounced = false;
         listener.onSurfaceDestroyed();
+    }
+
+    private void announceSurfaceIfSized(Surface surface) {
+        android.graphics.Rect frame = getHolder().getSurfaceFrame();
+        int width = frame == null ? getWidth() : frame.width();
+        int height = frame == null ? getHeight() : frame.height();
+        if (width > 0 && height > 0) {
+            surfaceAnnounced = true;
+            listener.onSurfaceAvailable(surface, width, height);
+        }
     }
 
     /** Removes callbacks when the game session is finished or cancelled. */
