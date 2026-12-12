@@ -8,7 +8,7 @@
 #include <limits.h>
 #include <sys/stat.h>
 #include <atomic>
-#include <cstdlib>
+#include <stdlib.h>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -153,7 +153,7 @@ Java_br_com_nexuslauncher_runtime_AndroidJvmLibraryProbe_nativeOpen(
 
     // Load the exact descriptor Java just hashed, not a second path lookup. On Android this
     // requires API 23+ (the app minSdk); host tests use /proc/self/fd for the same inode pinning.
-    // Loading still runs constructors and dependency constructors. Neither JNI entry point is called.
+    // Loading runs constructors and dependency constructors; this probe calls no JNI invocation function.
 #if defined(__ANDROID__)
     android_dlextinfo extinfo = {};
     extinfo.flags = ANDROID_DLEXT_USE_LIBRARY_FD;
