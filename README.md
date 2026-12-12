@@ -17,9 +17,13 @@ Launcher nativo para Android ARM64, em desenvolvimento, com foco em preparar e f
 
 ### Runtime Java Android ARM64
 
-O projeto contém verificadores, inventário de dependências, pré-voos e componentes experimentais de preparação de pacotes. Os pacotes oficiais MojoLauncher Java 17 e Java 21 estão preservados em `third_party/mojolauncher-runtimes/`; sua presença no repositório não significa que estejam instalados ou registrados pelo launcher.
+Os pares oficiais MojoLauncher ARM64 de Java 17, Java 21 e Java 25 estão preservados em `third_party/mojolauncher-runtimes/java17/`, `java21/` e `java25/`. Cada runtime usa dois arquivos: `universal.tar.xz` e `bin-arm64.tar.xz`, além do manifesto de assinaturas `version`. Os pares Java 17 e 21 já existentes eram byte a byte iguais aos recebidos no ZIP; os dois binários Java 25 foram importados para `main` depois de conferir SHA-256, assinatura RSA/SHA-256 com o certificado MojoLauncher fixado, integridade XZ e estrutura ARM64.
 
-Há código para analisar e preparar pares TAR.XZ/TAR de runtime com limites de segurança. Esse staging não equivale a uma instalação autorizada: autenticação do pacote, promoção final, registro e integração com o fluxo de execução ainda precisam ser concluídos e testados em conjunto. A verificação de metadados Java 25 documentada em `JAVA25-RUNTIME-VERIFICATION.md` permanece experimental e não habilita instalação.
+O verificador `MojoRuntimePackageVerifier` aceita os manifestos fixados de Java 17, 21 e 25. O instalador experimental `MojoVerifiedPairRuntimeInstaller` também aceita as três versões e usa staging TAR.XZ/TAR limitado, caminhos confinados, rejeição de arquivos especiais, resolução adiada de links simbólicos como cópias regulares, validação do layout e promoção por rename no mesmo diretório. Os testes cobrem referências futuras, cadeias, ciclos, links ausentes e colisões.
+
+**Limites importantes:** esse instalador experimental recebe os quatro arquivos já disponíveis localmente; não faz download nem está ligado ao `RuntimeManager`, à interface ou ao botão Jogar. O resultado não é registrado como selecionável e permanece `launchable=false`. A existência dos pacotes e a validação de cabeçalhos ELF não comprovam que a JVM carregue no Android. A inicialização real ainda exige integração e teste em dispositivo ARM64.
+
+O pacote Java 8 não faz parte destes arquivos Mojo Java 17/21/25; o projeto mantém um fluxo separado para Java 8.
 
 ### Execução da JVM e Minecraft
 
