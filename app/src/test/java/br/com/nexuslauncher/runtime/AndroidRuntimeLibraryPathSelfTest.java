@@ -8,10 +8,10 @@ public final class AndroidRuntimeLibraryPathSelfTest {
     private AndroidRuntimeLibraryPathSelfTest() { }
 
     public static void main(String[] args) throws Exception {
-        File root = File.createTempFile("nexus-ldpath", "test");
+        final File root = File.createTempFile("nexus-ldpath", "test");
         if (!root.delete() || !root.mkdir()) throw new IOException("Could not create fixture root");
-        File home = new File(root, "runtime");
-        File app = new File(root, "app-lib");
+        final File home = new File(root, "runtime");
+        final File app = new File(root, "app-lib");
         mkdir(new File(home, "lib/server"));
         mkdir(new File(home, "lib/aarch64"));
         mkdir(app);
