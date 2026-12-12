@@ -52,6 +52,7 @@ import br.com.nexuslauncher.game.runtime.RuntimeManager;
 import br.com.nexuslauncher.game.runtime.RuntimeRegistry;
 import br.com.nexuslauncher.game.launch.LaunchFlowController;
 import br.com.nexuslauncher.game.launch.JavaVersionOutput;
+import br.com.nexuslauncher.runtime.AndroidJliLaunchService;
 import br.com.nexuslauncher.runtime.JliJavaVersionCheck;
 import br.com.nexuslauncher.runtime.JliRuntimeTerminator;
 import br.com.nexuslauncher.graphics.GameWindowSurface;
@@ -2530,6 +2531,14 @@ public final class LauncherActivity extends Activity {
                             // Do not place a modal over the game Surface; the game window owns the screen.
                             if ("dispatch".equals(stage)) {
                                 mainHandler.post(() -> toast("Preparando GLFW e a JVM…"));
+                            }
+                        }
+
+                        @Override public void onInputReady(AndroidJliLaunchService.InputSender sender) {
+                            GlfwGameSurfaceView active = gameSurfaceView;
+                            if (active != null && launchInProgress) {
+                                active.setTouchEventSink(sender::sendTouch);
+                                toast("Toques ativados: toque e arraste para clicar/mover.");
                             }
                         }
 
