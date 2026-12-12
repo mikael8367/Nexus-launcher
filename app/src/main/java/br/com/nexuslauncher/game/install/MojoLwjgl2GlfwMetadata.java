@@ -32,16 +32,21 @@ public final class MojoLwjgl2GlfwMetadata {
             JSONArray replacement = new JSONArray();
             boolean foundLwjgl = false;
             boolean foundPlatform = false;
+            boolean changed = false;
             for (int i = 0; i < source.length(); i++) {
                 JSONObject original = source.optJSONObject(i);
                 if (original == null) throw new IOException("Malformed Minecraft library metadata");
                 String coordinate = original.optString("name", "");
-                if (MojoLwjgl2GlfwCatalog.isSkippedCoordinate(coordinate)) continue;
+                if (MojoLwjgl2GlfwCatalog.isSkippedCoordinate(coordinate)) {
+                    changed = true;
+                    continue;
+                }
                 String mapped = MojoLwjgl2GlfwCatalog.replacementCoordinate(coordinate);
                 if (mapped == null) {
                     replacement.put(original);
                     continue;
                 }
+                changed = true;
                 String artifact = coordinate.split(":", -1)[1];
                 JSONObject item = new JSONObject(original.toString());
                 item.put("name", mapped);
@@ -63,7 +68,7 @@ public final class MojoLwjgl2GlfwMetadata {
                     JSONObject natives = new JSONObject();
                     natives.put("linux", MojoLwjgl2GlfwCatalog.NATIVE_CLASSIFIER);
                     item.put("natives", natives);
-                    JSONObject excludes = new JSONArray().put("META-INF/");
+                    JSONArray excludes = new JSONArray().put("META-INF/");
                     JSONObject extract = new JSONObject();
                     extract.put("exclude", excludes);
                     item.put("extract", extract);
@@ -74,6 +79,7 @@ public final class MojoLwjgl2GlfwMetadata {
             if (foundLwjgl != foundPlatform) {
                 throw new IOException("LWJGL 2 metadata is incomplete: both the Java artifact and Android ARM64 platform artifact are required.");
             }
+            if (!changed) return official;
             copy.put("libraries", replacement);
             return copy;
         } catch (JSONException error) {
