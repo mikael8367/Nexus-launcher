@@ -95,3 +95,11 @@ if(NOT TARGET glfw OR NOT TARGET mojoexec)
 endif()
 
 target_compile_options(glfw PRIVATE -Wno-nullability-completeness)
+
+# MojoLauncher AWT compatibility shims for Android OpenJDK. These are deliberately
+# headless no-op JNI stubs, not a graphical AWT implementation.
+set(MOJO_AWT_SHIMS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/mojolauncher/awt_xawt")
+add_library(awt_headless SHARED "${MOJO_AWT_SHIMS}/dummy.c")
+add_library(awt_xawt SHARED "${MOJO_AWT_SHIMS}/xawt_fake.c")
+target_link_libraries(awt_xawt PRIVATE awt_headless)
+target_compile_options(awt_xawt PRIVATE -Wno-unused-parameter)
