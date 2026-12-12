@@ -151,6 +151,8 @@ public final class AL {
 set(MOJO_LWJGL_CL_JNI_STUB "${CMAKE_CURRENT_BINARY_DIR}/mojo-lwjgl2-jni-src/org/lwjgl/opencl/CL.java")
 set(MOJO_LWJGL_OPENCL_CALLBACK_JNI_STUB "${CMAKE_CURRENT_BINARY_DIR}/mojo-lwjgl2-jni-src/org/lwjgl/opencl/CallbackUtil.java")
 set(MOJO_LWJGL_AWT_SURFACE_JNI_STUB "${CMAKE_CURRENT_BINARY_DIR}/mojo-lwjgl2-jni-src/org/lwjgl/opengl/AWTSurfaceLock.java")
+set(MOJO_LWJGL_GL_CONTEXT_JNI_STUB "${CMAKE_CURRENT_BINARY_DIR}/mojo-lwjgl2-jni-src/org/lwjgl/opengl/GLContext.java")
+set(MOJO_LWJGL_OPENGL_CALLBACK_JNI_STUB "${CMAKE_CURRENT_BINARY_DIR}/mojo-lwjgl2-jni-src/org/lwjgl/opengl/CallbackUtil.java")
 file(MAKE_DIRECTORY
         "${CMAKE_CURRENT_BINARY_DIR}/mojo-lwjgl2-jni-src/org/lwjgl/opencl"
         "${CMAKE_CURRENT_BINARY_DIR}/mojo-lwjgl2-jni-src/org/lwjgl/opengl")
@@ -192,11 +194,32 @@ final class AWTSurfaceLock {
     private static native void nUnlock(ByteBuffer handle);
 }
 ]=])
+file(WRITE "${MOJO_LWJGL_GL_CONTEXT_JNI_STUB}" [=[
+package org.lwjgl.opengl;
+public final class GLContext {
+    private static native long ngetFunctionAddress(long functionName);
+    private static native void nLoadOpenGLLibrary();
+    private static native void nUnloadOpenGLLibrary();
+    static native void resetNativeStubs(Class clazz);
+}
+]=])
+file(WRITE "${MOJO_LWJGL_OPENGL_CALLBACK_JNI_STUB}" [=[
+package org.lwjgl.opengl;
+final class CallbackUtil {
+    private static native long ncreateGlobalRef(Object obj);
+    private static native void deleteGlobalRef(long globalRef);
+    static native long getDebugOutputCallbackARB();
+    static native long getDebugOutputCallbackAMD();
+    static native long getDebugCallbackKHR();
+}
+]=])
 add_custom_command(
         OUTPUT "${MOJO_LWJGL_DEFAULT_HEADER}" "${MOJO_LWJGL_BUFFER_HEADER}" "${MOJO_LWJGL_OPENAL_HEADER}"
                 "${MOJO_LWJGL_JNI_HEADERS}/org_lwjgl_opencl_CL.h"
                 "${MOJO_LWJGL_JNI_HEADERS}/org_lwjgl_opencl_CallbackUtil.h"
                 "${MOJO_LWJGL_JNI_HEADERS}/org_lwjgl_opengl_AWTSurfaceLock.h"
+                "${MOJO_LWJGL_JNI_HEADERS}/org_lwjgl_opengl_GLContext.h"
+                "${MOJO_LWJGL_JNI_HEADERS}/org_lwjgl_opengl_CallbackUtil.h"
         COMMAND "${CMAKE_COMMAND}" -E make_directory "${MOJO_LWJGL_JNI_HEADERS}" "${MOJO_LWJGL_JAVA_CLASSES}"
         COMMAND "${MOJO_HOST_JAVAC}"
                 -encoding UTF-8
@@ -209,6 +232,8 @@ add_custom_command(
                 "${MOJO_LWJGL_CL_JNI_STUB}"
                 "${MOJO_LWJGL_OPENCL_CALLBACK_JNI_STUB}"
                 "${MOJO_LWJGL_AWT_SURFACE_JNI_STUB}"
+                "${MOJO_LWJGL_GL_CONTEXT_JNI_STUB}"
+                "${MOJO_LWJGL_OPENGL_CALLBACK_JNI_STUB}"
         DEPENDS
                 "${mojo_lwjgl2_glfw_source_SOURCE_DIR}/src/java/org/lwjgl/DefaultSysImplementation.java"
                 "${mojo_lwjgl2_glfw_source_SOURCE_DIR}/src/java/org/lwjgl/BufferUtils.java"
@@ -218,13 +243,17 @@ add_custom_command(
                 "${MOJO_LWJGL_CL_JNI_STUB}"
                 "${MOJO_LWJGL_OPENCL_CALLBACK_JNI_STUB}"
                 "${MOJO_LWJGL_AWT_SURFACE_JNI_STUB}"
+                "${MOJO_LWJGL_GL_CONTEXT_JNI_STUB}"
+                "${MOJO_LWJGL_OPENGL_CALLBACK_JNI_STUB}"
         COMMENT "Generating LWJGL 2 JNI headers with javac -h"
         VERBATIM)
 add_custom_target(mojo_lwjgl2_jni_headers
         DEPENDS "${MOJO_LWJGL_DEFAULT_HEADER}" "${MOJO_LWJGL_BUFFER_HEADER}" "${MOJO_LWJGL_OPENAL_HEADER}"
                 "${MOJO_LWJGL_JNI_HEADERS}/org_lwjgl_opencl_CL.h"
                 "${MOJO_LWJGL_JNI_HEADERS}/org_lwjgl_opencl_CallbackUtil.h"
-                "${MOJO_LWJGL_JNI_HEADERS}/org_lwjgl_opengl_AWTSurfaceLock.h")
+                "${MOJO_LWJGL_JNI_HEADERS}/org_lwjgl_opengl_AWTSurfaceLock.h"
+                "${MOJO_LWJGL_JNI_HEADERS}/org_lwjgl_opengl_GLContext.h"
+                "${MOJO_LWJGL_JNI_HEADERS}/org_lwjgl_opengl_CallbackUtil.h")
 
 # Android NDK supplies JNI headers through its sysroot. FindJNI is intentionally
 # not used: it searches for a desktop JDK/AWT and fails for Android cross builds.
