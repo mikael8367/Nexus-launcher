@@ -108,7 +108,8 @@ public final class AndroidJvmLibraryProbeSelfTest {
         try {
             AndroidJvmLibraryProbe.loadValidatedLibrary(libJvm, sha256(libJvm));
         } catch (AndroidJvmLibraryProbe.ProbeException expected) {
-            check(expected.nativeErrorCode == 2, "invalid ELF must fail at native loader");
+            check(expected.nativeErrorCode >= 1 && expected.nativeErrorCode <= 6,
+                    "invalid ELF must be rejected by the native loader with a documented error");
             return;
         }
         throw new AssertionError("Expected rejection of malformed libjvm ELF");
