@@ -31,8 +31,10 @@ public class GLFW {
     public static final int GLFW_HOVERED = 0x0002000B;
 
     static {
+        // Load the JNI library when this Android bridge class is first referenced, but do not
+        // initialize native GLFW here. The host must install every Java callback first; otherwise
+        // GLFW.initialize() may synchronously call receiveInit()/other callbacks while they are null.
         System.loadLibrary("glfw");
-        GLFW.initialize();
     }
 
     public static void setGamepadEnableHandler(GamepadEnableHandler handler) {
@@ -58,12 +60,12 @@ public class GLFW {
 
     @SuppressWarnings("unused") // Used from native
     private static void receiveGrabState(boolean isGrabbing) {
-        mGrabListener.onGrabState(isGrabbing);
+        if (mGrabListener != null) mGrabListener.onGrabState(isGrabbing);
     }
 
     @SuppressWarnings("unused") // Used from native
     private static void receiveCursorPos(double x, double y) {
-        mPositionCallback.receive(x, y);
+        if (mPositionCallback != null) mPositionCallback.receive(x, y);
     }
 
     @SuppressWarnings("unused") // Used from native
@@ -80,17 +82,17 @@ public class GLFW {
 
     @SuppressWarnings("unused") // Used from native
     private static void useCursor(GLFWCursor glfwCursor) {
-        mCursorCallback.onCursorUse(glfwCursor);
+        if (mCursorCallback != null) mCursorCallback.onCursorUse(glfwCursor);
     }
 
     @SuppressWarnings("unused") // Used from native
     private static String getClipboardString() {
-        return mClipboardImpl.getClipboardString();
+        return mClipboardImpl == null ? "" : mClipboardImpl.getClipboardString();
     }
 
     @SuppressWarnings("unused") // Used from native
     private static void setClipboardString(String str) {
-        mClipboardImpl.setClipboardString(str);
+        if (mClipboardImpl != null) mClipboardImpl.setClipboardString(str);
     }
 
     @SuppressWarnings("unused") // Used from native
@@ -108,7 +110,7 @@ public class GLFW {
 
     @SuppressWarnings("unused") // Used from native
     public static void receiveInit() {
-        onInitCallback.run();
+        if (onInitCallback != null) onInitCallback.run();
     }
 
     public static native void initialize();
