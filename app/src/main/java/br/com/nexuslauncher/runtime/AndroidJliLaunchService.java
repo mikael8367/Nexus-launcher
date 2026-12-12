@@ -15,6 +15,9 @@ import android.os.Looper;
 import android.os.Message;
 import android.os.Messenger;
 import android.os.RemoteException;
+import android.view.Surface;
+
+import br.com.nexuslauncher.graphics.AndroidGlfwRuntime;
 
 import br.com.nexuslauncher.game.runtime.RuntimeDependencyManifest;
 import br.com.nexuslauncher.game.runtime.RuntimeRegistry;
@@ -40,6 +43,9 @@ public final class AndroidJliLaunchService extends Service {
     private static final String KEY_DIGEST = "digest";
     private static final String KEY_LIBJVM = "libjvm";
     private static final String KEY_JVM_DIGEST = "jvm_digest";
+    private static final String KEY_GAME_SURFACE = "game_surface";
+    private static final String KEY_SURFACE_WIDTH = "surface_width";
+    private static final String KEY_SURFACE_HEIGHT = "surface_height";
     private static final String KEY_ARGV = "argv";
     private static final String KEY_EXPLICIT_OPT_IN = "explicit_opt_in";
     private static final long CONNECTION_TIMEOUT_MILLIS = 30000L;
@@ -63,8 +69,22 @@ public final class AndroidJliLaunchService extends Service {
             int requiredJavaMajor, String independentlyTrustedLibJliSha256, String[] argv,
             RuntimeDependencyManifest manifest, boolean allowRiskOfProcessExit,
             Executor callbackExecutor, Callback callback) throws IOException {
+        launch(context, registry, runtimeId, requiredJavaMajor, independentlyTrustedLibJliSha256,
+                argv, manifest, null, 0, 0, allowRiskOfProcessExit, callbackExecutor, callback);
+    }
+
+    /** Renderer-capable request. A valid Android Surface is mandatory for a game handoff. */
+    public static void launch(Context context, RuntimeRegistry registry, String runtimeId,
+            int requiredJavaMajor, String independentlyTrustedLibJliSha256, String[] argv,
+            RuntimeDependencyManifest manifest, Surface gameSurface, int surfaceWidth, int surfaceHeight,
+            boolean allowRiskOfProcessExit, Executor callbackExecutor, Callback callback) throws IOException {
         if (context == null || registry == null || callbackExecutor == null || callback == null) {
             throw new IllegalArgumentException("Context, registry e callback são obrigatórios.");
+        }
+        if (gameSurface == null || !gameSurface.isValid()
+                || surfaceWidth <= 0 || surfaceHeight <= 0
+                || surfaceWidth > 16384 || surfaceHeight > 16384) {
+            throw new IOException("A inicialização do Minecraft exige uma Surface Android válida.");
         }
         if (!allowRiskOfProcessExit) throw new IOException("JLI_Launch está desativado por padrão.");
         if (Looper.myLooper() == Looper.getMainLooper()) {
@@ -93,7 +113,8 @@ public final class AndroidJliLaunchService extends Service {
         // Prepare all parcel/callback state before binding, so setup failures cannot leak a bound
         // service. The connection serializes bind completion against onServiceConnected().
         connection.setRequest(home, request.libJli, request.digest,
-                request.libJvm, request.libJvmDigest, request.argv);
+                request.libJvm, request.libJvmDigest, request.argv,
+                gameSurface, surfaceWidth, surfaceHeight);
         Intent intent = new Intent(appContext, AndroidJliLaunchService.class);
         final boolean bound;
         try {
@@ -150,7 +171,12 @@ public final class AndroidJliLaunchService extends Service {
                 return;
             }
             ArrayList<String> values = data.getStringArrayList(KEY_ARGV);
-            if (values == null || values.isEmpty() || !java.getPath().equals(values.get(0))) {
+            Surface gameSurface = data.getParcelable(KEY_GAME_SURFACE);
+            int surfaceWidth = data.getInt(KEY_SURFACE_WIDTH, 0);
+            int surfaceHeight = data.getInt(KEY_SURFACE_HEIGHT, 0);
+            if (values == null || values.isEmpty() || !java.getPath().equals(values.get(0))
+                    || gameSurface == null || !gameSurface.isValid()
+                    || surfaceWidth <= 0 || surfaceHeight <= 0) {
                 sendResult(reply, -1, true); stopSelf(); return;
             }
             String[] argv = values.toArray(new String[values.size()]);
@@ -172,6 +198,7 @@ public final class AndroidJliLaunchService extends Service {
             // last lines in its final diagnostics. Capture is stopped in all paths.
             JliOutputCapture.clearTail();
             JliOutputCapture.start(new File(getFilesDir(), "jli-launch-output.log"));
+            AndroidGlfwRuntime.prepare(this, gameSurface, surfaceWidth, surfaceHeight);
             boolean openAlLoaded = OpenALRuntime.load();
             boolean openAlDeviceReady = openAlLoaded
                     && OpenALRuntime.probeDevice(new File(getApplicationInfo().nativeLibraryDir));
@@ -182,6 +209,7 @@ public final class AndroidJliLaunchService extends Service {
             try {
                 result = JliLaunchBridge.launch(jli, data.getString(KEY_DIGEST), argv);
             } finally {
+                AndroidGlfwRuntime.surfaceDestroyed();
                 JliOutputCapture.stop();
             }
             sendResult(reply, result, false);
@@ -253,6 +281,9 @@ public final class AndroidJliLaunchService extends Service {
         private File libJvm;
         private String libJvmDigest;
         private String[] argv;
+        private Surface gameSurface;
+        private int surfaceWidth;
+        private int surfaceHeight;
 
         RequestConnection(Context context, Executor callbackExecutor, Callback callback) {
             this.context = context; this.callbackExecutor = callbackExecutor; this.callback = callback;
@@ -268,10 +299,12 @@ public final class AndroidJliLaunchService extends Service {
             return true;
         }
         synchronized void setRequest(File runtimeHome, File runtimeLibJli, String trustedDigest,
-                File runtimeLibJvm, String trustedJvmDigest, String[] arguments) {
+                File runtimeLibJvm, String trustedJvmDigest, String[] arguments,
+                Surface rendererSurface, int width, int height) {
             home = runtimeHome; libJli = runtimeLibJli; digest = trustedDigest;
             libJvm = runtimeLibJvm; libJvmDigest = trustedJvmDigest;
             argv = Arrays.copyOf(arguments, arguments.length);
+            gameSurface = rendererSurface; surfaceWidth = width; surfaceHeight = height;
             response = new Messenger(new Handler(Looper.getMainLooper()) {
                 @Override public void handleMessage(Message message) {
                     if (message.what == MSG_RESULT) {
@@ -318,7 +351,7 @@ public final class AndroidJliLaunchService extends Service {
             finish(null, new IOException("O serviço JLI não forneceu uma conexão."));
         }
         private void sendRequest() {
-            if (home == null || libJli == null || libJvm == null
+            if (home == null || libJli == null || libJvm == null || gameSurface == null
                     || remote == null || completed.get()) return;
             Message message = Message.obtain(null, MSG_LAUNCH);
             message.replyTo = response;
@@ -328,6 +361,9 @@ public final class AndroidJliLaunchService extends Service {
             data.putString(KEY_DIGEST, digest);
             data.putString(KEY_LIBJVM, libJvm.getPath());
             data.putString(KEY_JVM_DIGEST, libJvmDigest);
+            data.putParcelable(KEY_GAME_SURFACE, gameSurface);
+            data.putInt(KEY_SURFACE_WIDTH, surfaceWidth);
+            data.putInt(KEY_SURFACE_HEIGHT, surfaceHeight);
             data.putStringArrayList(KEY_ARGV, new ArrayList<String>(Arrays.asList(argv)));
             data.putBoolean(KEY_EXPLICIT_OPT_IN, true);
             message.setData(data);
@@ -337,6 +373,7 @@ public final class AndroidJliLaunchService extends Service {
             }
             home = null;
             libJvm = null;
+            gameSurface = null;
         }
         @Override public void onServiceDisconnected(ComponentName name) {
             finish(null, new IOException("O processo JLI terminou sem retornar um resultado."));
