@@ -193,7 +193,7 @@ Java_br_com_nexuslauncher_runtime_JliLaunchBridge_nativeLaunch(
 
         // JLI_Launch may call exit() or terminate its process. Production calls are accepted only
         // by the dedicated Android service process. Keep libjli mapped until that process exits.
-        const jint result = launch(static_cast<jint>(argv.size()), argv.data(), 0, nullptr, 0,
+        const jint result = launch(static_cast<jint>(storage.size()), argv.data(), 0, nullptr, 0,
                 nullptr, "", "", "java", "java", JNI_TRUE, JNI_FALSE, JNI_FALSE, 0);
         (void) library;  // Intentionally retained: unloading libjli after a return is unsafe.
         return static_cast<jlong>(result);
