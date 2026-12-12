@@ -2,6 +2,7 @@ package br.com.nexuslauncher.game.launch;
 
 import br.com.nexuslauncher.runtime.VersionRequirements;
 import br.com.nexuslauncher.game.install.MojoLwjgl2GlfwCatalog;
+import br.com.nexuslauncher.game.install.MojoLwjgl2GlfwMetadata;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
