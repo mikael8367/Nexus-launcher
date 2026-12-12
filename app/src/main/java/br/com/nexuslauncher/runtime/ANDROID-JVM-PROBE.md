@@ -1,10 +1,10 @@
-# Ponte JNI: inspeção limitada de `libjvm`
+# Ponte JNI: validação e carregamento de `libjvm` no processo JLI
 
 ## O que foi implementado
 
-`AndroidJvmLibraryProbe` é uma ponte JNI do app (ART) para carregar **somente** um `libjvm.so` cujo SHA-256 confere com um digest fornecido explicitamente pelo chamador. O digest precisa vir de uma fonte independente e confiável; comparar um arquivo com um hash calculado do próprio arquivo não autentica sua origem. O chamador deve manter o artefato em armazenamento privado do app, sem alterá-lo durante a inspeção. `dlopen` executa os construtores ELF, por isso essa validação de confiança é uma precondição de segurança, não uma recomendação opcional.
+`AndroidJvmLibraryProbe` é usada pelo serviço `:jli_runtime` para carregar **somente** o `libjvm.so` selecionado pelo gate e cujo SHA-256 confere com o digest recebido do processo principal. O digest precisa vir de uma fonte independente e confiável; comparar um arquivo com um hash calculado do próprio arquivo não autentica sua origem. O processo principal mantém o runtime em armazenamento privado do app e o serviço revalida o hash antes de carregar; o arquivo não deve ser alterado durante a inicialização. `dlopen` executa os construtores ELF, por isso essa validação de confiança é uma precondição de segurança, não uma recomendação opcional.
 
-Depois da conferência do digest, a bridge usa `dlopen(RTLD_NOW | RTLD_LOCAL)` e verifica a presença dos símbolos `JNI_CreateJavaVM` e `JNI_GetDefaultJavaVMInitArgs`. A sessão de inspeção fica carregada até `ProbeSession.close()`. Erros são códigos/mensagens genéricos: não se registram caminhos, argumentos, tokens nem `dlerror()`.
+Depois da conferência do digest, a bridge usa `dlopen(RTLD_NOW | RTLD_LOCAL)` e verifica a presença dos símbolos `JNI_CreateJavaVM` e `JNI_GetDefaultJavaVMInitArgs`. No fluxo do launcher, a sessão fica retida no processo do serviço durante toda a chamada a `JLI_Launch`; não é fechada logo após o retorno porque o ciclo de vida da VM e de suas threads pertence ao JLI. Erros são códigos/mensagens genéricos: não se registram caminhos, argumentos, tokens nem `dlerror()`.
 
 **A ponte não chama esses símbolos, não cria JVM, não chama `main`, não inicia threads e não está conectada ao botão Jogar.** O estado `JNI_SYMBOLS_PRESENT_NO_VM_CREATED_MAIN_NOT_CALLED` significa somente que o carregador conseguiu abrir a biblioteca e os dois nomes de símbolo existem. Não prova que a VM iniciaria, que é compatível com Bionic/Android, que suas dependências estão completas ou que Minecraft funciona.
 
