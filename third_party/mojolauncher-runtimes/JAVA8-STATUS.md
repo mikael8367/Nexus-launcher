@@ -1,48 +1,25 @@
 # Status do runtime Java 8 ARM64
 
-Estado em dezembro de 2026. Este documento registra o que existe e o que falta,
-sem promessas.
+## Pacote e procedência
 
-## O que existe hoje
+- Fonte do workflow: asset oficial `jre8-pojav.zip` da release `rolling` do repositório `MojoLauncher/android-openjdk-build-multiarch`.
+- Asset ID fixado: `666933890`.
+- SHA-256 do ZIP original fixado no script: `a97cf40dc2eb1e642c3b5188260d7c42908a8f603556cc52492bf29d03eab6b3`.
+- O workflow verifica esse SHA-256 antes de extrair os dois pacotes, combinar seus conteúdos e gerar o ZIP instalável pelo Nexus.
+- Saída esperada: `java8/java8-arm64-android.zip`, acompanhada de `.sha256` e `.json`.
 
-- Cadeia completa de instalação: VerifiedRuntimeInstaller (download HTTPS de ZIP
-  OpenJDK-style ARM64 com SHA-256 fixado, extração segura, validação de layout
-  release/bin/java/libjvm.so, chmod de executáveis, instalação atômica) e
-  RuntimeManager.installAsync, que registra o runtime verificado na sessão via
-  RuntimeRegistry.registerVerified — condição exigida para seleção e execução.
-- Fluxo na interface (aba Runtimes): "Instalar runtime (URL + SHA-256)" e
-  "Testar java -version (runtime verificado)" — despacha [bin/java, -version]
-  pelo processo isolado :jli_runtime e mostra a saída capturada.
-- Inspeção experimental de runtime Java 8 (Java8AndroidRuntimeInspector) e
-  manifestos de dependência com preflight.
+## O que é validado automaticamente
 
-## O que NÃO existe
+- A origem oficial é limitada ao asset e SHA-256 fixados.
+- O ZIP oficial contém `universal.tar.xz` e `bin-arm64.tar.xz`; os dois são extraídos com caminhos controlados.
+- A união dos TAR.XZ valida conflitos, links relativos, limites de arquivos e caminhos fora da raiz.
+- O resultado declara Java `1.8.0_512`, arquitetura `aarch64`, `bin/java`, `lib/rt.jar` ou `lib/rt.jar.pack`, `libjvm.so` e `libjli.so`.
+- Cabeçalhos ELF dos binários centrais são conferidos como ELF64 AArch64.
+- Testes host inspecionam o runtime real e também cobrem metadados incorretos, arquivos ausentes, cabeçalhos ELF inválidos, links e entradas malformadas.
 
-- Nenhum pacote Java 8 ARM64 publicado nas fontes confiáveis do projeto. A
-  distribuição MojoLauncher preservada em third_party/mojolauncher-runtimes
-  contém Java 17 e 21 (pares universal.tar.xz + bin-arm64.tar.xz, formato TAR.XZ,
-  assinados com o certificado do MojoLauncher) e NÃO inclui Java 8.
-- O instalador atual exige ZIP; os pacotes TAR.XZ preservados não são instaláveis
-  por esse caminho (o staging TAR.XZ existe como componente separado, sem
-  promoção para instalação registrada).
+## Limites
 
-## Como provisionar um Java 8 ARM64 (sem inventar confiança)
-
-1. Obter/buildar um OpenJDK 8 Android ARM64 (por exemplo a partir das
-   infraestruturas de build documentadas do MojoLauncher) empacotado como ZIP
-   contendo release, bin/java e lib/server/libjvm.so (ou layout equivalente).
-2. Publicar em HTTPS e calcular o SHA-256 do arquivo; essa origem e o digest
-   devem ser conferidos por quem instala (o campo da UI pede exatamente isso).
-3. Instalar pela aba Runtimes informando URL, SHA-256, ID (ex.: java8-arm64),
-   versão 8 e a raiz do runtime dentro do ZIP.
-4. Validar com "Testar java -version": a saída deve mostrar
-   openjdk/java version "1.8.x" capturada do processo isolado.
-
-## Validação no dispositivo (o que comprova o quê)
-
-- java -version com versão reportada comprova que a JVM 8 inicia neste
-  dispositivo via JLI. Não comprova renderização de Minecraft 1.12.2.
-- Para 1.12.2 (Java 8), o fluxo JOGAR reutiliza o mesmo pipeline: versão
-  instalada, runtime selecionado/validado, plano de invocação e despacho.
-  A renderização ainda depende da integração gráfica (GL4ES/LWJGL), fora do
-  escopo desta etapa.
+- A procedência é validada pelo SHA-256 fixado do ZIP oficial completo; o verificador de assinatura RSA Mojo usado para Java 17/21/25 não é aplicado a Java 8.
+- Os testes host não executam os binários ARM64.
+- A validação estrutural não comprova carregamento no Android, dependências nativas completas, funcionamento do JLI no aparelho, renderização GL4ES/LWJGL ou inicialização do Minecraft.
+- Não declarar o runtime como testado no dispositivo até instalar e executar `java -version` em um Android ARM64.

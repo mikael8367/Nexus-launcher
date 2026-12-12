@@ -8,6 +8,8 @@ readonly SOURCE_REPOSITORY="MojoLauncher/android-openjdk-build-multiarch"
 readonly BASE_URL="https://github.com/MojoLauncher/android-openjdk-build-multiarch/releases/download/rolling"
 
 OUT_DIR="${1:?Informe a pasta de saída}"
+shift
+if [ "$#" -eq 0 ]; then set -- 8 17 21 25; fi
 mkdir -p "$OUT_DIR"
 OUT_DIR="$(cd "$OUT_DIR" && pwd)"
 WORK="$(mktemp -d)"
@@ -255,9 +257,25 @@ EOF
   echo "Java $major ARM64 validado estruturalmente."
 }
 
-prepare_one 8  "a97cf40dc2eb1e642c3b5188260d7c42908a8f603556cc52492bf29d03eab6b3" 666933890
-prepare_one 17 "c0f1cf02a567b07ea1e3bba2114eec1657b6e51513c9af7958cae27e4f614440" 334025496
-prepare_one 21 "66f909c75319ba538b3181da15b6bf2ec3419f9628b9e9e0670a1bf2de5d7550" 305455633
-prepare_one 25 "2fcdc78670a728d10328da77660e9fc092f766e1e92d83ec242c27f0735f5c7e" 334025479
+for major in "$@"; do
+  case "$major" in
+    8)
+      prepare_one 8 "a97cf40dc2eb1e642c3b5188260d7c42908a8f603556cc52492bf29d03eab6b3" 666933890
+      ;;
+    17)
+      prepare_one 17 "c0f1cf02a567b07ea1e3bba2114eec1657b6e51513c9af7958cae27e4f614440" 334025496
+      ;;
+    21)
+      prepare_one 21 "66f909c75319ba538b3181da15b6bf2ec3419f9628b9e9e0670a1bf2de5d7550" 305455633
+      ;;
+    25)
+      prepare_one 25 "2fcdc78670a728d10328da77660e9fc092f766e1e92d83ec242c27f0735f5c7e" 334025479
+      ;;
+    *)
+      echo "Versão Java não suportada: $major" >&2
+      exit 2
+      ;;
+  esac
+done
 
-echo "Os quatro runtimes Java Android ARM64 foram empacotados."
+echo "Os runtimes Java ARM64 solicitados foram empacotados."

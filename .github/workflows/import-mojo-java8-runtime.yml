@@ -1,0 +1,90 @@
+name: Import official Mojo Java 8 ARM64 runtime
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - '.runtime-import-java8'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: import-mojo-java8-runtime
+  cancel-in-progress: false
+
+jobs:
+  import-java8:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Set up JDK 8 host tests
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '8'
+
+      - name: Download official Java 8 asset, verify published SHA-256, and assemble ARM64 ZIP
+        run: |
+          set -euo pipefail
+          output="${RUNNER_TEMP}/java8-runtime-output"
+          bash scripts/prepare-java-arm64-runtimes.sh "$output" 8
+
+          destination="third_party/mojolauncher-runtimes/java8"
+          mkdir -p "$destination"
+          for file in java8-arm64-android.zip java8-arm64-android.zip.sha256 java8-arm64-android.json; do
+            if [ -e "$destination/$file" ]; then
+              if ! cmp -s "$output/$file" "$destination/$file"; then
+                echo "Refusing to overwrite a different existing runtime asset: $destination/$file" >&2
+                exit 1
+              fi
+            else
+              install -m 0644 "$output/$file" "$destination/$file"
+            fi
+          done
+
+      - name: Run runtime package metadata and real Java 8 package host tests
+        run: sh scripts/test-runtime-package-metadata-host.sh
+
+      - name: Commit only the three Java 8 package files to main
+        run: |
+          set -euo pipefail
+          git add -- \
+            third_party/mojolauncher-runtimes/java8/java8-arm64-android.zip \
+            third_party/mojolauncher-runtimes/java8/java8-arm64-android.zip.sha256 \
+            third_party/mojolauncher-runtimes/java8/java8-arm64-android.json
+
+          expected="$(printf '%s\n' \
+            third_party/mojolauncher-runtimes/java8/java8-arm64-android.json \
+            third_party/mojolauncher-runtimes/java8/java8-arm64-android.zip \
+            third_party/mojolauncher-runtimes/java8/java8-arm64-android.zip.sha256 | sort)"
+          actual="$(git diff --cached --name-only | sed '/^$/d' | sort)"
+          if [ "$actual" != "$expected" ]; then
+            echo "Unexpected staged paths; refusing to commit:" >&2
+            printf '%s\n' "$actual" >&2
+            exit 1
+          fi
+
+          if ! git diff --cached --quiet; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "Add verified Java 8 ARM64 runtime package"
+            git push origin HEAD:main
+          else
+            echo "Java 8 runtime package is already present and identical."
+          fi
+
+      - name: Report imported Java 8 runtime checksums
+        run: |
+          set -euo pipefail
+          cat third_party/mojolauncher-runtimes/java8/java8-arm64-android.json
+          cat third_party/mojolauncher-runtimes/java8/java8-arm64-android.zip.sha256

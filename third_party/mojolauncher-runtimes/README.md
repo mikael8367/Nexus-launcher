@@ -19,3 +19,10 @@ O workflow conferiu os dois SHA-256, validou o fingerprint DER do certificado, v
 A presença dos arquivos não significa que estejam instalados no telefone nem que Minecraft tenha iniciado. `MojoVerifiedPairRuntimeInstaller` é experimental e não está conectado ao fluxo do launcher; nenhum pacote é executado durante a validação. São necessários testes em dispositivo Android ARM64 antes de declarar compatibilidade de JVM ou Minecraft.
 
 Os pacotes Java 17/21/25 foram compilados pelo projeto MojoLauncher. Java 8 é tratado separadamente pelo Nexus Launcher e não está incluído neste conjunto.
+
+
+## Java 8 ARM64
+
+O Java 8 será distribuído como ZIP autocontido em `java8/java8-arm64-android.zip`, criado a partir do asset oficial `jre8-pojav.zip` da release MojoLauncher. O workflow de importação confere o SHA-256 publicado do ZIP original antes de extrair e montar o runtime AArch64. O manifesto JSON registra asset ID, URL e SHA-256 de origem; o arquivo `.sha256` registra o ZIP autocontido produzido.
+
+A garantia de procedência usada aqui é o SHA-256 fixado do asset oficial completo. O verificador de assinatura RSA usado para Java 17/21/25 não é aplicado aos pacotes Java 8. A inspeção estrutural não comprova que a JVM carregue no Android nem que Minecraft inicialize; isso precisa ser testado em aparelho ARM64.

@@ -35,6 +35,33 @@ JAVA
     "$ROOT/app/src/main/java/br/com/nexuslauncher/game/runtime/VerifiedRuntimeInstaller.java" \
     "$ROOT/app/src/main/java/br/com/nexuslauncher/game/runtime/MojoRuntimePackageVerifier.java" \
     "$ROOT/app/src/test/java/br/com/nexuslauncher/game/runtime/MojoRuntimePackageVerifierSelfTest.java" \
-    "$ROOT/app/src/test/java/br/com/nexuslauncher/game/runtime/RuntimePackageMetadataSelectorSelfTest.java"
+    "$ROOT/app/src/test/java/br/com/nexuslauncher/game/runtime/RuntimePackageMetadataSelectorSelfTest.java" \
+    "$ROOT/app/src/test/java/br/com/nexuslauncher/game/runtime/Java8AndroidRuntimeInspectorSelfTest.java" \
+    "$ROOT/app/src/test/java/br/com/nexuslauncher/game/runtime/Java8RuntimePackageSelfTest.java"
 "$JAVA_HOME/bin/java" -cp "$CLASSES" br.com.nexuslauncher.game.runtime.RuntimePackageMetadataSelectorSelfTest
 "$JAVA_HOME/bin/java" -cp "$CLASSES" br.com.nexuslauncher.game.runtime.MojoRuntimePackageVerifierSelfTest "$ROOT"
+"$JAVA_HOME/bin/java" -cp "$CLASSES" br.com.nexuslauncher.game.runtime.Java8AndroidRuntimeInspectorSelfTest
+
+JAVA8_DIR="$ROOT/third_party/mojolauncher-runtimes/java8"
+JAVA8_ZIP="$JAVA8_DIR/java8-arm64-android.zip"
+if [ -f "$JAVA8_ZIP" ]; then
+    (
+        cd "$JAVA8_DIR"
+        sha256sum --check java8-arm64-android.zip.sha256
+        python3 - "java8-arm64-android.json" <<'PY'
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as source:
+    manifest = json.load(source)
+assert manifest["javaMajor"] == 8
+assert manifest["architecture"] == "aarch64"
+assert manifest["platform"] == "Android"
+assert manifest["runtimeArchive"] == "java8-arm64-android.zip"
+assert manifest["sourceAssetId"] == "666933890"
+assert manifest["sourceSha256"] == "a97cf40dc2eb1e642c3b5188260d7c42908a8f603556cc52492bf29d03eab6b3"
+PY
+    )
+    unzip -t "$JAVA8_ZIP" >/dev/null
+    unzip -q "$JAVA8_ZIP" -d "$BUILD_DIR/java8-real-runtime"
+    "$JAVA_HOME/bin/java" -cp "$CLASSES" br.com.nexuslauncher.game.runtime.Java8RuntimePackageSelfTest "$BUILD_DIR/java8-real-runtime"
+fi
+

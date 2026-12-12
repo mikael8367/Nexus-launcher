@@ -22,3 +22,10 @@ O `MojoVerifiedPairRuntimeInstaller` é uma transação experimental para arquiv
 - O resultado do staging não significa que a runtime esteja autorizada a executar; o resultado do instalador mantém `launchable=false`.
 - Validação de cabeçalhos ELF não comprova dependências completas, possibilidade de carregar a JVM no Android, áudio/gráficos ou início do Minecraft.
 - Os testes host usam fixtures sintéticos para caminhos e transações; eles não substituem a instalação e execução em um aparelho Android ARM64.
+
+
+## Runtime Java 8 ARM64
+
+Java 8 usa o asset oficial `jre8-pojav.zip`, que agrupa `universal.tar.xz`, `bin-arm64.tar.xz` e um arquivo `version` com o commit de origem. O script `prepare-java-arm64-runtimes.sh` baixa o ZIP, verifica o SHA-256 publicado e fixado para o asset oficial, extrai e valida os dois TAR.XZ e gera `java8-arm64-android.zip` com o layout autocontido consumido por `VerifiedRuntimeInstaller`. O SHA-256 da saída e os metadados da origem acompanham o ZIP.
+
+A confiança de origem usada pelo importador é o hash fixo do ZIP oficial completo; a assinatura RSA do manifesto Mojo não é validada no fluxo Java 8. A inspeção estrutural Java 8 é separada e deliberadamente não autoriza execução. Os testes host validam layout e rejeitam arquivos/ELFs inválidos, mas não carregam a JVM ARM64.
