@@ -376,6 +376,9 @@ public final class VanillaInstaller {
 
     private static JSONObject mavenArtifact(JSONObject library) throws IOException {
         String coordinate = library.optString("name", "");
+        // Mojo's LWJGL2 platform entry contains only an ARM64 native classifier. It is not
+        // a classpath JAR and must never fall back to Mojang's desktop Maven artifact.
+        if (MojoLwjgl2GlfwCatalog.isMojoPlatformCoordinate(coordinate)) return null;
         if (coordinate.length() == 0) return null;
         String[] parts = coordinate.split(":", -1);
         if (parts.length < 3 || parts.length > 4) return null;
