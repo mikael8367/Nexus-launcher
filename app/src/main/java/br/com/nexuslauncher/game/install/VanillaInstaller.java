@@ -283,8 +283,9 @@ public final class VanillaInstaller {
                         JSONObject nativeArtifact = classifierMap.optJSONObject(key);
                         if (nativeArtifact == null)
                             throw new IOException("Malformed Mojo LWJGL ARM64 native artifact");
-                        String nativePath = requiredString(nativeArtifact.optString("path", null),
-                                "Mojo LWJGL ARM64 native path");
+                        String nativePath = nativeArtifact.optString("path", "");
+                        if (nativePath.length() == 0)
+                            throw new IOException("Missing Mojo LWJGL ARM64 native path");
                         String nativeUrl = requiredUrl(nativeArtifact.optString("url", null),
                                 "Mojo LWJGL ARM64 native archive");
                         long nativeSize = requiredSize(nativeArtifact, "Mojo LWJGL ARM64 native archive");
