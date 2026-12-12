@@ -51,3 +51,27 @@ test -n "$HOST_LIBJVM" && test -s "$HOST_LIBJVM"
     br.com.nexuslauncher.runtime.AndroidJvmLibraryProbeSelfTest \
     "$HOST_LIBJVM" "$TMP/no-jvm/libjvm.so" "$TMP/invalid/libjvm.so" \
     "$TMP/two-jvm-symbols/libjvm.so"
+
+# Exercise JLI_Launch itself in a fresh native process, not inside the host JVM process.
+JLI_LIB=$(find "$JAVA_HOME" -type f -name libjli.so -print -quit)
+test -n "$JLI_LIB" && test -s "$JLI_LIB"
+mkdir -p "$TMP/real-jli-classes"
+cat > "$TMP/NexusRealJvmSmoke.java" <<'JAVA'
+public final class NexusRealJvmSmoke {
+    public static void main(String[] args) {
+        System.out.println("NEXUS_REAL_JLI_VM_STARTED");
+    }
+}
+JAVA
+"$JAVA_HOME/bin/javac" -source 7 -target 7 -d "$TMP/real-jli-classes" \
+    "$TMP/NexusRealJvmSmoke.java"
+"$CXX" -std=c++11 -Wall -Wextra -Werror \
+    -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux" \
+    "$ROOT/app/src/test/cpp/real_jli_host_launch.cpp" -ldl \
+    -o "$TMP/real_jli_host_launch"
+RUNTIME_SO_PATH=$(find "$JAVA_HOME" -type f -name '*.so' -printf '%h\n' | sort -u | paste -sd: -)
+test -n "$RUNTIME_SO_PATH"
+LD_LIBRARY_PATH="$RUNTIME_SO_PATH${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+    "$TMP/real_jli_host_launch" "$JLI_LIB" "$JAVA_HOME/bin/java" \
+    "$TMP/real-jli-classes" > "$TMP/real-jli.log" 2>&1
+grep -F "NEXUS_REAL_JLI_VM_STARTED" "$TMP/real-jli.log"
