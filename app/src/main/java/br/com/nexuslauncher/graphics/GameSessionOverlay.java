@@ -51,6 +51,7 @@ public final class GameSessionOverlay extends FrameLayout {
     private final View scrim;
     private final LinearLayout drawer;
     private final TextView gear;
+    private TextView forceCloseButton;
     private TextView resolutionLabel;
     private TextView logText;
     private ScrollView logScroll;
@@ -129,13 +130,13 @@ public final class GameSessionOverlay extends FrameLayout {
         LinearLayout content = new LinearLayout(context);
         content.setOrientation(LinearLayout.VERTICAL);
 
-        TextView force = button("Forçar encerramento", DANGER);
-        force.setOnClickListener(v -> {
-            force.setText("Encerrando jogo…");
-            force.setEnabled(false);
+        forceCloseButton = button("Forçar encerramento", DANGER);
+        forceCloseButton.setOnClickListener(v -> {
+            forceCloseButton.setText("Encerrando jogo…");
+            forceCloseButton.setEnabled(false);
             listener.onForceClose();
         });
-        content.addView(force, params(-1, dp(46), 0, 0, 0, 12));
+        content.addView(forceCloseButton, params(-1, dp(46), 0, 0, 0, 12));
 
         content.addView(label("RESOLUÇÃO", 12, MUTED, true), params(-1, dp(28), 0, 0, 0, 0));
         resolutionLabel = label("100%", 17, ACCENT, true);
@@ -267,6 +268,12 @@ public final class GameSessionOverlay extends FrameLayout {
         };
         if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) append.run();
         else post(append);
+    }
+
+    /** Re-enables force-close when a tap happened before the isolated process existed. */
+    public void setForceCloseAvailable(boolean available) {
+        forceCloseButton.setEnabled(available);
+        forceCloseButton.setText(available ? "Forçar encerramento" : "Encerrando jogo…");
     }
 
     public void setResolutionPercent(int percent) {
