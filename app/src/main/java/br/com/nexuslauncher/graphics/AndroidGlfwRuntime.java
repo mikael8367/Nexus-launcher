@@ -70,7 +70,7 @@ public final class AndroidGlfwRuntime {
             Os.setenv("allow_glsl_extension_directive_midshader", "true", true);
 
             // GL4ES provides the OpenGL compatibility layer; GLFW requests an OpenGL ES 2 context.
-            if (!MojoExec.prepareEgl(GL4ES_LIBRARY, false, true, 2)) {
+            if (!MojoExec.prepareEgl(gl4es.getAbsolutePath(), false, true, 2)) {
                 throw new IOException("MojoExec não conseguiu preparar o EGL/GL4ES.");
             }
             MojoExec.setDisplayParams(width, height, 60.0f);
