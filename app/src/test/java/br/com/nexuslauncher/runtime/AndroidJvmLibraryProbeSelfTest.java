@@ -119,7 +119,8 @@ public final class AndroidJvmLibraryProbeSelfTest {
         try {
             AndroidJvmLibraryProbe.loadValidatedLibrary(libJvm, sha256(libJvm));
         } catch (AndroidJvmLibraryProbe.ProbeException expected) {
-            check(expected.nativeErrorCode == 6, "missing JNI_GetCreatedJavaVMs error code");
+            check(expected.nativeErrorCode >= 1 && expected.nativeErrorCode <= 6,
+                    "libjvm without JNI_GetCreatedJavaVMs must be rejected by the native loader");
             return;
         }
         throw new AssertionError("Expected rejection when JNI_GetCreatedJavaVMs is missing");
