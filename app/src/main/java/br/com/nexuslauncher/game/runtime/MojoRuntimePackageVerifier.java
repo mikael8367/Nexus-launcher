@@ -16,7 +16,7 @@ import java.util.List;
 import java.util.regex.Pattern;
 
 /**
- * Read-only verifier for the two published MojoLauncher Java ARM64 archives. The caller supplies
+ * Read-only verifier for the published MojoLauncher Java 17/21/25 ARM64 archives. The caller supplies
  * the original upstream {@code version} manifest and the signer certificate from a source
  * independent of the package download. No archive is opened, extracted, installed or executed.
  *
@@ -39,11 +39,13 @@ public final class MojoRuntimePackageVerifier {
     public static final String PINNED_PUBLIC_KEY_SHA256 =
             "c376fb3a63dafecc24dbed737a2ab7457a5f81cf1d158798b55c0f2b824babfd";
 
-    // The exact original upstream version file has these five entries in this order. Only the
-    // universal and ARM64 entries are accepted as artifacts by this verifier.
-    private static final String[] VERSION_NAMES = {
+    // Original upstream manifest order. Java 25 omits the x86 entry in its pinned release.
+    private static final String[] VERSION_NAMES_JAVA17_21 = {
         "universal.tar.xz", "bin-x86.tar.xz", "bin-arm64.tar.xz",
         "bin-x86_64.tar.xz", "bin-arm.tar.xz"
+    };
+    private static final String[] VERSION_NAMES_JAVA25 = {
+        "universal.tar.xz", "bin-arm64.tar.xz", "bin-x86_64.tar.xz", "bin-arm.tar.xz"
     };
     private static final Pattern BASE64 = Pattern.compile("[A-Za-z0-9+/]+={0,2}");
     private static final String JAVA17_UNIVERSAL_SHA256 =
@@ -59,6 +61,12 @@ public final class MojoRuntimePackageVerifier {
             "6afaa5812aaf902f0a044df44fcd9a4dc6d6d38a3c81ec7edc1f0738b3b35148";
     private static final String JAVA21_VERSION_SHA256 =
             "2270c4dc5771ab0dcf2aea4bd3db90b6d10f026fbe040d8d00afb7f0cba767d9";
+    private static final String JAVA25_UNIVERSAL_SHA256 =
+            "b499d888d76a9c5d8fa16dad6515db3b3a706446c79d3bad5981f84cf09f3fab";
+    private static final String JAVA25_ARM64_SHA256 =
+            "d72f8a4a6d48b170ee26638aa3c31970518cbc2af809df1eed024c5882fb7e09";
+    private static final String JAVA25_VERSION_SHA256 =
+            "43a93bebe9f9e9edd7c12cd7650deabdbc002e5bf63d65eaa56e95d0b4fe0df3";
 
     private MojoRuntimePackageVerifier() { }
 
@@ -75,8 +83,8 @@ public final class MojoRuntimePackageVerifier {
     public static Verification verify(int javaMajor, InputStream originalVersionManifest,
             InputStream independentCertificateInput, InputStream universalInput,
             InputStream arm64Input) throws IOException {
-        if (javaMajor != 17 && javaMajor != 21) {
-            throw invalid("Somente as versões exatas Java 17 e 21 são aceitas.");
+        if (javaMajor != 17 && javaMajor != 21 && javaMajor != 25) {
+            throw invalid("Somente as versões exatas Java 17, 21 e 25 são aceitas.");
         }
         if (originalVersionManifest == null || independentCertificateInput == null
                 || universalInput == null || arm64Input == null) {
@@ -85,17 +93,19 @@ public final class MojoRuntimePackageVerifier {
 
         byte[] manifestBytes = readBounded(originalVersionManifest, MAX_VERSION_BYTES,
                 "Manifesto version excede o limite.");
-        String expectedManifest = javaMajor == 17 ? JAVA17_VERSION_SHA256 : JAVA21_VERSION_SHA256;
+        String expectedManifest = javaMajor == 17 ? JAVA17_VERSION_SHA256
+                : javaMajor == 21 ? JAVA21_VERSION_SHA256 : JAVA25_VERSION_SHA256;
         if (!expectedManifest.equals(hex(sha256(manifestBytes))))
             throw invalid("SHA-256 do manifesto não corresponde à versão fixada.");
-        List<VersionEntry> entries = parseOriginalVersion(manifestBytes);
+        List<VersionEntry> entries = parseOriginalVersion(manifestBytes, javaMajor);
         byte[] certificateBytes = readBounded(independentCertificateInput, MAX_CERTIFICATE_BYTES,
                 "Certificado excede o limite.");
         PublicKey key = readPinnedPublicKey(certificateBytes);
 
-        String universalExpected = javaMajor == 17
-                ? JAVA17_UNIVERSAL_SHA256 : JAVA21_UNIVERSAL_SHA256;
-        String arm64Expected = javaMajor == 17 ? JAVA17_ARM64_SHA256 : JAVA21_ARM64_SHA256;
+        String universalExpected = javaMajor == 17 ? JAVA17_UNIVERSAL_SHA256
+                : javaMajor == 21 ? JAVA21_UNIVERSAL_SHA256 : JAVA25_UNIVERSAL_SHA256;
+        String arm64Expected = javaMajor == 17 ? JAVA17_ARM64_SHA256
+                : javaMajor == 21 ? JAVA21_ARM64_SHA256 : JAVA25_ARM64_SHA256;
         VersionEntry universal = entryNamed(entries, "universal.tar.xz");
         VersionEntry arm64 = entryNamed(entries, "bin-arm64.tar.xz");
 
@@ -106,16 +116,17 @@ public final class MojoRuntimePackageVerifier {
         return new Verification(javaMajor, universalExpected, arm64Expected);
     }
 
-    private static List<VersionEntry> parseOriginalVersion(byte[] bytes) throws IOException {
+    private static List<VersionEntry> parseOriginalVersion(byte[] bytes, int javaMajor) throws IOException {
         if (bytes.length == 0) throw invalid("Manifesto version vazio.");
+        String[] expectedNames = javaMajor == 25 ? VERSION_NAMES_JAVA25 : VERSION_NAMES_JAVA17_21;
         String text = ascii(bytes, "Manifesto version deve ser ASCII.");
         if (!text.endsWith("\n")) throw invalid("Manifesto version original deve terminar com LF.");
         if (text.indexOf('\r') >= 0) throw invalid("Manifesto version não pode usar CR/CRLF.");
         String[] lines = text.split("\n", -1);
         int count = lines.length;
         if (count > 0 && lines[count - 1].length() == 0) count--;
-        if (count != VERSION_NAMES.length) {
-            throw invalid("Manifesto version não contém a lista original de cinco pacotes.");
+        if (count != expectedNames.length) {
+            throw invalid("Manifesto version não contém a lista original de pacotes da versão fixada.");
         }
         List<VersionEntry> parsed = new ArrayList<VersionEntry>(count);
         for (int i = 0; i < count; i++) {
@@ -125,7 +136,7 @@ public final class MojoRuntimePackageVerifier {
                 throw invalid("Linha de assinatura inválida no manifesto version.");
             }
             String name = line.substring(0, colon);
-            if (!VERSION_NAMES[i].equals(name)) {
+            if (!expectedNames[i].equals(name)) {
                 throw invalid("Nome, ordem ou versão de pacote não corresponde ao upstream fixado.");
             }
             String encoded = line.substring(colon + 1);
