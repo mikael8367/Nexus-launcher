@@ -5,6 +5,7 @@ import android.graphics.PixelFormat;
 import android.view.Surface;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
+import android.view.MotionEvent;
 
 /**
  * Full-screen game surface for the isolated Minecraft process.
@@ -21,6 +22,7 @@ public final class GlfwGameSurfaceView extends SurfaceView implements SurfaceHol
     }
 
     private final Listener listener;
+    private final GameTouchInput touchInput = new GameTouchInput();
     private boolean surfaceReady;
     private boolean surfaceAnnounced;
     private boolean released;
@@ -31,6 +33,7 @@ public final class GlfwGameSurfaceView extends SurfaceView implements SurfaceHol
         this.listener = listener;
         setFocusable(true);
         setFocusableInTouchMode(true);
+        setClickable(true);
         setKeepScreenOn(true);
         getHolder().setFormat(PixelFormat.RGBA_8888);
         getHolder().addCallback(this);
@@ -59,9 +62,66 @@ public final class GlfwGameSurfaceView extends SurfaceView implements SurfaceHol
 
     @Override public void surfaceDestroyed(SurfaceHolder holder) {
         if (!surfaceReady) return;
+        touchInput.cancel();
         surfaceReady = false;
         surfaceAnnounced = false;
         listener.onSurfaceDestroyed();
+    }
+
+    /** Connects the native input channel after GLFW is prepared in the game process. */
+    public void setTouchEventSink(GameTouchInput.Sink sink) {
+        touchInput.setSink(sink);
+    }
+
+    /**
+     * A finger acts as the primary mouse button: press, move while held, and release.
+     * This is basic touch input only; no virtual controls or button overlay is created.
+     */
+    @Override public boolean onTouchEvent(MotionEvent event) {
+        if (event == null) return false;
+        if (released || !surfaceReady) {
+            touchInput.cancel();
+            return false;
+        }
+
+        int action = event.getActionMasked();
+        int index = event.getActionIndex();
+        switch (action) {
+            case MotionEvent.ACTION_DOWN:
+                touchInput.onDown(event.getPointerId(index), event.getX(index), event.getY(index));
+                return true;
+            case MotionEvent.ACTION_POINTER_DOWN:
+                // Only the first finger is mapped until a multitouch layout is implemented.
+                return touchInput.isPressed();
+            case MotionEvent.ACTION_MOVE:
+                int pointerId = touchInput.getActivePointerId();
+                int pointerIndex = pointerId < 0 ? -1 : event.findPointerIndex(pointerId);
+                if (pointerIndex >= 0) {
+                    touchInput.onMove(pointerId, event.getX(pointerIndex), event.getY(pointerIndex));
+                } else if (pointerId >= 0) {
+                    touchInput.cancel();
+                }
+                return pointerId >= 0;
+            case MotionEvent.ACTION_POINTER_UP:
+                return touchInput.onPointerLost(event.getPointerId(index)) || touchInput.isPressed();
+            case MotionEvent.ACTION_UP:
+                int active = touchInput.getActivePointerId();
+                boolean handled = active >= 0
+                        && touchInput.onUp(event.getPointerId(index), event.getX(index), event.getY(index));
+                if (handled) performClick();
+                return handled;
+            case MotionEvent.ACTION_CANCEL:
+                boolean wasPressed = touchInput.isPressed();
+                touchInput.cancel();
+                return wasPressed;
+            default:
+                return touchInput.isPressed();
+        }
+    }
+
+    @Override public boolean performClick() {
+        super.performClick();
+        return true;
     }
 
     private void announceSurfaceIfSized(Surface surface) {
@@ -77,6 +137,8 @@ public final class GlfwGameSurfaceView extends SurfaceView implements SurfaceHol
     /** Removes callbacks when the game session is finished or cancelled. */
     public void release() {
         if (released) return;
+        touchInput.cancel();
+        touchInput.setSink(null);
         released = true;
         getHolder().removeCallback(this);
         setKeepScreenOn(false);
