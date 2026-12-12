@@ -58,6 +58,9 @@ public final class NativeLibraryArchiveSetInstaller {
         for (File archive : archives) {
             if (archive == null || !archive.isFile() || !archive.canRead())
                 throw new IOException("Native classifier archive is missing or unreadable.");
+            if (archive.length() <= 0
+                    || archive.length() > NativeLibraryArchiveExtractor.DEFAULT_MAX_ARCHIVE_BYTES)
+                throw new IOException("Native classifier archive exceeds the extraction size limit.");
             String archiveSha256 = sha256File(archive);
             File destination = new File(nativeRoot, "archive-" + archiveSha256.substring(0, 32));
             Map<String, EntryInfo> expected = inspectArchive(archive);
