@@ -33,7 +33,7 @@ int main(int argc, char** argv) {
     javaArgv.push_back(const_cast<char*>("NexusRealJvmSmoke"));
     javaArgv.push_back(nullptr);
     const jint result = launch(4, javaArgv.data(), 0, nullptr, 0, nullptr,
-            "", "", "java", "java", JNI_TRUE, JNI_FALSE, JNI_FALSE, 0);
+            "", "", "java", "java", JNI_FALSE, JNI_FALSE, JNI_FALSE, 0);
     (void) library;  // The JLI library stays loaded until this test process exits.
     return static_cast<int>(result);
 }
