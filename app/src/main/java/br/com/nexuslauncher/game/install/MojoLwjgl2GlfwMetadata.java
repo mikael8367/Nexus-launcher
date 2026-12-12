@@ -224,6 +224,9 @@ public final class MojoLwjgl2GlfwMetadata {
     }
 
     private static String sha1(File file) throws IOException {
+        if (file == null || !file.isFile() || file.length() <= 0
+                || file.length() > MAX_METADATA_BYTES)
+            throw new IOException("Official version metadata is invalid or too large");
         final MessageDigest digest;
         try {
             digest = MessageDigest.getInstance("SHA-1");
