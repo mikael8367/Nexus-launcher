@@ -169,15 +169,18 @@ public final class LaunchInvocationPreparer {
         if (parentId == null || parentId.length() == 0) result = copy(child);
         else {
             validId(parentId);
-            File parentFile = contained(root, new File(new File(root, parentId), parentId + ".json"), "parent metadata");
-            if (!parentFile.isFile()) throw new IOException("Inherited version metadata missing: " + parentId);
+            File parentOfficial = contained(root,
+                    new File(new File(root, parentId), parentId + ".json"), "parent metadata");
+            if (!parentOfficial.isFile())
+                throw new IOException("Inherited version metadata missing: " + parentId);
+            File parentFile = MojoLwjgl2GlfwMetadata.selectForLaunch(parentOfficial, parentId);
             JSONObject effectiveParent = effective(parentFile, root, visited, depth + 1);
             if (!parentId.equals(effectiveParent.optString("id", null)))
                 throw new IOException("Inherited metadata id does not match its requested parent");
             result = merge(effectiveParent, child);
         }
         visited.remove(canonical);
-        return result;
+        return MojoLwjgl2GlfwMetadata.applyForEffectiveLaunch(result);
     }
 
     /** Validate both modern and legacy argument schemas before inheritance can hide malformed data. */
