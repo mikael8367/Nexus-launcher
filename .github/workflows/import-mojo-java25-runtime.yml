@@ -2,6 +2,11 @@ name: Import signed Mojo Java 25 ARM64 runtime
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - '.runtime-import-java25'
 
 permissions:
   contents: write
