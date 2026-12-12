@@ -80,7 +80,7 @@ public final class VanillaInstaller {
         JSONObject version = readJsonFile(jsonFile, MAX_VERSION_JSON, token);
         JSONObject launchVersion = MojoLwjgl2GlfwMetadata.apply(version);
         File launchVersionFile = jsonFile;
-        if (!launchVersion.toString().equals(version.toString())) {
+        if (launchVersion != version) {
             launchVersionFile = writeLaunchMetadata(versionId, launchVersion);
         }
         JSONObject downloads = launchVersion.optJSONObject("downloads");
