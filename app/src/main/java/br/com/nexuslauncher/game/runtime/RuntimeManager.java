@@ -154,7 +154,10 @@ public final class RuntimeManager implements AutoCloseable {
             });
         } catch (RejectedExecutionException e) {
             operation.finish();
-            post(callbackExecutor, callback, null, e);
+            Exception failure = closed.get()
+                    ? new IllegalStateException("RuntimeManager is closed.")
+                    : e;
+            post(callbackExecutor, callback, null, failure);
         }
         return operation;
     }
