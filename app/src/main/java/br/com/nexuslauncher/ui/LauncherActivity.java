@@ -2564,6 +2564,11 @@ public final class LauncherActivity extends Activity {
                             if (active != null && launchInProgress) {
                                 gameInputSender = sender;
                                 active.setTouchEventSink(sender::sendTouch);
+                                android.graphics.Rect currentBuffer = active.getHolder().getSurfaceFrame();
+                                if (currentBuffer != null && currentBuffer.width() > 0
+                                        && currentBuffer.height() > 0) {
+                                    sender.updateSurface(currentBuffer.width(), currentBuffer.height());
+                                }
                                 GameSessionOverlay overlay = gameSessionOverlay;
                                 if (overlay != null) {
                                     overlay.setResolutionPercent(active.getResolutionPercent());
