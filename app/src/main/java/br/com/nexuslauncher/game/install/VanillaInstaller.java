@@ -7,6 +7,7 @@ import org.json.JSONObject;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
@@ -77,7 +78,12 @@ public final class VanillaInstaller {
         downloader.download(jsonPath, new URL(versionUrl), -1, MAX_VERSION_JSON,
                 versionHash, null, token);
         JSONObject version = readJsonFile(jsonFile, MAX_VERSION_JSON, token);
-        JSONObject downloads = version.optJSONObject("downloads");
+        JSONObject launchVersion = MojoLwjgl2GlfwMetadata.apply(version);
+        File launchVersionFile = jsonFile;
+        if (!launchVersion.toString().equals(version.toString())) {
+            launchVersionFile = writeLaunchMetadata(versionId, launchVersion);
+        }
+        JSONObject downloads = launchVersion.optJSONObject("downloads");
         JSONObject client = downloads == null ? null : downloads.optJSONObject("client");
         if (client == null) throw new IOException("Version JSON has no client download");
         String clientUrl = requiredUrl(client.optString("url", null), "client JAR");
@@ -88,24 +94,63 @@ public final class VanillaInstaller {
                 "versions/" + versionId + "/" + versionId + ".jar", new URL(clientUrl),
                 clientSize, MAX_CLIENT, clientHash, null, token);
         report(reporter, Stage.CLIENT, versionId, clientResult.bytes, clientSize);
-        List<String> libraryPaths = installLibraries(version, versionId, token, reporter);
-        AssetInstall assets = installAssets(version, versionId, token, reporter);
-        String mainClass = version.optString("mainClass", "");
+        List<String> libraryPaths = installLibraries(launchVersion, versionId, token, reporter);
+        AssetInstall assets = installAssets(launchVersion, versionId, token, reporter);
+        String mainClass = launchVersion.optString("mainClass", "");
         if (mainClass.length() == 0) throw new IOException("Version JSON has no mainClass");
-        JSONObject java = version.optJSONObject("javaVersion");
+        JSONObject java = launchVersion.optJSONObject("javaVersion");
         int javaMajor = java == null ? -1 : java.optInt("majorVersion", -1);
-        JSONObject args = version.optJSONObject("arguments");
+        JSONObject args = launchVersion.optJSONObject("arguments");
         boolean modernArgs = args != null && args.optJSONArray("game") != null
                 && args.optJSONArray("jvm") != null;
-        boolean legacyArgs = !modernArgs && version.has("minecraftArguments");
+        boolean legacyArgs = !modernArgs && launchVersion.has("minecraftArguments");
         checkCancelled(token);
         report(reporter, Stage.COMPLETE, versionId, 1, 1);
-        return new InstallResult(versionId, jsonFile, clientResult.file,
+        return new InstallResult(versionId, launchVersionFile, clientResult.file,
                 new File(gameDirectory, "libraries"), assets == null ? null : assets.indexFile,
                 assets == null ? "" : assets.indexId, assets == null ? 0 : assets.objectCount,
                 mainClass, javaMajor, modernArgs, legacyArgs, libraryPaths,
                 unsupportedNatives, assets != null && assets.virtualAssets,
                 assets != null && assets.mapToResources);
+    }
+
+    /**
+     * Writes a launch-only overlay beside the official Mojang JSON. The original metadata remains
+     * untouched so future updates and diagnostics can still compare against Mojang's source.
+     */
+    private File writeLaunchMetadata(String versionId, JSONObject metadata) throws IOException {
+        File parent = new File(gameDirectory, "versions/" + versionId).getCanonicalFile();
+        File expectedParent = new File(gameDirectory, "versions/" + versionId).getCanonicalFile();
+        if (!parent.equals(expectedParent) || !parent.isDirectory())
+            throw new IOException("Version metadata directory is unavailable");
+        byte[] bytes = metadata.toString().getBytes(java.nio.charset.Charset.forName("UTF-8"));
+        if (bytes.length == 0 || bytes.length > MAX_VERSION_JSON)
+            throw new IOException("Launch metadata overlay exceeds the configured size limit");
+        File temporary = File.createTempFile("nexus-version-", ".tmp", parent);
+        File destination = new File(parent, versionId + ".nexus.json");
+        try {
+            FileOutputStream output = new FileOutputStream(temporary, false);
+            try {
+                output.write(bytes);
+                output.flush();
+                output.getFD().sync();
+            } finally {
+                output.close();
+            }
+            JSONObject verified = readJsonFile(temporary, MAX_VERSION_JSON, NEVER_CANCELLED);
+            if (!versionId.equals(verified.optString("id", "")))
+                throw new IOException("Launch metadata overlay has an unexpected version id");
+            if (destination.exists() && !destination.delete())
+                throw new IOException("Could not replace the previous launch metadata overlay");
+            if (!temporary.renameTo(destination))
+                throw new IOException("Could not publish the launch metadata overlay");
+            return destination.getCanonicalFile();
+        } finally {
+            if (temporary.exists() && !temporary.delete()) {
+                // A failed cleanup is reported only when no valid destination was published.
+                if (!destination.isFile()) throw new IOException("Could not clean temporary metadata");
+            }
+        }
     }
 
     /** Starts one installation on a daemon worker. Listener callbacks execute on that worker. */
@@ -176,6 +221,24 @@ public final class VanillaInstaller {
                 if (!legacyMavenMetadata && sha1 == null)
                     throw new IOException("Missing or invalid SHA-1 for library " + libraryName);
             }
+            JSONObject classifiers = dls == null ? null : dls.optJSONObject("classifiers");
+            if (dls != null && dls.has("classifiers") && classifiers == null)
+                throw new IOException("Malformed native classifiers for library " + libraryName);
+            if (classifiers != null) {
+                Iterator<String> keys = classifiers.keys();
+                while (keys.hasNext()) {
+                    String classifier = keys.next();
+                    if (!MojoLwjgl2GlfwCatalog.isSupportedNativeClassifier(libraryName, classifier))
+                        continue;
+                    JSONObject nativeArtifact = classifiers.optJSONObject(classifier);
+                    if (nativeArtifact == null) throw new IOException("Malformed Mojo LWJGL ARM64 native artifact");
+                    long nativeSize = requiredSize(nativeArtifact, "Mojo LWJGL ARM64 native artifact");
+                    if (nativeSize > MAX_LIBRARY || nativeSize > MAX_TOTAL_LIBRARIES - totalLibraryBytes)
+                        throw new IOException("Native library downloads exceed configured byte limits");
+                    requiredHash(nativeArtifact.optString("sha1", null), "Mojo LWJGL ARM64 native artifact");
+                    totalLibraryBytes += nativeSize;
+                }
+            }
         }
         int done = 0;
         long downloadedLibraryBytes = 0;
@@ -216,14 +279,36 @@ public final class VanillaInstaller {
             if (classifierMap != null) {
                 for (Iterator<String> it = classifierMap.keys(); it.hasNext();) {
                     String key = it.next();
-                    if (key.toLowerCase(Locale.US).contains("natives"))
+                    if (MojoLwjgl2GlfwCatalog.isSupportedNativeClassifier(name, key)) {
+                        JSONObject nativeArtifact = classifierMap.optJSONObject(key);
+                        if (nativeArtifact == null)
+                            throw new IOException("Malformed Mojo LWJGL ARM64 native artifact");
+                        String nativePath = requiredString(nativeArtifact.optString("path", null),
+                                "Mojo LWJGL ARM64 native path");
+                        String nativeUrl = requiredUrl(nativeArtifact.optString("url", null),
+                                "Mojo LWJGL ARM64 native archive");
+                        long nativeSize = requiredSize(nativeArtifact, "Mojo LWJGL ARM64 native archive");
+                        String nativeSha1 = requiredHash(nativeArtifact.optString("sha1", null),
+                                "Mojo LWJGL ARM64 native archive");
+                        long remaining = MAX_TOTAL_LIBRARIES - downloadedLibraryBytes;
+                        if (nativeSize > MAX_LIBRARY || nativeSize > remaining)
+                            throw new IOException("Native library downloads exceed configured byte limits");
+                        LibraryDownloader.DownloadResult nativeResult = downloader.download(
+                                "libraries/" + nativePath, new URL(nativeUrl), nativeSize,
+                                Math.min(MAX_LIBRARY, remaining), nativeSha1, null, token);
+                        downloadedLibraryBytes += nativeResult.bytes;
+                        installed.add(nativePath);
+                    } else if (key.toLowerCase(Locale.US).contains("natives")) {
                         natives.add(name + " [" + key + "]");
+                    }
                 }
             }
             JSONObject nativeMap = lib.optJSONObject("natives");
             if (nativeMap != null && nativeMap.has("linux")) {
                 String mapping = nativeMap.optString("linux", "");
-                if (mapping.length() > 0) natives.add(name + " [native mapping: " + mapping + "]");
+                if (mapping.length() > 0
+                        && !MojoLwjgl2GlfwCatalog.isSupportedNativeMapping(name, mapping))
+                    natives.add(name + " [native mapping: " + mapping + "]");
             }
             done++;
             report(progress, Stage.LIBRARIES, versionId, done, selected);
