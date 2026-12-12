@@ -60,5 +60,8 @@ jobs:
           PROBE="$(find app/build/intermediates/cxx -name libnexus_jvm_probe.so -print -quit)"
           test -n "$PROBE" && test -s "$PROBE"
           nm -D "$PROBE" | grep -F 'Java_br_com_nexuslauncher_runtime_OpenALRuntime_nativeProbeDevice'
+          nm -D "$PROBE" | grep -F 'Java_br_com_nexuslauncher_runtime_AndroidJvmLibraryProbe_nativeOpen'
+          nm -D "$PROBE" | grep -F 'Java_br_com_nexuslauncher_runtime_AndroidJvmLibraryProbe_nativeClose'
+          nm -D "$PROBE" | grep -F 'Java_br_com_nexuslauncher_runtime_JliLaunchBridge_nativeLaunch'
           nm -D "$PROBE" | grep -F 'Java_br_com_nexuslauncher_graphics_Gl4esProbeBridge_nativeProbe'
           echo "Verificados OpenAL ARM64 e os probes JNI de áudio/gráficos: $LIB"
