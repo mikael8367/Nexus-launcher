@@ -1,6 +1,8 @@
 package br.com.nexuslauncher.runtime;
 
 import android.os.Build;
+import android.system.ErrnoException;
+import android.system.Os;
 
 import java.io.File;
 import java.io.IOException;
@@ -24,13 +26,19 @@ public final class OpenALRuntime {
             failure = "OpenAL Android foi compilado somente para ARM64 (arm64-v8a).";
             return false;
         }
+        // OpenAL Soft must select Android's OpenSL ES backend before it is loaded.
+        // This is the same process-wide setup used by Android Minecraft launchers.
         // Do not make a failed early attempt permanent: native search paths may
         // be prepared later by the runtime bootstrap, so a subsequent call retries.
         try {
+            Os.setenv("ALSOFT_DRIVERS", "opensl", true);
             System.loadLibrary("openal");
             loaded = true;
             failure = null;
             return true;
+        } catch (ErrnoException error) {
+            failure = "Não foi possível selecionar o backend OpenSL ES do OpenAL: " + safeMessage(error);
+            return false;
         } catch (UnsatisfiedLinkError error) {
             failure = "Não foi possível carregar libopenal.so: " + safeMessage(error);
             return false;
