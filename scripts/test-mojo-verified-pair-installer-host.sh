@@ -41,6 +41,12 @@ mkdir -p "$CLASSES"
     "$ROOT/app/src/main/java/br/com/nexuslauncher/game/runtime/MojoTarRuntimeStager.java" \
     "$ROOT/app/src/main/java/br/com/nexuslauncher/game/runtime/MojoXzRuntimeStager.java" \
     "$ROOT/app/src/main/java/br/com/nexuslauncher/game/runtime/MojoVerifiedPairRuntimeInstaller.java" \
-    "$ROOT/app/src/test/java/br/com/nexuslauncher/game/runtime/MojoVerifiedPairRuntimeInstallerSelfTest.java"
+    "$ROOT/app/src/test/java/br/com/nexuslauncher/game/runtime/MojoVerifiedPairRuntimeInstallerSelfTest.java" \
+    "$ROOT/app/src/test/java/br/com/nexuslauncher/game/runtime/MojoTarRuntimeStagerSelfTest.java" \
+    "$ROOT/app/src/test/java/br/com/nexuslauncher/game/runtime/MojoRuntimePackageAssetSelfTest.java"
+"$JAVA_HOME/bin/java" -cp "$CLASSES:$XZ_JAR" \
+    br.com.nexuslauncher.game.runtime.MojoTarRuntimeStagerSelfTest
 "$JAVA_HOME/bin/java" -cp "$CLASSES:$XZ_JAR" \
     br.com.nexuslauncher.game.runtime.MojoVerifiedPairRuntimeInstallerSelfTest
+"$JAVA_HOME/bin/java" -cp "$CLASSES:$XZ_JAR" \
+    br.com.nexuslauncher.game.runtime.MojoRuntimePackageAssetSelfTest "$ROOT"
