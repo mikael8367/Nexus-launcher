@@ -58,11 +58,15 @@ public final class RegisteredRuntimeLibraryPreflightSelfTest {
         try {
             File home = makeRuntime(missingRoot, ID, false);
             RuntimeRegistry registry = new RuntimeRegistry(missingRoot, 35, true);
-            registry.registerVerified(result(home));
+            try {
+                registry.registerVerified(result(home));
+                throw new AssertionError("runtime without libjli must not be registered");
+            } catch (IOException expected) { assertions++; }
+            check(registry.snapshot().isEmpty(), "missing libjli never receives registry authorization");
             RegisteredRuntimeLibraryPreflight.Report report =
                     RegisteredRuntimeLibraryPreflight.inspect(registry, ID, 17);
-            check(!report.artifactsValidated && contains(report.problems, "libjli.so não encontrado"),
-                    "missing libjli rejected");
+            check(!report.artifactsValidated && !report.problems.isEmpty(),
+                    "missing libjli remains blocked at handoff");
         } finally { deleteTree(missingRoot); }
 
         File ambiguousRoot = temp("ambiguous-jli");
@@ -72,11 +76,11 @@ public final class RegisteredRuntimeLibraryPreflightSelfTest {
             mkdirs(second.getParentFile());
             write(second, elf(3, 183));
             RuntimeRegistry registry = new RuntimeRegistry(ambiguousRoot, 35, true);
-            registry.registerVerified(result(home));
-            RegisteredRuntimeLibraryPreflight.Report report =
-                    RegisteredRuntimeLibraryPreflight.inspect(registry, ID, 17);
-            check(!report.artifactsValidated && contains(report.problems, "mais de um libjli.so"),
-                    "ambiguous libjli rejected rather than guessed");
+            try {
+                registry.registerVerified(result(home));
+                throw new AssertionError("ambiguous libjli must not be registered");
+            } catch (IOException expected) { assertions++; }
+            check(registry.snapshot().isEmpty(), "ambiguous libjli never receives registry authorization");
         } finally { deleteTree(ambiguousRoot); }
     }
 
@@ -89,11 +93,12 @@ public final class RegisteredRuntimeLibraryPreflightSelfTest {
                 if (kind == 0) write(jli, new byte[] {0x7f, 'E', 'L', 'F'});
                 else write(jli, elf(3, 62));
                 RuntimeRegistry registry = new RuntimeRegistry(root, 35, true);
-                registry.registerVerified(result(home));
-                RegisteredRuntimeLibraryPreflight.Report report =
-                        RegisteredRuntimeLibraryPreflight.inspect(registry, ID, 17);
-                check(!report.artifactsValidated && contains(report.problems, "libjli.so"),
-                        kind == 0 ? "truncated ELF rejected" : "non-AArch64 library rejected");
+                try {
+                    registry.registerVerified(result(home));
+                    throw new AssertionError("invalid libjli must not be registered");
+                } catch (IOException expected) { assertions++; }
+                check(registry.snapshot().isEmpty(),
+                        kind == 0 ? "truncated ELF does not receive trust" : "non-AArch64 library does not receive trust");
             } finally { deleteTree(root); }
         }
     }
@@ -180,13 +185,12 @@ public final class RegisteredRuntimeLibraryPreflightSelfTest {
         try {
             File home = makeRuntime(root, ID, false);
             RuntimeRegistry registry = new RuntimeRegistry(root, 35, true);
-            RegisteredRuntimeLibraryPreflight.RegistrationReport registration =
-                    RegisteredRuntimeLibraryPreflight.registerAndInspect(registry, result(home));
-            check(registration.registeredEntry == null && !registration.preflight.artifactsValidated,
-                    "failed one-call registration reports no authorized entry");
-            check(home.isDirectory(), "failed preflight does not delete installed runtime");
-            try { registry.select(ID, 17); throw new AssertionError("failed registration retained trust"); }
-            catch (IOException expected) { assertions++; }
+            try {
+                RegisteredRuntimeLibraryPreflight.registerAndInspect(registry, result(home));
+                throw new AssertionError("runtime without JLI must fail registration");
+            } catch (IOException expected) { assertions++; }
+            check(home.isDirectory(), "failed registration does not delete installed runtime");
+            check(registry.snapshot().isEmpty(), "failed registration does not leave trust");
         } finally { deleteTree(root); }
     }
 
