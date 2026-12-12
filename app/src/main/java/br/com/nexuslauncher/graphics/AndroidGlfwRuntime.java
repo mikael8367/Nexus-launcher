@@ -106,8 +106,16 @@ public final class AndroidGlfwRuntime {
     /** Updates the native buffer size after the Android SurfaceHolder changes resolution. */
     public static synchronized void surfaceUpdated(Surface surface, int width, int height)
             throws IOException {
-        if (!PREPARED.get() || surface == null || !surface.isValid()
-                || width < 1 || height < 1 || width > 16384 || height > 16384) {
+        if (!PREPARED.get() || surface == null || !surface.isValid()) {
+            throw new IOException("A superfície GLFW não está disponível.");
+        }
+        surfaceUpdated(width, height);
+    }
+
+    /** Updates GLFW after the shared Android Surface buffer size changes. */
+    public static synchronized void surfaceUpdated(int width, int height) throws IOException {
+        if (!PREPARED.get() || width < 1 || height < 1
+                || width > 16384 || height > 16384) {
             throw new IOException("A atualização de resolução GLFW é inválida.");
         }
         MojoExec.setDisplayParams(width, height, 60.0f);
