@@ -207,11 +207,11 @@ public final class GameSessionOverlay extends FrameLayout {
         int unicode = 0;
         try {
             KeyCharacterMap map = KeyCharacterMap.load(KeyCharacterMap.VIRTUAL_KEYBOARD);
-            unicode = map.get(option.keyCode, KeyEvent.META_NONE);
+            unicode = map.get(option.keyCode, 0);
         } catch (RuntimeException ignored) {
             // Non-printable and platform-specific keys are still sent with Unicode zero.
         }
-        listener.onSendKey(option.keyCode, unicode, KeyEvent.META_NONE);
+        listener.onSendKey(option.keyCode, unicode, 0);
     }
 
     public void openDrawer() {
