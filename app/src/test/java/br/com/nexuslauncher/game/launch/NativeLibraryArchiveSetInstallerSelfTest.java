@@ -14,6 +14,7 @@ public final class NativeLibraryArchiveSetInstallerSelfTest {
     private static int checks;
     public static void main(String[] args) throws Exception {
         testMultipleArchivesAndCacheReuse();
+        testConflictingBasenameRejected();
         testWrongArchitectureRejected();
         testTamperedCacheRejectedAndPreserved();
         System.out.println("NativeLibraryArchiveSetInstallerSelfTest: " + checks + " checks passed.");
@@ -31,6 +32,16 @@ public final class NativeLibraryArchiveSetInstallerSelfTest {
             NativeLibraryArchiveSetInstaller.Result second = NativeLibraryArchiveSetInstaller.install(
                     Arrays.asList(one, two), root);
             check(first.files.equals(second.files), "content-addressed archives reuse verified cache");
+        } finally { delete(root); }
+    }
+
+    private static void testConflictingBasenameRejected() throws Exception {
+        File root = Files.createTempDirectory("native-set-conflict-").toFile();
+        try {
+            File one = archive(root, "one.jar", "first/libsame.so", elf(1));
+            File two = archive(root, "two.jar", "second/libsame.so", elf(2));
+            expectFailure(() -> NativeLibraryArchiveSetInstaller.install(
+                    Arrays.asList(one, two), root), "conflicting same-name native libraries rejected");
         } finally { delete(root); }
     }
 

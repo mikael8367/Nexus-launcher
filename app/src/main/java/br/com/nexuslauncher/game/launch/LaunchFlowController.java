@@ -297,7 +297,7 @@ public final class LaunchFlowController {
         // were installed and loaded. Keep the JLI handoff fail-closed until device validation.
         AndroidNativeLaunchGate.requireReady();
 
-        // 5) One-shot gated handoff and dispatch into the isolated JLI process.
+        // 6) One-shot gated handoff and dispatch into the isolated JLI process.
         stage = LaunchDiagnostics.STAGE_DISPATCH;
         currentStage.set(stage);
         reportStage(callbackExecutor, listener, stage);

@@ -54,6 +54,7 @@ public final class NativeLibraryArchiveSetInstaller {
 
         List<File> extracted = new ArrayList<File>();
         Set<String> uniqueFiles = new HashSet<String>();
+        Map<String, String> basenameHashes = new HashMap<String, String>();
         long totalBytes = 0;
         for (File archive : archives) {
             if (archive == null || !archive.isFile() || !archive.canRead())
@@ -81,15 +82,25 @@ public final class NativeLibraryArchiveSetInstaller {
                     throw new IOException("Extracted native files differ from the verified source archive.");
                 verifyExistingCache(destination, expected);
             }
-            for (String relative : relativePaths) {
+            List<String> orderedPaths = new ArrayList<String>(relativePaths);
+            Collections.sort(orderedPaths);
+            for (String relative : orderedPaths) {
                 File file = new File(destination, relative.replace('/', File.separatorChar)).getCanonicalFile();
                 if (!file.isFile()) throw new IOException("Extracted native file is missing.");
-                if (uniqueFiles.add(file.getCanonicalPath())) {
-                    if (extracted.size() >= MAX_FILES || file.length() > MAX_TOTAL_BYTES - totalBytes)
-                        throw new IOException("Native library set exceeds configured limits.");
-                    totalBytes += file.length();
-                    extracted.add(file);
+                if (!uniqueFiles.add(file.getCanonicalPath())) continue;
+                String basename = file.getName().toLowerCase(java.util.Locale.ROOT);
+                String hash = sha256File(file);
+                String priorHash = basenameHashes.get(basename);
+                if (priorHash != null) {
+                    if (!priorHash.equals(hash))
+                        throw new IOException("Different native archives provide conflicting libraries with the same filename.");
+                    continue;
                 }
+                basenameHashes.put(basename, hash);
+                if (extracted.size() >= MAX_FILES || file.length() > MAX_TOTAL_BYTES - totalBytes)
+                    throw new IOException("Native library set exceeds configured limits.");
+                totalBytes += file.length();
+                extracted.add(file);
             }
         }
         if (extracted.isEmpty()) throw new IOException("Native archives contain no shared libraries.");
