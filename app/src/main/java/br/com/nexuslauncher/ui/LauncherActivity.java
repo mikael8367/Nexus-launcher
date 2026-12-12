@@ -154,6 +154,7 @@ public final class LauncherActivity extends Activity {
     private GlfwGameSurfaceView gameSurfaceView;
     private GameSessionOverlay gameSessionOverlay;
     private AndroidJliLaunchService.InputSender gameInputSender;
+    private LaunchFlowController.Handle gameLaunchHandle;
     private boolean launchFlowStarted;
     private boolean restoringGameSurface;
     private NexusActionButton graphicsToggleButton;
@@ -2463,6 +2464,7 @@ public final class LauncherActivity extends Activity {
 
         launchInProgress = true;
         launchFlowStarted = false;
+        gameLaunchHandle = null;
         launchWorker = Executors.newSingleThreadExecutor();
         final ExecutorService worker = launchWorker;
         final java.util.concurrent.atomic.AtomicReference<LaunchFlowController.Handle> handleRef =
@@ -2504,9 +2506,11 @@ public final class LauncherActivity extends Activity {
         gameSessionOverlay = new GameSessionOverlay(this, gameSurfaceView,
                 new GameSessionOverlay.Listener() {
                     @Override public void onForceClose() {
+                        LaunchFlowController.Handle active = gameLaunchHandle;
+                        if (active != null) active.cancel();
                         boolean requested = JliRuntimeTerminator.terminate(LauncherActivity.this);
-                        toast(requested ? "Encerramento forçado solicitado." :
-                                "O processo do jogo já encerrou ou não foi encontrado.");
+                        toast(requested || active != null ? "Encerramento forçado solicitado." :
+                                "Não há uma inicialização ativa para encerrar.");
                     }
 
                     @Override public void onResolutionChanged(int percent) {
@@ -2550,8 +2554,8 @@ public final class LauncherActivity extends Activity {
                     false, // No explicit process-exit risk acknowledgement collected here.
                     false, // No independent trust material or acknowledgement collected here.
                     1024, surfaceWidth, surfaceHeight, surface, surfaceWidth, surfaceHeight);
-            handleRef.set(LaunchFlowController.launch(this, inputs, worker, mainExecutor,
-                    new LaunchFlowController.Listener() {
+            LaunchFlowController.Handle createdHandle = LaunchFlowController.launch(
+                    this, inputs, worker, mainExecutor, new LaunchFlowController.Listener() {
                         @Override public void onStage(String stage) {
                             // Do not place a modal over the game Surface; the game window owns the screen.
                             if ("dispatch".equals(stage)) {
@@ -2585,7 +2589,9 @@ public final class LauncherActivity extends Activity {
                         @Override public void onFinished(LaunchFlowController.LaunchResult result) {
                             finishVanillaLaunch(result);
                         }
-                    }));
+                    });
+            handleRef.set(createdHandle);
+            gameLaunchHandle = createdHandle;
         } catch (RuntimeException invalidInputs) {
             resetLaunchUi();
             restoreGameSurfaceView();
@@ -2600,6 +2606,7 @@ public final class LauncherActivity extends Activity {
         GlfwGameSurfaceView old = gameSurfaceView;
         gameSurfaceView = null;
         gameInputSender = null;
+        gameLaunchHandle = null;
         gameSessionOverlay = null;
         if (root != null) setContentView(root);
         if (old != null) old.release();
