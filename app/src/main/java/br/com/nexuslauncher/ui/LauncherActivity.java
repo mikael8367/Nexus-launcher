@@ -165,6 +165,7 @@ public final class LauncherActivity extends Activity {
     private AlertDialog launchDialog;
     private ExecutorService launchWorker;
     private NexusActionButton runtimeInstallButton;
+    private NexusActionButton runtimeOfficialInstallButton;
     private NexusActionButton runtimeVersionButton;
     private boolean runtimeInstallInProgress;
     private int runtimeInstallGeneration;
@@ -1250,7 +1251,7 @@ public final class LauncherActivity extends Activity {
     private void addRuntimeDiagnostics(LinearLayout parent) {
         LinearLayout box = card(parent);
         addText(box, "DIAGNÓSTICO DE RUNTIMES", 15, WHITE, true);
-        addText(box, "Mostra runtimes detectados e permite preparar pacotes. A validação local não comprova que o Minecraft possa iniciar.", 11, MUTED, false);
+        addText(box, "Mostra Java 8/17/21/25, instala pacotes oficiais ARM64, permite selecionar e revalidar o runtime. A validação local não comprova que o Minecraft possa iniciar.", 11, MUTED, false);
         runtimeScanButton = quietButton(runtimeScanInProgress ? "Verificando runtimes…" : "Atualizar diagnóstico");
         runtimeScanButton.setEnabled(!runtimeScanInProgress);
         runtimeScanButton.setOnClickListener(v -> refreshRuntimeDiagnostics());
@@ -1259,6 +1260,9 @@ public final class LauncherActivity extends Activity {
         runtimeInstallButton.setEnabled(!runtimeInstallInProgress);
         runtimeInstallButton.setOnClickListener(v -> showRuntimeInstallDialog());
         box.addView(runtimeInstallButton, margin(matchWrap(), 0, 6, 0, 0));
+        runtimeOfficialInstallButton = quietButton("Instalar Java oficial (8 / 17 / 21 / 25)");
+        runtimeOfficialInstallButton.setOnClickListener(v -> showOfficialRuntimeInstallDialog());
+        box.addView(runtimeOfficialInstallButton, margin(matchWrap(), 0, 6, 0, 0));
         runtimeVersionButton = quietButton("Testar java -version (runtime verificado)");
         runtimeVersionButton.setEnabled(!runtimeVersionCheckInProgress);
         runtimeVersionButton.setOnClickListener(v -> runJavaVersionCheck());
@@ -1377,7 +1381,11 @@ public final class LauncherActivity extends Activity {
         }
         if (runtimeInstallButton != null) {
             runtimeInstallButton.setEnabled(!runtimeInstallInProgress);
-            runtimeInstallButton.setText(runtimeInstallInProgress ? "Instalando runtime…" : "Instalar runtime (URL + SHA-256)");
+            runtimeInstallButton.setText(runtimeInstallInProgress ? "Instalando runtime…" : "Instalar runtime manual (URL + SHA-256)");
+        }
+        if (runtimeOfficialInstallButton != null) {
+            runtimeOfficialInstallButton.setEnabled(!runtimeInstallInProgress);
+            runtimeOfficialInstallButton.setText(runtimeInstallInProgress ? "Instalando Java oficial…" : "Instalar Java oficial (8 / 17 / 21 / 25)");
         }
         if (runtimeVersionButton != null) {
             runtimeVersionButton.setEnabled(!runtimeVersionCheckInProgress);
@@ -1423,7 +1431,7 @@ public final class LauncherActivity extends Activity {
         idField.setSingleLine(true);
         form.addView(idField);
         final EditText majorField = new EditText(this);
-        majorField.setHint("Versão Java exigida (8, 17 ou 21)");
+        majorField.setHint("Versão Java exigida (8, 17, 21 ou 25)");
         majorField.setSingleLine(true);
         majorField.setInputType(InputType.TYPE_CLASS_NUMBER);
         form.addView(majorField);
@@ -1467,8 +1475,8 @@ public final class LauncherActivity extends Activity {
         } catch (NumberFormatException badMajor) {
             major = -1;
         }
-        if (major != 8 && major != 17 && major != 21) {
-            runtimeInstallMessage = "Versão Java inválida: use 8, 17 ou 21.";
+        if (major != 8 && major != 17 && major != 21 && major != 25) {
+            runtimeInstallMessage = "Versão Java inválida: use 8, 17, 21 ou 25.";
             updateRuntimeControls();
             return;
         }
@@ -1518,10 +1526,20 @@ public final class LauncherActivity extends Activity {
             return;
         }
         RuntimeRegistry.Entry target = null;
-        for (RuntimeRegistry.Entry entry : runtimeEntries) {
-            if (entry != null && entry.validatedForUse && entry.deviceCompatible) {
-                target = entry;
-                break;
+        if (!"auto".equals(selectedRuntimeId)) {
+            for (RuntimeRegistry.Entry entry : runtimeEntries) {
+                if (entry != null && selectedRuntimeId.equals(entry.id)
+                        && entry.validatedForUse && entry.deviceCompatible) {
+                    target = entry;
+                    break;
+                }
+            }
+        } else {
+            for (RuntimeRegistry.Entry entry : runtimeEntries) {
+                if (entry != null && entry.validatedForUse && entry.deviceCompatible) {
+                    target = entry;
+                    break;
+                }
             }
         }
         if (target == null) {
@@ -1594,7 +1612,7 @@ public final class LauncherActivity extends Activity {
                     + "Execução bloqueada: este app não inicia uma JVM Android nem possui integração JNI/processo.";
         }
         StringBuilder text = new StringBuilder(runtimeScanMessage);
-        int[] majors = {8, 17, 21};
+        int[] majors = {8, 17, 21, 25};
         for (int major : majors) {
             List<RuntimeRegistry.Entry> matching = new ArrayList<>();
             for (RuntimeRegistry.Entry entry : runtimeEntries)
@@ -1623,12 +1641,12 @@ public final class LauncherActivity extends Activity {
         }
         int unknown = 0;
         for (RuntimeRegistry.Entry entry : runtimeEntries)
-            if (entry != null && entry.javaMajor != 8 && entry.javaMajor != 17 && entry.javaMajor != 21) unknown++;
+            if (entry != null && entry.javaMajor != 8 && entry.javaMajor != 17 && entry.javaMajor != 21 && entry.javaMajor != 25) unknown++;
         if (unknown > 0) {
             text.append("\n\nEntradas inválidas ou de versão não suportada: ").append(unknown).append(".");
             int shown = 0;
             for (RuntimeRegistry.Entry entry : runtimeEntries) {
-                if (entry == null || entry.javaMajor == 8 || entry.javaMajor == 17 || entry.javaMajor == 21 || shown >= 3) continue;
+                if (entry == null || entry.javaMajor == 8 || entry.javaMajor == 17 || entry.javaMajor == 21 || entry.javaMajor == 25 || shown >= 3) continue;
                 text.append("\n• ").append(entry.id).append(" — ");
                 text.append(entry.problems.isEmpty() ? "versão Java não identificada ou não suportada" : entry.problems.get(0));
                 shown++;
