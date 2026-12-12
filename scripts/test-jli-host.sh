@@ -71,7 +71,10 @@ JAVA
     -o "$TMP/real_jli_host_launch"
 RUNTIME_SO_PATH=$(find "$JAVA_HOME" -type f -name '*.so' -printf '%h\n' | sort -u | paste -sd: -)
 test -n "$RUNTIME_SO_PATH"
-LD_LIBRARY_PATH="$RUNTIME_SO_PATH${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+if ! LD_LIBRARY_PATH="$RUNTIME_SO_PATH${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
     "$TMP/real_jli_host_launch" "$JLI_LIB" "$JAVA_HOME/bin/java" \
-    "$TMP/real-jli-classes" > "$TMP/real-jli.log" 2>&1
+    "$TMP/real-jli-classes" > "$TMP/real-jli.log" 2>&1; then
+    cat "$TMP/real-jli.log" >&2
+    exit 1
+fi
 grep -F "NEXUS_REAL_JLI_VM_STARTED" "$TMP/real-jli.log"
