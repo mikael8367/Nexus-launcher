@@ -5,6 +5,7 @@ import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.charset.Charset;
+import java.util.ArrayList;
 import java.util.List;
 
 /** Host checks for stdout/stderr capture around the JLI launch. */
@@ -13,6 +14,7 @@ public final class JliOutputCaptureSelfTest {
 
     public static void main(String[] args) throws Exception {
         capturesAndRestores();
+        liveListenerReceivesUtf8Lines();
         doubleStartIsIgnoredAndStopIsIdempotent();
         System.out.println("JliOutputCaptureSelfTest: OK");
     }
@@ -39,6 +41,29 @@ public final class JliOutputCaptureSelfTest {
         String text = readUtf8(log);
         check(text.contains("linha de saida do jogo"), "stdout captured in file");
         check(text.contains("linha de erro do jogo"), "stderr captured in file");
+        log.delete();
+    }
+
+    private static void liveListenerReceivesUtf8Lines() throws Exception {
+        File log = tempFile("jli-output-live");
+        final List<String> live = new ArrayList<String>();
+        JliOutputCapture.setLineListener(new JliOutputCapture.LineListener() {
+            @Override public void onLine(String line) { live.add(line); }
+        });
+        JliOutputCapture.start(log);
+        try {
+            System.out.println("saída de áudio e configuração");
+            System.err.println("toque do jogo");
+            System.out.flush();
+            System.err.flush();
+        } finally {
+            JliOutputCapture.stop();
+        }
+        check(live.contains("saída de áudio e configuração"),
+                "live listener preserves UTF-8 stdout");
+        check(live.contains("toque do jogo"),
+                "live listener receives stderr");
+        check(!live.contains(null), "live listener never receives null lines");
         log.delete();
     }
 
