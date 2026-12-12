@@ -1142,7 +1142,6 @@ public final class LauncherActivity extends Activity {
                 })
                 .setNegativeButton("Cancelar", null).create()));
         setupCard.addView(repeatSetup, margin(matchWrap(), 0, 8, 0, 0));
-        col.addView(setupCard, margin(matchWrap(), 0, 6, 0, 0));
         addGraphicsDiagnostics(col);
         addSpacer(col, 4);
         LinearLayout about = card(col);
