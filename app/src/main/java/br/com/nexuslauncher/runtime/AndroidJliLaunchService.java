@@ -41,6 +41,9 @@ public final class AndroidJliLaunchService extends Service {
     private static final int MSG_RESULT = 2;
     private static final int MSG_INPUT_READY = 3;
     private static final int MSG_TOUCH = 4;
+    private static final int MSG_LOG = 5;
+    private static final int MSG_KEY = 6;
+    private static final int MSG_SURFACE_UPDATED = 7;
     private static final String KEY_HOME = "home";
     private static final String KEY_LIBJLI = "libjli";
     private static final String KEY_DIGEST = "digest";
@@ -52,6 +55,10 @@ public final class AndroidJliLaunchService extends Service {
     private static final String KEY_TOUCH_ACTION = "touch_action";
     private static final String KEY_TOUCH_X = "touch_x";
     private static final String KEY_TOUCH_Y = "touch_y";
+    private static final String KEY_LOG_LINE = "log_line";
+    private static final String KEY_KEY_CODE = "key_code";
+    private static final String KEY_KEY_CHAR = "key_char";
+    private static final String KEY_KEY_META = "key_meta";
     private static final String KEY_ARGV = "argv";
     private static final String KEY_EXPLICIT_OPT_IN = "explicit_opt_in";
     private static final long CONNECTION_TIMEOUT_MILLIS = 30000L;
@@ -162,6 +169,14 @@ public final class AndroidJliLaunchService extends Service {
                     handleTouch(message);
                     return;
                 }
+                if (message.what == MSG_KEY) {
+                    handleKey(message);
+                    return;
+                }
+                if (message.what == MSG_SURFACE_UPDATED) {
+                    handleSurfaceUpdated(message);
+                    return;
+                }
                 super.handleMessage(message);
             }
         });
@@ -236,6 +251,11 @@ public final class AndroidJliLaunchService extends Service {
             // last lines in its final diagnostics. Capture is stopped in all paths.
             JliOutputCapture.clearTail();
             JliOutputCapture.start(new File(getFilesDir(), "jli-launch-output.log"));
+            if (!runtimeVersionProbe) {
+                JliOutputCapture.setLineListener(new JliOutputCapture.LineListener() {
+                    @Override public void onLine(String line) { sendLog(reply, line); }
+                });
+            }
             int result;
             try {
                 if (!runtimeVersionProbe) {
@@ -273,6 +293,42 @@ public final class AndroidJliLaunchService extends Service {
         if (Float.isNaN(x) || Float.isInfinite(x) || Float.isNaN(y) || Float.isInfinite(y)
                 || x < 0f || y < 0f || x > 16384f || y > 16384f) return;
         AndroidGlfwRuntime.sendTouch(action, x, y);
+    }
+
+    private void handleKey(Message message) {
+        if (!AndroidGlfwRuntime.isPrepared() || message == null) return;
+        Bundle data = message.getData();
+        if (data == null) return;
+        int keyCode = data.getInt(KEY_KEY_CODE, 0);
+        int unicodeChar = data.getInt(KEY_KEY_CHAR, 0);
+        int metaState = data.getInt(KEY_KEY_META, 0);
+        if (keyCode <= 0 || keyCode > 400 || unicodeChar < 0 || unicodeChar > Character.MAX_VALUE) return;
+        // Send a complete tap (down + up) so no modifier or key can remain stuck.
+        AndroidGlfwRuntime.sendKey(keyCode, 1, metaState, unicodeChar);
+        AndroidGlfwRuntime.sendKey(keyCode, 0, metaState, 0);
+    }
+
+    private void handleSurfaceUpdated(Message message) {
+        if (!AndroidGlfwRuntime.isPrepared() || message == null) return;
+        Bundle data = message.getData();
+        if (data == null) return;
+        int width = data.getInt(KEY_SURFACE_WIDTH, 0);
+        int height = data.getInt(KEY_SURFACE_HEIGHT, 0);
+        try {
+            AndroidGlfwRuntime.surfaceUpdated(width, height);
+        } catch (IOException ignored) {
+            // A stale resize after surface teardown is harmless; the next Surface will be fresh.
+        }
+    }
+
+    private static void sendLog(Messenger target, String line) {
+        if (target == null || line == null || line.length() == 0) return;
+        Message message = Message.obtain(null, MSG_LOG);
+        Bundle data = new Bundle();
+        data.putString(KEY_LOG_LINE, line.length() > 3500 ? line.substring(0, 3500) : line);
+        message.setData(data);
+        try { target.send(message); }
+        catch (RemoteException | RuntimeException ignored) { }
     }
 
     private static void sendInputReady(Messenger target) {
@@ -331,11 +387,16 @@ public final class AndroidJliLaunchService extends Service {
     public interface InputSender {
         /** Sends one Android MotionEvent action and its absolute game-window coordinates. */
         void sendTouch(int action, float x, float y);
+        /** Sends one momentary Android key press through GLFW. */
+        void sendKey(int androidKeyCode, int unicodeChar, int metaState);
+        /** Notifies GLFW that the SurfaceHolder buffer dimensions changed. */
+        void updateSurface(int width, int height);
     }
 
     public interface Callback {
         void onComplete(Integer jliExitCode, IOException error);
         default void onInputReady(InputSender sender) { }
+        default void onLog(String line) { }
     }
 
     private static final class RequestConnection implements ServiceConnection {
@@ -390,6 +451,9 @@ public final class AndroidJliLaunchService extends Service {
                 @Override public void handleMessage(Message message) {
                     if (message.what == MSG_INPUT_READY) {
                         dispatchInputReady();
+                    } else if (message.what == MSG_LOG) {
+                        Bundle data = message.getData();
+                        if (data != null) dispatchLog(data.getString(KEY_LOG_LINE));
                     } else if (message.what == MSG_RESULT) {
                         finish(message.arg1, message.arg2 == 0 ? null
                                 : new IOException("O processo JLI recusou ou não concluiu a solicitação."));
@@ -453,10 +517,50 @@ public final class AndroidJliLaunchService extends Service {
                     try { target.send(touch); }
                     catch (RemoteException | RuntimeException ignored) { }
                 }
+
+                @Override public void sendKey(int androidKeyCode, int unicodeChar, int metaState) {
+                    if (completed.get() || target == null || androidKeyCode <= 0
+                            || androidKeyCode > 400 || unicodeChar < 0
+                            || unicodeChar > Character.MAX_VALUE) return;
+                    Message key = Message.obtain(null, MSG_KEY);
+                    Bundle data = new Bundle();
+                    data.putInt(KEY_KEY_CODE, androidKeyCode);
+                    data.putInt(KEY_KEY_CHAR, unicodeChar);
+                    data.putInt(KEY_KEY_META, metaState);
+                    key.setData(data);
+                    try { target.send(key); }
+                    catch (RemoteException | RuntimeException ignored) { }
+                }
+
+                @Override public void updateSurface(int width, int height) {
+                    if (completed.get() || target == null || width < 1 || height < 1
+                            || width > 16384 || height > 16384) return;
+                    Message update = Message.obtain(null, MSG_SURFACE_UPDATED);
+                    Bundle data = new Bundle();
+                    data.putInt(KEY_SURFACE_WIDTH, width);
+                    data.putInt(KEY_SURFACE_HEIGHT, height);
+                    update.setData(data);
+                    try { target.send(update); }
+                    catch (RemoteException | RuntimeException ignored) { }
+                }
             };
             Runnable delivery = new Runnable() {
                 @Override public void run() {
                     if (!completed.get()) callback.onInputReady(sender);
+                }
+            };
+            try {
+                callbackExecutor.execute(delivery);
+            } catch (RuntimeException rejected) {
+                if (!mainHandler.post(delivery)) delivery.run();
+            }
+        }
+
+        private void dispatchLog(final String line) {
+            if (line == null || completed.get()) return;
+            Runnable delivery = new Runnable() {
+                @Override public void run() {
+                    if (!completed.get()) callback.onLog(line);
                 }
             };
             try {
