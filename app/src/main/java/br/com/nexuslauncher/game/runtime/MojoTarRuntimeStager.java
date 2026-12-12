@@ -195,7 +195,8 @@ final class MojoTarRuntimeStager {
                 PendingLink pending = iterator.next();
                 Boolean targetKind = paths.get(pending.target);
                 if (targetKind == null) {
-                    throw invalid("Link simbólico TAR aponta para um destino ausente.");
+                    // The target may be a regular file appearing later in either TAR archive.
+                    continue;
                 }
                 if (targetKind.booleanValue()) {
                     throw invalid("Link simbólico TAR não pode apontar para um diretório.");
