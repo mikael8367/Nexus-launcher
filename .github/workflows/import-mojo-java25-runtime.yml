@@ -1,0 +1,119 @@
+name: Import signed Mojo Java 25 ARM64 runtime
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: import-mojo-java25-runtime
+  cancel-in-progress: false
+
+jobs:
+  import-java25:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Download, authenticate, and validate upstream Java 25 ARM64 pair
+        shell: bash
+        env:
+          SOURCE_REV: faac2844d29d8d1419bf8bd9e291317641dbca47
+          EXPECTED_UNIVERSAL_SHA256: b499d888d76a9c5d8fa16dad6515db3b3a706446c79d3bad5981f84cf09f3fab
+          EXPECTED_ARM64_SHA256: d72f8a4a6d48b170ee26638aa3c31970518cbc2af809df1eed024c5882fb7e09
+          EXPECTED_CERT_DER_SHA256: 1898586e410b91ff6697d344eb371ece02c556df2c8b4a8713f66affc0ec6f1b
+        run: |
+          set -euo pipefail
+
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          base="https://raw.githubusercontent.com/MojoLauncher/jre-download/${SOURCE_REV}/components/jre-25"
+
+          curl --fail --location --retry 3 --silent --show-error "$base/version" -o "$work/version"
+          curl --fail --location --retry 3 --silent --show-error "$base/universal.tar.xz" -o "$work/universal.tar.xz"
+          curl --fail --location --retry 3 --silent --show-error "$base/bin-arm64.tar.xz" -o "$work/bin-arm64.tar.xz"
+
+          cmp "$work/version" third_party/mojolauncher-runtimes/java25/version
+
+          printf '%s  %s\n' "$EXPECTED_UNIVERSAL_SHA256" "$work/universal.tar.xz" | sha256sum --check -
+          printf '%s  %s\n' "$EXPECTED_ARM64_SHA256" "$work/bin-arm64.tar.xz" | sha256sum --check -
+
+          cert="third_party/mojolauncher-runtimes/cert.pem"
+          cert_der_sha="$(openssl x509 -in "$cert" -outform DER | sha256sum | cut -d ' ' -f 1)"
+          test "$cert_der_sha" = "$EXPECTED_CERT_DER_SHA256"
+          openssl x509 -in "$cert" -pubkey -noout > "$work/mojo-pubkey.pem"
+
+          verify_signature() {
+            local asset="$1"
+            local archive="$2"
+            local signature="$work/signature.bin"
+            local encoded
+            encoded="$(awk -F: -v name="$asset" '$1 == name { print substr($0, index($0, ":") + 1) }' "$work/version")"
+            test -n "$encoded"
+            printf '%s' "$encoded" | base64 --decode > "$signature"
+            test "$(wc -c < "$signature")" -eq 512
+            openssl dgst -sha256 -verify "$work/mojo-pubkey.pem" -signature "$signature" "$archive"
+          }
+
+          verify_signature "universal.tar.xz" "$work/universal.tar.xz"
+          verify_signature "bin-arm64.tar.xz" "$work/bin-arm64.tar.xz"
+
+          xz --test "$work/universal.tar.xz"
+          xz --test "$work/bin-arm64.tar.xz"
+          tar -tJf "$work/universal.tar.xz" > "$work/universal.list"
+          tar -tJf "$work/bin-arm64.tar.xz" > "$work/arm64.list"
+
+          grep -Eq '(^|/)lib/modules$' "$work/universal.list"
+          grep -Eq '(^|/)bin/java$' "$work/arm64.list"
+          grep -Eq '(^|/)lib/server/libjvm.so$' "$work/arm64.list"
+          grep -Eq '(^|/)lib/libjli.so$' "$work/arm64.list"
+
+          tar -xJOf "$work/bin-arm64.tar.xz" ./release > "$work/release"
+          grep -Eq '^JAVA_VERSION="25([.]|")' "$work/release"
+          grep -Eq '^OS_ARCH="aarch64"$' "$work/release"
+
+          mkdir -p third_party/mojolauncher-runtimes/java25
+          for file in universal.tar.xz bin-arm64.tar.xz; do
+            destination="third_party/mojolauncher-runtimes/java25/$file"
+            if [ -e "$destination" ]; then
+              if ! cmp -s "$work/$file" "$destination"; then
+                echo "Refusing to overwrite a different existing runtime asset: $destination" >&2
+                exit 1
+              fi
+            else
+              install -m 0644 "$work/$file" "$destination"
+            fi
+          done
+
+          git add --             third_party/mojolauncher-runtimes/java25/universal.tar.xz             third_party/mojolauncher-runtimes/java25/bin-arm64.tar.xz
+
+          changed="$(git diff --cached --name-only)"
+          expected="$(printf '%s\n'             third_party/mojolauncher-runtimes/java25/bin-arm64.tar.xz             third_party/mojolauncher-runtimes/java25/universal.tar.xz | sort)"
+          actual="$(printf '%s\n' "$changed" | sed '/^$/d' | sort)"
+          if [ "$actual" != "$expected" ] && [ -n "$actual" ]; then
+            echo "Unexpected staged paths; refusing to commit:" >&2
+            printf '%s\n' "$actual" >&2
+            exit 1
+          fi
+
+          if ! git diff --cached --quiet; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "Add signed Mojo Java 25 ARM64 runtime packages"
+            git push origin HEAD:main
+          else
+            echo "Java 25 runtime pair is already present and identical."
+          fi
+
+      - name: Report imported asset checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          sha256sum             third_party/mojolauncher-runtimes/java25/universal.tar.xz             third_party/mojolauncher-runtimes/java25/bin-arm64.tar.xz
