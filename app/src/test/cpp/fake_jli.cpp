@@ -14,6 +14,7 @@ extern "C" jint JLI_Launch(jint argc, char** argv, jint jargc, const char** jarg
     (void) ergo;
     if (argc == 4 && jargc == 0 && appclassc == 0 && argv != nullptr
             && argv[0] != nullptr && argv[1] != nullptr && argv[2] != nullptr && argv[3] != nullptr
+            && argv[4] == nullptr
             && __builtin_strcmp(argv[0], "java.fake") == 0
             && __builtin_strcmp(argv[1], "-Xmx512m") == 0
             && __builtin_strcmp(argv[2], "\xe2\x9c\x93") == 0
