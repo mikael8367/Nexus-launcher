@@ -35,7 +35,7 @@ O pacote Java 8 não faz parte destes arquivos Mojo Java 17/21/25; o projeto man
 
 ### Gráficos, áudio e entrada
 
-O repositório inclui GL4ES ARM64 e o CMake busca GLFW Android e MojoExec em revisões fixadas. A camada Java GLFW copiada do upstream já carrega `libglfw.so`; o fluxo Android prepara EGL/GL4ES e entrega a superfície ao backend. Para Minecraft 1.12.2, foi adicionada a substituição de instalação LWJGL2-GLFW do MojoLauncher, incluindo o JAR Java e o classificador nativo ARM64. Ainda falta provar que a JVM real enxerga e carrega essas classes e bibliotecas no mesmo processo, concluir AWT/LWJGL e validar o renderizador, áudio e entrada em dispositivo. A presença dos componentes e a compilação não comprovam que o Minecraft renderize.
+O repositório inclui GL4ES ARM64 e o CMake busca GLFW Android e MojoExec em revisões fixadas. Também compila os shims AWT headless do MojoLauncher (`libawt_headless.so` e `libawt_xawt.so`), que são stubs sem interface gráfica. Para Minecraft 1.12.2, foi adicionada a substituição de instalação LWJGL2-GLFW do MojoLauncher, incluindo o JAR Java e o classificador nativo ARM64. Ainda falta provar que a JVM real carrega os shims e bibliotecas no mesmo processo, concluir a ponte AWT/LWJGL e validar o renderizador, áudio e entrada em dispositivo. A presença dos componentes e a compilação não comprovam que o Minecraft renderize.
 
 ## Uso do MojoLauncher
 
