@@ -96,6 +96,71 @@ endif()
 
 target_compile_options(glfw PRIVATE -Wno-nullability-completeness)
 
+# Build the actual LWJGL 2 JNI bridge used by Minecraft 1.12.2. The Mojo
+# lwjgl2-glfw project is separate from GLFW itself: compiling GLFW alone does
+# not provide org.lwjgl.opengl.* native methods (liblwjgl64.so).
+FetchContent_Declare(mojo_lwjgl2_glfw_source
+        GIT_REPOSITORY https://github.com/MojoLauncher/lwjgl2-glfw.git
+        GIT_TAG bf01b1b05c417b55cffc04d85dbc3a9cfa3b93df
+        GIT_SHALLOW TRUE
+        GIT_PROGRESS TRUE)
+FetchContent_GetProperties(mojo_lwjgl2_glfw_source)
+if(NOT mojo_lwjgl2_glfw_source_POPULATED)
+    FetchContent_Populate(mojo_lwjgl2_glfw_source)
+endif()
+
+find_package(Threads REQUIRED)
+set(MOJO_LWJGL_NATIVE "${mojo_lwjgl2_glfw_source_SOURCE_DIR}/src/native")
+set(MOJO_LWJGL_GLFW_BASE "${MOJO_LWJGL_NATIVE}/common/glfw")
+file(GLOB_RECURSE MOJO_LWJGL_OPENAL_SRC "${MOJO_LWJGL_NATIVE}/generated/openal/*.c")
+file(GLOB_RECURSE MOJO_LWJGL_OPENCL_SRC "${MOJO_LWJGL_NATIVE}/generated/opencl/*.c")
+file(GLOB_RECURSE MOJO_LWJGL_OPENGL_SRC "${MOJO_LWJGL_NATIVE}/generated/opengl/*.c")
+file(GLOB MOJO_LWJGL_COMMON_SRC "${MOJO_LWJGL_NATIVE}/common/*.c")
+file(GLOB MOJO_LWJGL_COMMON_GL_SRC "${MOJO_LWJGL_NATIVE}/common/opengl/*.c")
+file(GLOB MOJO_LWJGL_LINUX_SRC "${MOJO_LWJGL_NATIVE}/linux/*.c")
+set(MOJO_LWJGL_GLFW_SRC
+        "${MOJO_LWJGL_GLFW_BASE}/org_lwjgl_opengl_GLFWPeerInfo.c"
+        "${MOJO_LWJGL_GLFW_BASE}/org_lwjgl_opengl_GLFWContextImplementation.c"
+        "${MOJO_LWJGL_GLFW_BASE}/org_lwjgl_opengl_GLFWDisplay.c"
+        "${MOJO_LWJGL_GLFW_BASE}/glfw_hints.c"
+        "${MOJO_LWJGL_GLFW_BASE}/extgl_glfw.c")
+
+# Android NDK supplies JNI headers through its sysroot. FindJNI is intentionally
+# not used: it searches for a desktop JDK/AWT and fails for Android cross builds.
+find_path(MOJO_ANDROID_JNI_INCLUDE jni.h
+        PATHS "${CMAKE_SYSROOT}/usr/include"
+        NO_DEFAULT_PATH)
+if(NOT MOJO_ANDROID_JNI_INCLUDE)
+    message(FATAL_ERROR "Android NDK JNI headers were not found in CMAKE_SYSROOT.")
+endif()
+
+# Mojo's JNI bridge links against the pinned Android GLFW target and the
+# arm64-v8a jawt shim shipped by the same upstream project.
+set(MOJO_JAWT_LIBRARY "${CMAKE_CURRENT_SOURCE_DIR}/../jniLibs/arm64-v8a/libjawt.so")
+if(NOT EXISTS "${MOJO_JAWT_LIBRARY}")
+    message(FATAL_ERROR "The pinned MojoLauncher arm64-v8a libjawt.so is missing.")
+endif()
+add_library(jawt SHARED IMPORTED GLOBAL)
+set_target_properties(jawt PROPERTIES IMPORTED_LOCATION "${MOJO_JAWT_LIBRARY}")
+
+add_library(lwjgl64 SHARED
+        ${MOJO_LWJGL_OPENAL_SRC}
+        ${MOJO_LWJGL_OPENCL_SRC}
+        ${MOJO_LWJGL_OPENGL_SRC}
+        ${MOJO_LWJGL_COMMON_SRC}
+        ${MOJO_LWJGL_COMMON_GL_SRC}
+        ${MOJO_LWJGL_GLFW_SRC}
+        ${MOJO_LWJGL_LINUX_SRC})
+target_include_directories(lwjgl64 PRIVATE
+        "${MOJO_ANDROID_JNI_INCLUDE}"
+        "${MOJO_LWJGL_NATIVE}/common"
+        "${MOJO_LWJGL_NATIVE}/common/opengl"
+        "${MOJO_LWJGL_NATIVE}/linux")
+target_link_libraries(lwjgl64 PRIVATE glfw jawt m Threads::Threads)
+target_compile_options(lwjgl64 PRIVATE -O2 -Wall)
+set_property(TARGET lwjgl64 PROPERTY C_STANDARD 99)
+set_property(TARGET lwjgl64 PROPERTY C_STANDARD_REQUIRED ON)
+
 # MojoLauncher AWT compatibility shims for Android OpenJDK. These are deliberately
 # headless no-op JNI stubs, not a graphical AWT implementation.
 set(MOJO_AWT_SHIMS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/mojolauncher/awt_xawt")
