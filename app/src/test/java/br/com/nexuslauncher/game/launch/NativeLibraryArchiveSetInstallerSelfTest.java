@@ -64,6 +64,13 @@ public final class NativeLibraryArchiveSetInstallerSelfTest {
         File file = new File(root, name);
         ZipOutputStream zip = new ZipOutputStream(new FileOutputStream(file));
         try {
+            String[] parts = entry.split("/");
+            StringBuilder directory = new StringBuilder();
+            for (int i = 0; i < parts.length - 1; i++) {
+                directory.append(parts[i]).append('/');
+                zip.putNextEntry(new ZipEntry(directory.toString()));
+                zip.closeEntry();
+            }
             zip.putNextEntry(new ZipEntry(entry)); zip.write(contents); zip.closeEntry();
         } finally { zip.close(); }
         return file;

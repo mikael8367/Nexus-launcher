@@ -194,8 +194,13 @@ public final class NativeLibraryArchiveSetInstaller {
         if (name == null || name.length() == 0 || name.length() > 1024 || name.startsWith("/")
                 || name.indexOf('\\') >= 0 || name.indexOf(':') >= 0)
             throw new IOException("Unsafe native archive path.");
-        for (String part : name.split("/", -1))
-            if (part.length() == 0 || ".".equals(part) || "..".equals(part))
+        for (int i = 0; i < name.length(); i++)
+            if (Character.isISOControl(name.charAt(i)))
+                throw new IOException("Control character in native archive path.");
+        String body = name.endsWith("/") ? name.substring(0, name.length() - 1) : name;
+        if (body.length() == 0) throw new IOException("Empty native archive path.");
+        for (String part : body.split("/", -1))
+            if (part.length() == 0 || ".".equals(part) || "..".equals(part) || part.length() > 255)
                 throw new IOException("Native archive path traversal rejected.");
     }
 
