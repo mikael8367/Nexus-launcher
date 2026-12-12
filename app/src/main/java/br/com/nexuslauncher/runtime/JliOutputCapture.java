@@ -25,8 +25,25 @@ public final class JliOutputCapture {
     private static volatile PrintStream originalErr;
     private static volatile PrintStream teeOut;
     private static volatile PrintStream teeErr;
+    private static volatile LineListener lineListener;
+
+    public interface LineListener {
+        void onLine(String line);
+    }
 
     private JliOutputCapture() { }
+
+    /** Installs or clears the live log listener for the current isolated game session. */
+    public static void setLineListener(LineListener listener) {
+        lineListener = listener;
+    }
+
+    private static void notifyLine(String value) {
+        LineListener listener = lineListener;
+        if (listener == null || value == null) return;
+        try { listener.onLine(value); }
+        catch (RuntimeException ignored) { }
+    }
 
     /** Starts capture; a second start while active is ignored (one launch per process). */
     public static synchronized void start(File logFile) throws IOException {
@@ -52,6 +69,7 @@ public final class JliOutputCapture {
 
     /** Restores the original streams; idempotent. */
     public static synchronized void stop() {
+        lineListener = null;
         if (teeOut != null) {
             teeOut.flush();
             System.setOut(originalOut);
@@ -135,8 +153,10 @@ public final class JliOutputCapture {
 
         private void flushLine() {
             if (line.length() > 0) {
-                ring.add(line.toString());
+                String value = line.toString();
+                ring.add(value);
                 line.setLength(0);
+                notifyLine(value);
             }
         }
     }
