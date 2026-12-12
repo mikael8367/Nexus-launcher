@@ -297,6 +297,50 @@ public final class RuntimeRegistry {
         return helper.fingerprintTree(canonical);
     }
 
+    /**
+     * Measures an existing runtime tree without following links. The bound matches the maximum
+     * extracted package size so recovery space is based on the actual preserved directory.
+     */
+    static long packageTreeBytes(File home) throws IOException {
+        if (home == null) throw new IOException("Pasta de runtime ausente para medição.");
+        File canonical = home.getCanonicalFile();
+        if (!canonical.equals(home.getAbsoluteFile()) || !canonical.isDirectory()) {
+            throw new IOException("Pasta candidata inválida ou contém alias simbólico.");
+        }
+        long[] counts = new long[] {0L, 0L};
+        measurePackageNode(canonical, canonical, counts);
+        return counts[1];
+    }
+
+    private static void measurePackageNode(File rootHome, File node, long[] counts) throws IOException {
+        if (++counts[0] > MAX_TREE_ENTRIES) throw new IOException("Runtime contém arquivos demais para medir.");
+        File canonical = node.getCanonicalFile();
+        String rootPath = rootHome.getCanonicalPath();
+        String canonicalPath = canonical.getCanonicalPath();
+        if (!canonicalPath.equals(node.getAbsolutePath())
+                || (!rootPath.equals(canonicalPath) && !canonicalPath.startsWith(rootPath + File.separator))) {
+            throw new IOException("Link simbólico ou caminho fora do runtime encontrado durante a medição.");
+        }
+        if (node.isDirectory()) {
+            File[] children = node.listFiles();
+            if (children == null) throw new IOException("Não foi possível listar arquivos do runtime.");
+            java.util.Arrays.sort(children, new Comparator<File>() {
+                @Override public int compare(File left, File right) {
+                    return left.getName().compareTo(right.getName());
+                }
+            });
+            for (File child : children) measurePackageNode(rootHome, child, counts);
+        } else if (node.isFile()) {
+            long length = node.length();
+            if (length < 0 || length > MojoTarRuntimeStager.MAX_EXPANDED_BYTES - counts[1]) {
+                throw new IOException("Runtime existente excede o limite de extração suportado.");
+            }
+            counts[1] += length;
+        } else {
+            throw new IOException("Tipo de arquivo não suportado na pasta de runtime.");
+        }
+    }
+
     private String fingerprintTree(File home) throws IOException {
         MessageDigest digest;
         try { digest = MessageDigest.getInstance("SHA-256"); }

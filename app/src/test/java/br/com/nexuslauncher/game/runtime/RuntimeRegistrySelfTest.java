@@ -119,6 +119,9 @@ public final class RuntimeRegistrySelfTest {
             String secondHash = RuntimeRegistry.fingerprintPackageTree(second);
             check(firstHash.matches("[0-9a-f]{64}") && firstHash.equals(secondHash),
                     "equal runtime trees have the same content fingerprint");
+            check(RuntimeRegistry.packageTreeBytes(first) == RuntimeRegistry.packageTreeBytes(second)
+                    && RuntimeRegistry.packageTreeBytes(first) > 0,
+                    "recovery space estimate measures the actual preserved tree bytes");
             writeText(new File(second, "lib/extra.bin"), "modified");
             check(!firstHash.equals(RuntimeRegistry.fingerprintPackageTree(second)),
                     "changed runtime tree cannot pass pinned recovery comparison");

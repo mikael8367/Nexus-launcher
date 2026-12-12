@@ -61,13 +61,6 @@ public final class PinnedPojavRuntimeInstaller {
         PojavRuntimeSourceCatalog.Source source = PojavRuntimeSourceCatalog.get(javaMajor);
         if (runtimeRoot == null) throw new IOException("Pasta privada de runtimes ausente.");
         checkCancelled(cancellation);
-        RuntimeDiskSpace.Check space = RuntimeDiskSpace.inspect(runtimeRoot, requiredFreeSpaceBytes(), 0L);
-        if (!space.measured || !space.enough) {
-            throw new IOException("Espaço livre insuficiente para instalar ou recuperar Java " + javaMajor
-                    + ". Necessário reservar aproximadamente "
-                    + (requiredFreeSpaceBytes() / (1024L * 1024L)) + " MiB. " + space.diagnostic);
-        }
-
         File root = ensurePrivateDirectory(runtimeRoot);
         File lock = new File(root, LOCK_NAME);
         if (!lock.getAbsoluteFile().equals(lock.getCanonicalFile())) {
@@ -94,6 +87,7 @@ public final class PinnedPojavRuntimeInstaller {
             // Recover only if a previous atomic rename completed but receipt persistence did not.
             // The existing directory is preserved and compared with a fresh pinned extraction.
             boolean recoverExisting = existsNoFollow(destination);
+            long requiredBytes = requiredFreeSpaceBytes();
             if (recoverExisting) {
                 File canonicalDestination = destination.getCanonicalFile();
                 if (!destination.getAbsoluteFile().equals(canonicalDestination)
@@ -101,6 +95,17 @@ public final class PinnedPojavRuntimeInstaller {
                         || !root.equals(canonicalDestination.getParentFile())) {
                     throw new IOException("Já existe um destino de runtime inválido ou redirecionado; ele foi preservado.");
                 }
+                long existingBytes = RuntimeRegistry.packageTreeBytes(canonicalDestination);
+                requiredBytes = RuntimeDiskSpace.saturatedAdd(requiredBytes, existingBytes);
+                if (requiredBytes == Long.MAX_VALUE) {
+                    throw new IOException("Estimativa de armazenamento para recuperar o runtime excedeu o limite.");
+                }
+            }
+            RuntimeDiskSpace.Check space = RuntimeDiskSpace.inspect(root, requiredBytes, 0L);
+            if (!space.measured || !space.enough) {
+                throw new IOException("Espaço livre insuficiente para instalar ou recuperar Java " + javaMajor
+                        + ". Necessário reservar aproximadamente "
+                        + (requiredBytes / (1024L * 1024L)) + " MiB. " + space.diagnostic);
             }
             work = createPrivateChild(root, WORK_PREFIX + UUID.randomUUID().toString());
             File archive = new File(work, source.assetName);

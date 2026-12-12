@@ -16,6 +16,6 @@ Se o processo Android for encerrado depois do rename final, mas antes de salvar 
 
 ## Armazenamento e limites
 
-O espaço livre é verificado por pacote com base nos limites máximos de download/extração e uma margem de segurança. Não é necessário reservar 2,25 GiB antes de verificar instalações existentes ou instalar uma única versão.
+O espaço livre é verificado por pacote com base nos limites máximos de download/extração e uma margem de segurança. Na recuperação, o instalador também inclui o tamanho real da pasta existente que será preservada enquanto a nova extração temporária é comparada. Não é necessário reservar 2,25 GiB antes de verificar instalações existentes ou instalar uma única versão.
 
 Os testes host verificam parsers, limites, hashes, extração TAR.XZ, validação estrutural e comportamento de registro. Eles não executam os binários ARM64, não carregam a JVM no Android e não iniciam Minecraft. A execução real ainda depende da ponte Android/JNI/JLI, bibliotecas nativas, renderizador e janela do jogo.
