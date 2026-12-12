@@ -42,8 +42,9 @@ final class MojoTarRuntimeStager {
      * Streams are caller-owned. The two streams must contain raw USTAR bytes, not TAR.XZ bytes.
      * Repeated directories across the pair are allowed for the expected {@code lib} overlay;
      * duplicate paths within either archive and all file/link conflicts are rejected. Relative
-     * file symlinks are materialized as copies only when the target is an earlier regular file
-     * (including an earlier materialized link); forward/dangling links and directory links fail.
+     * file symlinks are deferred until both archives are extracted, then materialized as ordinary
+     * copies. Forward references and chains are supported; dangling links, cycles, and directory
+     * links fail closed.
      */
     static final String DEFAULT_STAGE_PREFIX = ".mojo-tar-stage-";
 
@@ -71,9 +72,11 @@ final class MojoTarRuntimeStager {
         boolean complete = false;
         try {
             Map<String, Boolean> paths = new HashMap<String, Boolean>();
+            List<PendingLink> pendingLinks = new java.util.ArrayList<PendingLink>();
             Budget budget = new Budget();
-            extractOne(universalTar, stage, paths, budget);
-            extractOne(arm64Tar, stage, paths, budget);
+            extractOne(universalTar, stage, paths, pendingLinks, budget);
+            extractOne(arm64Tar, stage, paths, pendingLinks, budget);
+            materializePendingLinks(stage, paths, pendingLinks, budget);
             complete = true;
             return new StagedPair(stage);
         } finally {
@@ -96,7 +99,7 @@ final class MojoTarRuntimeStager {
     }
 
     private static void extractOne(InputStream input, File stage, Map<String, Boolean> paths,
-            Budget budget) throws IOException {
+            List<PendingLink> pendingLinks, Budget budget) throws IOException {
         TarReader tar = new TarReader(input);
         Set<String> seenInArchive = new HashSet<String>();
         for (;;) {
@@ -125,24 +128,13 @@ final class MojoTarRuntimeStager {
                 }
             }
 
-            File linkSource = null;
-            long linkBytes = 0;
             if (item.symlink) {
-                if (budget.symlinks >= MAX_FILE_SYMLINKS) throw invalid("O TAR contém links simbólicos demais.");
-                Boolean targetKind = paths.get(item.resolvedLinkTarget);
-                if (targetKind == null || targetKind.booleanValue()) {
-                    throw invalid("Link simbólico TAR deve apontar para um arquivo regular anterior.");
+                if (budget.symlinks >= MAX_FILE_SYMLINKS) {
+                    throw invalid("O TAR contém links simbólicos demais.");
                 }
-                linkSource = new File(stage, item.resolvedLinkTarget);
-                requirePrivatePath(stage, linkSource);
-                if (!linkSource.isFile() || linkSource.length() > MAX_FILE_BYTES) {
-                    throw invalid("Destino do link TAR não é um arquivo regular interno.");
-                }
-                linkBytes = linkSource.length();
-                if (linkBytes > MAX_SYMLINK_COPY_BYTES - budget.symlinkCopyBytes
-                        || linkBytes > MAX_EXPANDED_BYTES - budget.stagedBytes) {
-                    throw invalid("As cópias de links TAR excedem a cota.");
-                }
+                // Reserve the destination immediately so a later archive member cannot replace it.
+                pendingLinks.add(new PendingLink(item.path, item.resolvedLinkTarget));
+                budget.symlinks++;
             } else if (!item.directory) {
                 if (item.size > MAX_EXPANDED_BYTES - budget.expandedBytes
                         || item.size > MAX_EXPANDED_BYTES - budget.stagedBytes) {
@@ -172,15 +164,12 @@ final class MojoTarRuntimeStager {
                         throw invalid("Não foi possível criar a pasta pai do TAR.");
                     }
                     requirePrivatePath(stage, outputParent);
-                    if (!outputParent.isDirectory() || output.exists()) throw invalid("Conflito de caminho no TAR.");
-                    if (!output.createNewFile()) throw invalid("Não foi possível reservar um arquivo TAR.");
-                    requirePrivatePath(stage, output);
-                    if (item.symlink) {
-                        copyMaterializedLink(stage, linkSource, output, linkBytes);
-                        budget.symlinks++;
-                        budget.symlinkCopyBytes += linkBytes;
-                        budget.stagedBytes += linkBytes;
-                    } else {
+                    if (!outputParent.isDirectory() || output.exists()) {
+                        throw invalid("Conflito de caminho no TAR.");
+                    }
+                    if (!item.symlink) {
+                        if (!output.createNewFile()) throw invalid("Não foi possível reservar um arquivo TAR.");
+                        requirePrivatePath(stage, output);
                         try (FileOutputStream file = new FileOutputStream(output)) {
                             tar.copyExactly(item.size, file, budget);
                         }
@@ -189,6 +178,65 @@ final class MojoTarRuntimeStager {
             }
             if (prior == null) paths.put(item.path, Boolean.valueOf(item.directory));
             tar.skipPadding(item.size);
+        }
+    }
+
+    /**
+     * Resolve symlinks only after both archives have been fully indexed and extracted. Copies are
+     * materialized iteratively so forward references and chains work without creating filesystem
+     * symlinks. A pass with no progress means the remaining links are dangling or cyclic.
+     */
+    private static void materializePendingLinks(File stage, Map<String, Boolean> paths,
+            List<PendingLink> pendingLinks, Budget budget) throws IOException {
+        while (!pendingLinks.isEmpty()) {
+            boolean madeProgress = false;
+            java.util.Iterator<PendingLink> iterator = pendingLinks.iterator();
+            while (iterator.hasNext()) {
+                PendingLink pending = iterator.next();
+                Boolean targetKind = paths.get(pending.target);
+                if (targetKind == null) {
+                    throw invalid("Link simbólico TAR aponta para um destino ausente.");
+                }
+                if (targetKind.booleanValue()) {
+                    throw invalid("Link simbólico TAR não pode apontar para um diretório.");
+                }
+
+                File source = new File(stage, pending.target);
+                requirePrivatePath(stage, source);
+                if (!source.exists()) {
+                    // The target may itself be a pending link; another pass resolves the chain.
+                    continue;
+                }
+                if (!source.isFile() || source.length() > MAX_FILE_BYTES) {
+                    throw invalid("Destino do link TAR não é um arquivo regular interno.");
+                }
+                long linkBytes = source.length();
+                if (linkBytes > MAX_SYMLINK_COPY_BYTES - budget.symlinkCopyBytes
+                        || linkBytes > MAX_EXPANDED_BYTES - budget.stagedBytes) {
+                    throw invalid("As cópias de links TAR excedem a cota.");
+                }
+
+                File output = new File(stage, pending.path);
+                requirePrivatePath(stage, output);
+                File outputParent = output.getParentFile();
+                if (outputParent == null || (!outputParent.equals(stage) && !isInside(stage, outputParent))) {
+                    throw invalid("Pasta pai do link TAR sai da pasta de staging.");
+                }
+                requirePrivatePath(stage, outputParent);
+                if (!outputParent.isDirectory() || output.exists()) {
+                    throw invalid("Destino reservado do link TAR foi alterado.");
+                }
+                if (!output.createNewFile()) throw invalid("Não foi possível reservar o destino do link TAR.");
+                requirePrivatePath(stage, output);
+                copyMaterializedLink(stage, source, output, linkBytes);
+                budget.symlinkCopyBytes += linkBytes;
+                budget.stagedBytes += linkBytes;
+                iterator.remove();
+                madeProgress = true;
+            }
+            if (!madeProgress && !pendingLinks.isEmpty()) {
+                throw invalid("Link simbólico TAR contém ciclo ou referência sem arquivo regular.");
+            }
         }
     }
 
@@ -475,6 +523,15 @@ final class MojoTarRuntimeStager {
             int count = input.read(buffer, offset, bounded);
             if (count > 0) consumed += count;
             return count;
+        }
+    }
+
+    private static final class PendingLink {
+        final String path;
+        final String target;
+        PendingLink(String path, String target) {
+            this.path = path;
+            this.target = target;
         }
     }
 
