@@ -37,12 +37,16 @@ HOST_LIBJVM=$(find "$JAVA_HOME" -type f -name libjvm.so -print -quit)
 test -n "$HOST_LIBJVM" && test -s "$HOST_LIBJVM"
 "$JAVA_HOME/bin/javac" -source 7 -target 7 -d "$TMP/classes" \
     "$ROOT/app/src/main/java/br/com/nexuslauncher/runtime/JliLaunchBridge.java" \
+    "$ROOT/app/src/main/java/br/com/nexuslauncher/runtime/AndroidRuntimeLibraryPath.java" \
     "$ROOT/app/src/main/java/br/com/nexuslauncher/runtime/AndroidJvmLibraryProbe.java" \
+    "$ROOT/app/src/test/java/br/com/nexuslauncher/runtime/AndroidRuntimeLibraryPathSelfTest.java" \
     "$ROOT/app/src/test/java/br/com/nexuslauncher/runtime/JliLaunchBridgeHostSelfTest.java" \
     "$ROOT/app/src/test/java/br/com/nexuslauncher/runtime/AndroidJvmLibraryProbeSelfTest.java"
 "$JAVA_HOME/bin/java" -Djava.library.path="$TMP" -cp "$TMP/classes" \
     br.com.nexuslauncher.runtime.JliLaunchBridgeHostSelfTest \
     "$TMP/with-jli/libjli.so" "$TMP/no-jli/libjli.so" "$TMP/invalid/libjli.so"
+"$JAVA_HOME/bin/java" -cp "$TMP/classes" \
+    br.com.nexuslauncher.runtime.AndroidRuntimeLibraryPathSelfTest
 "$JAVA_HOME/bin/java" -Djava.library.path="$TMP" -cp "$TMP/classes" \
     br.com.nexuslauncher.runtime.AndroidJvmLibraryProbeSelfTest \
     "$HOST_LIBJVM" "$TMP/no-jvm/libjvm.so" "$TMP/invalid/libjvm.so" \
