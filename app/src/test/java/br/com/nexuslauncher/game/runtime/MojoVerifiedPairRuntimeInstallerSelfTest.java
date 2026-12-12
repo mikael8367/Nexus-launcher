@@ -194,7 +194,7 @@ public final class MojoVerifiedPairRuntimeInstallerSelfTest {
                     "fixed Java 25 ID returned");
             check(!result.pinnedArtifactsVerified && !result.launchable,
                     "test fixture is not marked authenticated or launchable");
-            check(read(new File(installed, "release")).contains("JAVA_VERSION=\\"25."),
+            check(read(new File(installed, "release")).contains("JAVA_VERSION=\"25."),
                     "Java 25 release metadata retained");
             check(isEmptyExcept(root, "mojo-java-25-arm64"),
                     "Java 25 transaction leaves no work, stage, or lock artifacts");
