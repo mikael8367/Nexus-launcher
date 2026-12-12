@@ -24,11 +24,11 @@ public final class AndroidJvmLibraryProbeSelfTest {
 
     private static void testDigestGate() throws Exception {
         File directory = createTempDirectory();
-        File fake = new File(directory, "libjvm.so");
+        final File fake = new File(directory, "libjvm.so");
         FileOutputStream output = new FileOutputStream(fake);
         try { output.write(new byte[] {1, 2, 3, 4, 5}); }
         finally { output.close(); }
-        String digest = sha256(fake);
+        final String digest = sha256(fake);
         AndroidJvmLibraryProbe.ValidatedArtifact valid =
                 AndroidJvmLibraryProbe.validateArtifact(fake, digest.toUpperCase(java.util.Locale.US));
         check(valid.canonicalFile.equals(fake.getCanonicalFile()), "canonical file");
@@ -43,7 +43,7 @@ public final class AndroidJvmLibraryProbeSelfTest {
                 AndroidJvmLibraryProbe.validateArtifact(fake, "not-a-digest");
             }
         }, "malformed digest");
-        File wrongName = new File(directory, "not-libjvm.so");
+        final File wrongName = new File(directory, "not-libjvm.so");
         check(fake.renameTo(wrongName), "rename fixture");
         expectIOException(new IoAction() {
             @Override public void run() throws IOException {
