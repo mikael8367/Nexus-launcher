@@ -2507,10 +2507,20 @@ public final class LauncherActivity extends Activity {
                 new GameSessionOverlay.Listener() {
                     @Override public void onForceClose() {
                         LaunchFlowController.Handle active = gameLaunchHandle;
-                        if (active != null) active.cancel();
+                        if (active != null) {
+                            active.cancel();
+                            JliRuntimeTerminator.terminate(LauncherActivity.this);
+                            toast("Encerramento forçado solicitado.");
+                            return;
+                        }
                         boolean requested = JliRuntimeTerminator.terminate(LauncherActivity.this);
-                        toast(requested || active != null ? "Encerramento forçado solicitado." :
-                                "Não há uma inicialização ativa para encerrar.");
+                        if (requested) {
+                            toast("Encerramento forçado solicitado.");
+                        } else {
+                            GameSessionOverlay overlay = gameSessionOverlay;
+                            if (overlay != null) overlay.setForceCloseAvailable(true);
+                            toast("A inicialização ainda está preparando o processo. Tente novamente.");
+                        }
                     }
 
                     @Override public void onResolutionChanged(int percent) {
