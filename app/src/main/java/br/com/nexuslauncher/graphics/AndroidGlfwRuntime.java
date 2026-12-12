@@ -3,10 +3,12 @@ package br.com.nexuslauncher.graphics;
 import android.content.Context;
 import android.graphics.SurfaceTexture;
 import android.system.Os;
+import android.view.MotionEvent;
 import android.view.Surface;
 
 import git.artdeell.dnbootstrap.glfw.GLFW;
 import git.artdeell.dnbootstrap.glfw.GLFWClipboard;
+import git.artdeell.dnbootstrap.glfw.MouseCodes;
 import git.artdeell.dnbootstrap.glfw.GamepadEnableHandler;
 import git.artdeell.dnbootstrap.glfw.GrabListener;
 import git.artdeell.mojoexec.MojoExec;
@@ -28,6 +30,8 @@ public final class AndroidGlfwRuntime {
     private static final AtomicBoolean PREPARED = new AtomicBoolean(false);
     private static final AtomicBoolean GLFW_INITIALIZED = new AtomicBoolean(false);
     private static volatile String clipboardText = "";
+    // Accessed only from synchronized touch/surface lifecycle methods.
+    private static boolean touchButtonDown;
 
     private AndroidGlfwRuntime() { }
 
@@ -76,6 +80,7 @@ public final class AndroidGlfwRuntime {
             MojoExec.setDisplayParams(width, height, 60.0f);
 
             installCallbacks();
+            touchButtonDown = false;
             // The native backend acquires an ANativeWindow reference from this Surface. It later
             // creates the EGLSurface from the GLFW render thread; no EGL context is shared with ART.
             GLFW.nativeSurfaceCreated(surface);
@@ -102,9 +107,45 @@ public final class AndroidGlfwRuntime {
      * Must be called only after the game render thread has stopped using the EGLSurface.
      * The GLFW backend synchronizes native window release with its EGL owner.
      */
-    public static void surfaceDestroyed() {
+    public static synchronized void sendTouch(int action, float x, float y) {
+        if (!PREPARED.get() || Float.isNaN(x) || Float.isInfinite(x)
+                || Float.isNaN(y) || Float.isInfinite(y)
+                || x < 0f || y < 0f || x > 16384f || y > 16384f) return;
+        switch (action) {
+            case MotionEvent.ACTION_DOWN:
+                // Recover from a lost/cancelled release before beginning a new gesture.
+                releaseTouchButton();
+                GLFW.sendMousePosition0(x, y);
+                GLFW.sendMouseEvent(MouseCodes.GLFW_MOUSE_BUTTON_LEFT, 1, 0);
+                touchButtonDown = true;
+                break;
+            case MotionEvent.ACTION_MOVE:
+                if (touchButtonDown) GLFW.sendMousePosition0(x, y);
+                break;
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL:
+                if (touchButtonDown) {
+                    GLFW.sendMousePosition0(x, y);
+                    releaseTouchButton();
+                }
+                break;
+            default:
+                // Secondary pointers and non-touch actions are intentionally not mapped yet.
+                break;
+        }
+    }
+
+    public static synchronized void surfaceDestroyed() {
+        if (!PREPARED.get()) return;
+        releaseTouchButton();
         if (!PREPARED.compareAndSet(true, false)) return;
         GLFW.nativeSurfaceDestroyed();
+    }
+
+    private static void releaseTouchButton() {
+        if (!touchButtonDown) return;
+        GLFW.sendMouseEvent(MouseCodes.GLFW_MOUSE_BUTTON_LEFT, 0, 0);
+        touchButtonDown = false;
     }
 
     public static boolean isPrepared() { return PREPARED.get(); }
