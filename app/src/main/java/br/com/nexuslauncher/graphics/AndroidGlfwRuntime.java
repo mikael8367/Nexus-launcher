@@ -1,0 +1,138 @@
+package br.com.nexuslauncher.graphics;
+
+import android.content.Context;
+import android.graphics.SurfaceTexture;
+import android.system.Os;
+import android.view.Surface;
+
+import git.artdeell.dnbootstrap.glfw.GLFW;
+import git.artdeell.dnbootstrap.glfw.GLFWClipboard;
+import git.artdeell.dnbootstrap.glfw.GamepadEnableHandler;
+import git.artdeell.dnbootstrap.glfw.GrabListener;
+import git.artdeell.mojoexec.MojoExec;
+
+import java.io.File;
+import java.io.IOException;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+/**
+ * Initializes the pinned MojoLauncher Android GLFW backend inside the isolated JLI process.
+ *
+ * <p>GLFW owns EGL and creates its context on the Minecraft/LWJGL render thread. This class
+ * only prepares GL4ES and hands the Android Surface to the native GLFW platform backend; it
+ * deliberately does not create a second EGL context with EglCore.
+ */
+public final class AndroidGlfwRuntime {
+    public static final String GL4ES_LIBRARY = "libgl4es_114.so";
+
+    private static final AtomicBoolean PREPARED = new AtomicBoolean(false);
+    private static final AtomicBoolean GLFW_INITIALIZED = new AtomicBoolean(false);
+    private static volatile String clipboardText = "";
+
+    private AndroidGlfwRuntime() { }
+
+    /**
+     * Configures the Android GLES provider, installs all JNI callbacks, and transfers a valid
+     * Surface to GLFW. Must be called in the :jli_runtime process before JLI_Launch.
+     */
+    public static void prepare(Context context, Surface surface, int width, int height) throws IOException {
+        if (context == null || surface == null || !surface.isValid()) {
+            throw new IOException("A superfície Android do jogo não está válida.");
+        }
+        if (width <= 0 || height <= 0 || width > 16384 || height > 16384) {
+            throw new IOException("A dimensão da superfície Android é inválida.");
+        }
+        if (!PREPARED.compareAndSet(false, true)) {
+            throw new IOException("O backend GLFW Android já foi inicializado neste processo.");
+        }
+
+        boolean success = false;
+        try {
+            Context app = context.getApplicationContext();
+            if (app == null) app = context;
+            File nativeDir = new File(app.getApplicationInfo().nativeLibraryDir).getCanonicalFile();
+            File gl4es = new File(nativeDir, GL4ES_LIBRARY).getCanonicalFile();
+            if (!gl4es.isFile() || !gl4es.canRead()
+                    || !gl4es.getParentFile().equals(nativeDir)) {
+                throw new IOException("A biblioteca GL4ES ARM64 não está instalada no diretório nativo do app.");
+            }
+
+            // MojoExec is the pinned Android loader bridge required by Mojo's GLFW platform.
+            System.loadLibrary("mojoexec");
+            MojoExec.setNativeLibraryDir(nativeDir.getAbsolutePath());
+
+            // These are the same GLES provider variables used by MojoLauncher for GL4ES.
+            Os.setenv("LIBGL_EGL", "libEGL.so", true);
+            Os.setenv("LIBGL_GLES", "libGLESv2.so", true);
+            Os.setenv("LIBGL_NOERROR", "1", true);
+            Os.setenv("force_glsl_extensions_warn", "true", true);
+            Os.setenv("allow_higher_compat_version", "true", true);
+            Os.setenv("allow_glsl_extension_directive_midshader", "true", true);
+
+            // GL4ES provides the OpenGL compatibility layer; GLFW requests an OpenGL ES 2 context.
+            if (!MojoExec.prepareEgl(GL4ES_LIBRARY, false, true, 2)) {
+                throw new IOException("MojoExec não conseguiu preparar o EGL/GL4ES.");
+            }
+            MojoExec.setDisplayParams(width, height, 60.0f);
+
+            installCallbacks();
+            // The native backend acquires an ANativeWindow reference from this Surface. It later
+            // creates the EGLSurface from the GLFW render thread; no EGL context is shared with ART.
+            GLFW.nativeSurfaceCreated(surface);
+            GLFW.nativeSurfaceUpdated();
+            success = true;
+        } catch (IOException error) {
+            throw error;
+        } catch (Throwable error) {
+            throw new IOException("Falha ao preparar o backend GLFW/GL4ES Android.", error);
+        } finally {
+            if (!success) PREPARED.set(false);
+        }
+    }
+
+    /** Notify GLFW that Android changed the underlying surface dimensions. */
+    public static void surfaceUpdated(Surface surface) throws IOException {
+        if (!PREPARED.get() || surface == null || !surface.isValid()) {
+            throw new IOException("Não é possível atualizar uma superfície GLFW indisponível.");
+        }
+        GLFW.nativeSurfaceUpdated();
+    }
+
+    /**
+     * Must be called only after the game render thread has stopped using the EGLSurface.
+     * The GLFW backend synchronizes native window release with its EGL owner.
+     */
+    public static void surfaceDestroyed() {
+        if (!PREPARED.compareAndSet(true, false)) return;
+        GLFW.nativeSurfaceDestroyed();
+    }
+
+    public static boolean isPrepared() { return PREPARED.get(); }
+    public static boolean isGlfwInitialized() { return GLFW_INITIALIZED.get(); }
+
+    private static void installCallbacks() {
+        // The actual cursor/clipboard/gamepad UI bridge is supplied by the host Activity later.
+        // Non-null callbacks prevent native GLFW callbacks from dereferencing uninitialized fields.
+        GLFW.setInitCallback(new Runnable() {
+            @Override public void run() { GLFW_INITIALIZED.set(true); }
+        });
+        GLFW.setGrabListener(new GrabListener() {
+            @Override public void onGrabState(boolean isGrabbing) { }
+        });
+        GLFW.setPositionCallback(new GLFW.PosCallback() {
+            @Override public void receive(double x, double y) { }
+        });
+        GLFW.setCursorCallback(new GLFW.CursorCallback() {
+            @Override public void onCursorUse(git.artdeell.dnbootstrap.glfw.GLFWCursor cursor) { }
+        });
+        GLFW.setGamepadEnableHandler(new GamepadEnableHandler() {
+            @Override public void onEnableGamepad() { }
+        });
+        GLFW.setClipboardImpl(new GLFWClipboard() {
+            @Override public String getClipboardString() { return clipboardText; }
+            @Override public void setClipboardString(String value) {
+                clipboardText = value == null ? "" : value;
+            }
+        });
+    }
+}
