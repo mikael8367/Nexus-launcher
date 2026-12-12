@@ -11,6 +11,18 @@ cleanup() {
 trap cleanup 0
 trap 'exit 1' HUP INT TERM
 
+# Guard the Mojo GLFW JNI initialization order: native callbacks must never run
+# from a Java static initializer before AndroidGlfwRuntime installs their handlers.
+GLFW_SOURCE="$ROOT/app/src/main/java/git/artdeell/dnbootstrap/glfw/GLFW.java"
+GLFW_RUNTIME="$ROOT/app/src/main/java/br/com/nexuslauncher/graphics/AndroidGlfwRuntime.java"
+grep -q 'System.loadLibrary("glfw");' "$GLFW_SOURCE"
+if grep -Eq 'static[[:space:]]*\{[^}]*GLFW\.initialize\(\)' "$GLFW_SOURCE"; then
+    echo "GLFW.initialize must not run from the GLFW class static initializer" >&2
+    exit 1
+fi
+grep -q 'installCallbacks();' "$GLFW_RUNTIME"
+grep -q 'GLFW.initialize();' "$GLFW_RUNTIME"
+
 CLASSES="$BUILD_DIR/classes"
 mkdir -p "$CLASSES"
 
