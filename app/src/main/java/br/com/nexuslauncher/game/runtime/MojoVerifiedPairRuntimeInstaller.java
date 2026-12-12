@@ -10,7 +10,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Experimental, non-launching transaction for the pinned Mojo Java 17/21 ARM64 TAR.XZ pair.
+ * Experimental, non-launching transaction for the pinned Mojo Java 17/21/25 ARM64 TAR.XZ pair.
  *
  * <p>Artifacts must already exist locally. They are first copied, with strict size limits, into a
  * fresh operation directory beneath an existing app-private trusted root. The exact private copies
@@ -125,8 +125,8 @@ public final class MojoVerifiedPairRuntimeInstaller {
     private static InstallResult installInternal(int javaMajor, File manifestSource,
             File certificateSource, File universalSource, File arm64Source, File trustedRoot,
             Listener listener, Verifier verifier, boolean requirePinnedVerification) throws IOException {
-        if (javaMajor != 17 && javaMajor != 21) {
-            throw new IllegalArgumentException("Somente Java 17 ou Java 21 são aceitos.");
+        if (javaMajor != 17 && javaMajor != 21 && javaMajor != 25) {
+            throw new IllegalArgumentException("Somente Java 17, 21 ou 25 são aceitos.");
         }
         if (manifestSource == null || certificateSource == null || universalSource == null
                 || arm64Source == null || trustedRoot == null || verifier == null) {
