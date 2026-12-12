@@ -45,5 +45,5 @@ jobs:
         env:
           XZ_JAR: ${{ runner.temp }}/xz-1.12.jar
         run: sh scripts/test-mojo-verified-pair-installer-host.sh
-      - name: Run JLI host tests with local fakes
+      - name: Run JLI host tests with fakes and real host JVM
         run: sh scripts/test-jli-host.sh
