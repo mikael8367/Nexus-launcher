@@ -1487,6 +1487,15 @@ public final class LauncherActivity extends Activity {
             toast("Registro de runtimes indisponível. Atualize o diagnóstico.");
             return;
         }
+        File existingRuntime = new File(new File(getFilesDir(), "runtimes"),
+                "nexus-pojav-java-" + major + "-arm64-v1");
+        if (existingRuntime.exists()) {
+            runtimeInstallMessage = "A pasta do Java " + major
+                    + " já existe. O launcher não vai sobrescrevê-la; atualize o diagnóstico para revalidar o recibo protegido.";
+            updateRuntimeControls();
+            refreshRuntimeDiagnostics();
+            return;
+        }
         runtimeInstallInProgress = true;
         runtimeInstallMessage = "Preparando instalação oficial do Java " + major + "…";
         final int generation = ++runtimeInstallGeneration;
