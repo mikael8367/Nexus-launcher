@@ -66,3 +66,19 @@ jobs:
           nm -D "$PROBE" | grep -F 'Java_br_com_nexuslauncher_runtime_JliLaunchBridge_nativeLaunch'
           nm -D "$PROBE" | grep -F 'Java_br_com_nexuslauncher_graphics_Gl4esProbeBridge_nativeProbe'
           echo "Verificados OpenAL ARM64 e os probes JNI de áudio/gráficos: $LIB"
+          GLFW="$(find app/build/intermediates/cxx -name 'libglfw.so' -print -quit)"
+          MOJOEXEC="$(find app/build/intermediates/cxx -name 'libmojoexec.so' -print -quit)"
+          test -n "$GLFW" && test -s "$GLFW"
+          test -n "$MOJOEXEC" && test -s "$MOJOEXEC"
+          for NATIVE in "$GLFW" "$MOJOEXEC" app/src/main/jniLibs/arm64-v8a/libgl4es_114.so; do
+            test -s "$NATIVE"
+            readelf -h "$NATIVE" | grep -F 'ELF64'
+            readelf -h "$NATIVE" | grep -F 'AArch64'
+          done
+          nm -D "$GLFW" | grep -F 'Java_git_artdeell_dnbootstrap_glfw_GLFW_nativeSurfaceCreated'
+          nm -D "$GLFW" | grep -F 'Java_git_artdeell_dnbootstrap_glfw_GLFW_nativeSurfaceDestroyed'
+          nm -D "$GLFW" | grep -F 'Java_git_artdeell_dnbootstrap_glfw_GLFW_nativeSurfaceUpdated'
+          nm -D "$GLFW" | grep -F 'Java_git_artdeell_dnbootstrap_glfw_GLFW_initialize'
+          nm -D "$MOJOEXEC" | grep -F 'Java_git_artdeell_mojoexec_MojoExec_prepareEgl'
+          nm -D "$MOJOEXEC" | grep -F 'Java_git_artdeell_mojoexec_MojoExec_setNativeLibraryDir'
+          echo "Verificados GLFW Android, MojoExec e GL4ES ARM64: $GLFW / $MOJOEXEC"
