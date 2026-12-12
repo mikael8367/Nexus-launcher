@@ -20,6 +20,7 @@ const int kLoadFailed = 2;
 const int kMissingCreateVm = 3;
 const int kMissingDefaultArgs = 4;
 const int kInternal = 5;
+const int kMissingCreatedVms = 6;
 
 std::mutex g_mutex;
 std::unordered_map<jlong, void*> g_libraries;
@@ -108,7 +109,7 @@ Java_br_com_nexuslauncher_runtime_AndroidJvmLibraryProbe_nativeOpen(
     android_dlextinfo extinfo = {};
     extinfo.flags = ANDROID_DLEXT_USE_LIBRARY_FD;
     extinfo.library_fd = descriptor;
-    void* library = android_dlopen_ext(path.c_str(), RTLD_NOW | RTLD_LOCAL, &extinfo);
+    void* library = android_dlopen_ext(path.c_str(), RTLD_NOW | RTLD_GLOBAL, &extinfo);
 #else
     char fd_path[64];
     const int written = snprintf(fd_path, sizeof(fd_path), "/proc/self/fd/%d", descriptor);
@@ -122,6 +123,9 @@ Java_br_com_nexuslauncher_runtime_AndroidJvmLibraryProbe_nativeOpen(
     }
     if (!symbolBelongsToVerifiedFile(library, "JNI_GetDefaultJavaVMInitArgs", info)) {
         return -kMissingDefaultArgs;
+    }
+    if (!symbolBelongsToVerifiedFile(library, "JNI_GetCreatedJavaVMs", info)) {
+        return -kMissingCreatedVms;
     }
 
     jlong handle = g_next_handle.fetch_add(1);
