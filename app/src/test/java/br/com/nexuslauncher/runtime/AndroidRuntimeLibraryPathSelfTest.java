@@ -35,6 +35,24 @@ public final class AndroidRuntimeLibraryPathSelfTest {
                     AndroidRuntimeLibraryPath.compose(root, app);
                 }
             }, "runtime without Java library directories");
+            final File linkedHome = new File(root, "linked-runtime");
+            final File external = new File(root, "external-libs");
+            mkdir(new File(linkedHome, "lib"));
+            mkdir(external);
+            java.nio.file.Files.createSymbolicLink(
+                    new File(linkedHome, "lib/aarch64").toPath(), external.toPath());
+            expectFailure(new Action() {
+                @Override public void run() throws Exception {
+                    AndroidRuntimeLibraryPath.compose(linkedHome, app);
+                }
+            }, "symbolic-link runtime library directory");
+            final File homeLink = new File(root, "runtime-link");
+            java.nio.file.Files.createSymbolicLink(homeLink.toPath(), home.toPath());
+            expectFailure(new Action() {
+                @Override public void run() throws Exception {
+                    AndroidRuntimeLibraryPath.compose(homeLink, app);
+                }
+            }, "symbolic-link JAVA_HOME");
             System.out.println("AndroidRuntimeLibraryPathSelfTest: PASS");
         } finally {
             delete(root);
