@@ -2,10 +2,10 @@ name: Verificar código Android
 on:
   push:
     branches:
-      - main
+      - mobile-version
   pull_request:
     branches:
-      - main
+      - mobile-version
   workflow_dispatch:
 permissions:
   contents: read
