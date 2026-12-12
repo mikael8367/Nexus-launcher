@@ -20,4 +20,4 @@ A conexão do fluxo está implementada, mas AndroidNativeLaunchGate continua blo
 
 ## Testes
 
-scripts/test-jli-host.sh exercita o carregamento de libjvm.so real do JDK host, o vínculo ao descritor verificado, a validação dos três símbolos JNI, o caminho de busca e as rejeições para símbolos ausentes/ELF inválido. Isso não é um teste Android/Bionic.
+scripts/test-jli-host.sh exercita o carregamento de libjvm.so real do JDK host, o vínculo ao descritor verificado, a validação dos três símbolos JNI, o caminho de busca e as rejeições para símbolos ausentes/ELF inválido. Em outro processo nativo, também chama o JLI_Launch real do JDK 8 host e confirma a execução de uma classe Java mínima. Isso comprova o fluxo no Linux host, não o carregamento Android/Bionic.
