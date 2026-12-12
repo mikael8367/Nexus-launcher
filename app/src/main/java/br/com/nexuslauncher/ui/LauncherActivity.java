@@ -1672,7 +1672,7 @@ public final class LauncherActivity extends Activity {
 
     private String runtimeDiagnostics() {
         if (!runtimeScanComplete) {
-            return runtimeScanMessage + "\n\nJava 8, 17 e 21: sem diagnóstico confirmado.\n"
+            return runtimeScanMessage + "\n\nJava 8, 17, 21 e 25: sem diagnóstico confirmado.\n"
                     + "Execução bloqueada: este app não inicia uma JVM Android nem possui integração JNI/processo.";
         }
         StringBuilder text = new StringBuilder(runtimeScanMessage);
