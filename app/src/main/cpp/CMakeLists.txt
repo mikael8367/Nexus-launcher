@@ -155,7 +155,8 @@ target_include_directories(lwjgl64 PRIVATE
         "${MOJO_ANDROID_JNI_INCLUDE}"
         "${MOJO_LWJGL_NATIVE}/common"
         "${MOJO_LWJGL_NATIVE}/common/opengl"
-        "${MOJO_LWJGL_NATIVE}/linux")
+        "${MOJO_LWJGL_NATIVE}/linux"
+        "${mojo_lwjgl2_glfw_source_SOURCE_DIR}/platform_build/glfw-android")
 target_link_libraries(lwjgl64 PRIVATE glfw jawt m Threads::Threads)
 target_compile_options(lwjgl64 PRIVATE -O2 -Wall)
 set_property(TARGET lwjgl64 PROPERTY C_STANDARD 99)
