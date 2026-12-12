@@ -6,7 +6,9 @@
 - Asset ID fixado: `666933890`.
 - SHA-256 do ZIP original fixado no script: `a97cf40dc2eb1e642c3b5188260d7c42908a8f603556cc52492bf29d03eab6b3`.
 - O workflow verifica esse SHA-256 antes de extrair os dois pacotes, combinar seus conteúdos e gerar o ZIP instalável pelo Nexus.
-- Saída esperada: `java8/java8-arm64-android.zip`, acompanhada de `.sha256` e `.json`.
+- Arquivos commitados em `java8/`: `java8-arm64-android.zip` (19.595.371 bytes), `java8-arm64-android.zip.sha256` e `java8-arm64-android.json`.
+- SHA-256 do ZIP gerado: `7d1800252983856faf990ee99301cbdde46004b0450bf975dc75d1f2dcd6533d`.
+- Commit de importação do pacote: `35e449fd33ca4b7eea3c1ad1b1380cae0837ab1a`.
 
 ## O que é validado automaticamente
 
@@ -15,7 +17,7 @@
 - A união dos TAR.XZ valida conflitos, links relativos, limites de arquivos e caminhos fora da raiz.
 - O resultado declara Java `1.8.0_512`, arquitetura `aarch64`, `bin/java`, `lib/rt.jar` ou `lib/rt.jar.pack`, `libjvm.so` e `libjli.so`.
 - Cabeçalhos ELF dos binários centrais são conferidos como ELF64 AArch64.
-- Testes host inspecionam o runtime real e também cobrem metadados incorretos, arquivos ausentes, cabeçalhos ELF inválidos, links e entradas malformadas.
+- Testes host inspecionam o runtime real: `MojoRuntimePackageVerifierSelfTest` passou em 21 verificações, `Java8AndroidRuntimeInspectorSelfTest` em 26 e `Java8RuntimePackageSelfTest` em 7. Também cobrem metadados incorretos, arquivos ausentes, cabeçalhos ELF inválidos, links e entradas malformadas.
 
 ## Limites
 
