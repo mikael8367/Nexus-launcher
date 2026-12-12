@@ -58,6 +58,7 @@ public final class GameSessionOverlay extends FrameLayout {
     private Spinner keySpinner;
     private final StringBuilder logBuffer = new StringBuilder();
     private boolean drawerOpen;
+    private boolean logRenderScheduled;
     private int animationGeneration;
     private int resolutionPercent = 100;
 
@@ -249,15 +250,20 @@ public final class GameSessionOverlay extends FrameLayout {
     public void appendLog(String line) {
         if (line == null || line.length() == 0) return;
         Runnable append = () -> {
-            if (logBuffer.length() == 0) logText.setText("");
             logBuffer.append(line).append('\n');
             if (logBuffer.length() > MAX_LOG_CHARS) {
                 int removeTo = logBuffer.length() - MAX_LOG_CHARS;
                 int newline = logBuffer.indexOf("\n", removeTo);
                 logBuffer.delete(0, newline >= 0 ? newline + 1 : removeTo);
             }
-            logText.setText(logBuffer.toString());
-            logScroll.post(() -> logScroll.fullScroll(View.FOCUS_DOWN));
+            if (!logRenderScheduled) {
+                logRenderScheduled = true;
+                postDelayed(() -> {
+                    logRenderScheduled = false;
+                    logText.setText(logBuffer.toString());
+                    logScroll.fullScroll(View.FOCUS_DOWN);
+                }, 100L);
+            }
         };
         if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) append.run();
         else post(append);
