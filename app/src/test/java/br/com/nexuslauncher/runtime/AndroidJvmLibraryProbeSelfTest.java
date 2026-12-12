@@ -18,6 +18,7 @@ public final class AndroidJvmLibraryProbeSelfTest {
         if (args.length > 1) testNativeRejectsMissingSymbols(new File(args[1]));
         if (args.length > 2) testNativeRejectsInvalidElf(new File(args[2]));
         if (args.length > 3) testNativeRejectsMissingCreatedVms(new File(args[3]));
+        if (args.length > 0) testHostLibrarySearchPath();
         System.out.println("AndroidJvmLibraryProbeSelfTest: OK");
     }
 
@@ -50,6 +51,15 @@ public final class AndroidJvmLibraryProbeSelfTest {
             }
         }, "wrong library name");
         delete(directory);
+    }
+
+    private static void testHostLibrarySearchPath() throws Exception {
+        AndroidJvmLibraryProbe.configureLibrarySearchPath("/tmp:/usr/lib", 23);
+        expectIOException(new IoAction() {
+            @Override public void run() throws IOException {
+                AndroidJvmLibraryProbe.configureLibrarySearchPath(repeat('x', 32769), 23);
+            }
+        }, "oversized linker search path");
     }
 
     private static void testNativeProbe(File libJvm) throws Exception {
