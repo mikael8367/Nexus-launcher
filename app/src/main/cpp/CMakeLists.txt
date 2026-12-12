@@ -133,8 +133,9 @@ set(MOJO_LWJGL_JNI_HEADERS "${CMAKE_CURRENT_BINARY_DIR}/mojo-lwjgl2-jni-headers"
 set(MOJO_LWJGL_JAVA_CLASSES "${CMAKE_CURRENT_BINARY_DIR}/mojo-lwjgl2-java-classes")
 set(MOJO_LWJGL_DEFAULT_HEADER "${MOJO_LWJGL_JNI_HEADERS}/org_lwjgl_DefaultSysImplementation.h")
 set(MOJO_LWJGL_BUFFER_HEADER "${MOJO_LWJGL_JNI_HEADERS}/org_lwjgl_BufferUtils.h")
+set(MOJO_LWJGL_OPENAL_HEADER "${MOJO_LWJGL_JNI_HEADERS}/org_lwjgl_openal_AL.h")
 add_custom_command(
-        OUTPUT "${MOJO_LWJGL_DEFAULT_HEADER}" "${MOJO_LWJGL_BUFFER_HEADER}"
+        OUTPUT "${MOJO_LWJGL_DEFAULT_HEADER}" "${MOJO_LWJGL_BUFFER_HEADER}" "${MOJO_LWJGL_OPENAL_HEADER}"
         COMMAND "${CMAKE_COMMAND}" -E make_directory "${MOJO_LWJGL_JNI_HEADERS}" "${MOJO_LWJGL_JAVA_CLASSES}"
         COMMAND "${MOJO_HOST_JAVAC}"
                 -encoding UTF-8
@@ -143,15 +144,17 @@ add_custom_command(
                 -d "${MOJO_LWJGL_JAVA_CLASSES}"
                 "${mojo_lwjgl2_glfw_source_SOURCE_DIR}/src/java/org/lwjgl/DefaultSysImplementation.java"
                 "${mojo_lwjgl2_glfw_source_SOURCE_DIR}/src/java/org/lwjgl/BufferUtils.java"
+                "${mojo_lwjgl2_glfw_source_SOURCE_DIR}/src/java/org/lwjgl/openal/AL.java"
         DEPENDS
                 "${mojo_lwjgl2_glfw_source_SOURCE_DIR}/src/java/org/lwjgl/DefaultSysImplementation.java"
                 "${mojo_lwjgl2_glfw_source_SOURCE_DIR}/src/java/org/lwjgl/BufferUtils.java"
                 "${mojo_lwjgl2_glfw_source_SOURCE_DIR}/src/java/org/lwjgl/SysImplementation.java"
                 "${mojo_lwjgl2_glfw_source_SOURCE_DIR}/src/java/org/lwjgl/PointerBuffer.java"
+                "${mojo_lwjgl2_glfw_source_SOURCE_DIR}/src/java/org/lwjgl/openal/AL.java"
         COMMENT "Generating LWJGL 2 JNI headers with javac -h"
         VERBATIM)
 add_custom_target(mojo_lwjgl2_jni_headers
-        DEPENDS "${MOJO_LWJGL_DEFAULT_HEADER}" "${MOJO_LWJGL_BUFFER_HEADER}")
+        DEPENDS "${MOJO_LWJGL_DEFAULT_HEADER}" "${MOJO_LWJGL_BUFFER_HEADER}" "${MOJO_LWJGL_OPENAL_HEADER}")
 
 # Android NDK supplies JNI headers through its sysroot. FindJNI is intentionally
 # not used: it searches for a desktop JDK/AWT and fails for Android cross builds.
