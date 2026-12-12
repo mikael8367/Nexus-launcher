@@ -124,6 +124,8 @@ public final class LaunchFlowController {
         void onFinished(LaunchResult result);
         /** Optional input channel, delivered after the isolated GLFW surface is ready. */
         default void onInputReady(AndroidJliLaunchService.InputSender sender) { }
+        /** Receives live stdout/stderr lines from the isolated game process. */
+        default void onLog(String line) { }
     }
 
     /** Terminal outcome of one launch attempt; never claims a rendered game. */
@@ -345,6 +347,10 @@ public final class LaunchFlowController {
                         @Override public void onInputReady(AndroidJliLaunchService.InputSender sender) {
                             // AndroidJliLaunchService already delivers callbacks on callbackExecutor.
                             listener.onInputReady(sender);
+                        }
+
+                        @Override public void onLog(String line) {
+                            listener.onLog(line);
                         }
 
                         @Override public void onComplete(Integer jliExitCode, IOException error) {
