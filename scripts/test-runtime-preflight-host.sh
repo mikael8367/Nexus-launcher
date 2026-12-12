@@ -60,21 +60,33 @@ public final class PinnedRuntimeReceiptStore {
 }
 JAVA
 
-cat > "$RUNTIME_STUB_DIR/PinnedPojavRuntimeInstaller.java" <<'JAVA'
+cat > "$RUNTIME_STUB_DIR/MojoTarRuntimeStager.java" <<'JAVA'
+package br.com.nexuslauncher.game.runtime;
+
+import java.io.File;
+
+/** Compile-time TAR stager contract; archive staging itself is tested by another host suite. */
+public final class MojoTarRuntimeStager {
+    public static final long MAX_EXPANDED_BYTES = 512L * 1024L * 1024L;
+    public static final class StagedPair {
+        public final File directory;
+        public StagedPair(File directory) { this.directory = directory; }
+    }
+}
+JAVA
+
+cat > "$RUNTIME_STUB_DIR/MojoXzRuntimeStager.java" <<'JAVA'
 package br.com.nexuslauncher.game.runtime;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
 
-/** Host-test stub: no network downloads or runtime installation are performed by these tests. */
-public final class PinnedPojavRuntimeInstaller {
-    public interface Cancellation { boolean isCancelled(); }
-    public interface Listener {
-        void onProgress(int javaMajor, String phase, long completedBytes, long totalBytes);
-    }
-    public static VerifiedRuntimeInstaller.InstallResult install(int javaMajor, File root,
-            Cancellation cancellation, Listener listener) throws IOException {
-        throw new IOException("Pinned Android runtime installation is not exercised by host tests.");
+/** Compile-time XZ stager contract; this test invokes only the ZIP payload filter. */
+public final class MojoXzRuntimeStager {
+    static MojoTarRuntimeStager.StagedPair stageXzTarPair(InputStream universal,
+            InputStream arm64, File parent, String prefix) throws IOException {
+        throw new IOException("XZ/TAR staging is not exercised by this test.");
     }
 }
 JAVA
@@ -83,10 +95,13 @@ JAVA
     "$STUB_DIR/Build.java" \
     "$BUILD_DIR/stub/android/content/Context.java" \
     "$RUNTIME_STUB_DIR/PinnedRuntimeReceiptStore.java" \
-    "$RUNTIME_STUB_DIR/PinnedPojavRuntimeInstaller.java" \
+    "$RUNTIME_STUB_DIR/MojoTarRuntimeStager.java" \
+    "$RUNTIME_STUB_DIR/MojoXzRuntimeStager.java" \
     "$ROOT/app/src/main/java/br/com/nexuslauncher/game/runtime/Java8AndroidRuntimeInspector.java" \
     "$ROOT/app/src/main/java/br/com/nexuslauncher/game/runtime/VerifiedRuntimeInstaller.java" \
+    "$ROOT/app/src/main/java/br/com/nexuslauncher/game/runtime/PinnedPojavRuntimeInstaller.java" \
     "$ROOT/app/src/main/java/br/com/nexuslauncher/game/runtime/PojavRuntimeSourceCatalog.java" \
+    "$ROOT/app/src/main/java/br/com/nexuslauncher/game/runtime/RuntimeDiskSpace.java" \
     "$ROOT/app/src/main/java/br/com/nexuslauncher/game/runtime/RuntimeRegistry.java" \
     "$ROOT/app/src/main/java/br/com/nexuslauncher/game/runtime/RuntimeManager.java" \
     "$ROOT/app/src/main/java/br/com/nexuslauncher/game/runtime/RuntimeDependencyManifest.java" \
@@ -97,8 +112,10 @@ JAVA
     "$ROOT/app/src/test/java/br/com/nexuslauncher/runtime/AndroidRuntimeInspectorElfHeaderSelfTest.java" \
     "$ROOT/app/src/test/java/br/com/nexuslauncher/game/runtime/RuntimeRegistrySelfTest.java" \
     "$ROOT/app/src/test/java/br/com/nexuslauncher/game/runtime/RegisteredRuntimeLibraryPreflightSelfTest.java" \
-    "$ROOT/app/src/test/java/br/com/nexuslauncher/runtime/RegisteredJliLaunchGateHostSelfTest.java"
+    "$ROOT/app/src/test/java/br/com/nexuslauncher/runtime/RegisteredJliLaunchGateHostSelfTest.java" \
+    "$ROOT/app/src/test/java/br/com/nexuslauncher/game/runtime/PinnedPojavZipPayloadSelfTest.java"
 
+"$JAVA_HOME/bin/java" -cp "$CLASSES" br.com.nexuslauncher.game.runtime.PinnedPojavZipPayloadSelfTest
 "$JAVA_HOME/bin/java" -cp "$CLASSES" br.com.nexuslauncher.game.runtime.RegisteredRuntimeLibraryPreflightSelfTest
 "$JAVA_HOME/bin/java" -cp "$CLASSES" br.com.nexuslauncher.game.runtime.RuntimeRegistrySelfTest
 "$JAVA_HOME/bin/java" -cp "$CLASSES" br.com.nexuslauncher.runtime.RegisteredJliLaunchGateHostSelfTest

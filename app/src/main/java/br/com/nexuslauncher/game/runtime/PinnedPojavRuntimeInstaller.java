@@ -14,7 +14,9 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.HashSet;
 import java.util.Locale;
+import java.util.Set;
 import java.util.UUID;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
@@ -32,6 +34,10 @@ public final class PinnedPojavRuntimeInstaller {
     private static final long MAX_SOURCE_ZIP_BYTES = 64L * 1024L * 1024L;
     private static final long MAX_UNIVERSAL_BYTES = 32L * 1024L * 1024L;
     private static final long MAX_ARM64_BYTES = 8L * 1024L * 1024L;
+    private static final int MAX_SOURCE_ZIP_ENTRIES = 16;
+    private static final long MAX_IGNORED_ARCHIVE_ENTRY_BYTES = 12L * 1024L * 1024L;
+    private static final long MAX_IGNORED_ARCHIVE_BYTES = 24L * 1024L * 1024L;
+    private static final long MAX_VERSION_METADATA_BYTES = 4096L;
     private static final int CONNECT_TIMEOUT_MS = 15000;
     private static final int READ_TIMEOUT_MS = 30000;
     private static final int MAX_REDIRECTS = 5;
@@ -240,51 +246,99 @@ public final class PinnedPojavRuntimeInstaller {
         boolean sawArm64 = false;
         long universalBytes = 0;
         long arm64Bytes = 0;
+        long ignoredBytes = 0;
+        int entryCount = 0;
+        Set<String> seenNames = new HashSet<String>();
         try (ZipInputStream zip = new ZipInputStream(new BufferedInputStream(new FileInputStream(archive)))) {
             ZipEntry entry;
             byte[] buffer = new byte[32768];
             while ((entry = zip.getNextEntry()) != null) {
                 checkCancelled(cancellation);
+                if (++entryCount > MAX_SOURCE_ZIP_ENTRIES) {
+                    throw new IOException("O ZIP Java contém entradas demais.");
+                }
                 if (entry.isDirectory()) throw new IOException("O ZIP Java contém diretório inesperado.");
                 String name = entry.getName();
-                File output;
-                long limit;
-                if ("universal.tar.xz".equals(name) && !sawUniversal) {
-                    sawUniversal = true;
-                    output = universal;
-                    limit = MAX_UNIVERSAL_BYTES;
-                } else if ("bin-arm64.tar.xz".equals(name) && !sawArm64) {
-                    sawArm64 = true;
-                    output = arm64;
-                    limit = MAX_ARM64_BYTES;
-                } else {
-                    throw new IOException("O ZIP Java contém arquivo ausente, duplicado ou inesperado: " + safeName(name));
+                if (!seenNames.add(name)) {
+                    throw new IOException("O ZIP Java contém entrada duplicada: " + safeName(name));
                 }
-                if (entry.getSize() > limit) throw new IOException("Payload TAR.XZ excede o limite.");
-                long copied = 0;
-                try (FileOutputStream sink = new FileOutputStream(output)) {
-                    for (;;) {
-                        checkCancelled(cancellation);
-                        int count = zip.read(buffer);
-                        if (count < 0) break;
-                        if (count == 0) continue;
-                        if (count > limit - copied) throw new IOException("Payload TAR.XZ excede o limite durante a extração.");
-                        sink.write(buffer, 0, count);
-                        copied += count;
+
+                if ("universal.tar.xz".equals(name) || "bin-arm64.tar.xz".equals(name)) {
+                    File output;
+                    long limit;
+                    if ("universal.tar.xz".equals(name)) {
+                        sawUniversal = true;
+                        output = universal;
+                        limit = MAX_UNIVERSAL_BYTES;
+                    } else {
+                        sawArm64 = true;
+                        output = arm64;
+                        limit = MAX_ARM64_BYTES;
                     }
-                    sink.getFD().sync();
+                    if (entry.getSize() > limit) throw new IOException("Payload TAR.XZ excede o limite.");
+                    long copied = 0;
+                    try (FileOutputStream sink = new FileOutputStream(output)) {
+                        for (;;) {
+                            checkCancelled(cancellation);
+                            int count = zip.read(buffer);
+                            if (count < 0) break;
+                            if (count == 0) continue;
+                            if (count > limit - copied) {
+                                throw new IOException("Payload TAR.XZ excede o limite durante a extração.");
+                            }
+                            sink.write(buffer, 0, count);
+                            copied += count;
+                        }
+                        sink.getFD().sync();
+                    }
+                    if (copied == 0 || (entry.getSize() >= 0 && copied != entry.getSize())) {
+                        throw new IOException("Payload TAR.XZ incompleto.");
+                    }
+                    if ("universal.tar.xz".equals(name)) universalBytes = copied;
+                    else arm64Bytes = copied;
+                    zip.closeEntry();
+                    continue;
+                }
+
+                // The official upstream archive is multi-architecture. Drain only its known
+                // non-ARM64 members under strict byte quotas; never extract them into JAVA_HOME.
+                if (!isIgnoredMultiarchEntry(name)) {
+                    throw new IOException("O ZIP Java contém arquivo ausente ou não permitido: " + safeName(name));
+                }
+                long limit = "version".equals(name)
+                        ? MAX_VERSION_METADATA_BYTES : MAX_IGNORED_ARCHIVE_ENTRY_BYTES;
+                if (entry.getSize() > limit) {
+                    throw new IOException("Payload de arquitetura não selecionada excede o limite.");
+                }
+                long copied = 0;
+                for (;;) {
+                    checkCancelled(cancellation);
+                    int count = zip.read(buffer);
+                    if (count < 0) break;
+                    if (count == 0) continue;
+                    if (count > limit - copied
+                            || count > MAX_IGNORED_ARCHIVE_BYTES - ignoredBytes - copied) {
+                        throw new IOException("Payloads de arquiteturas não selecionadas excedem o limite total.");
+                    }
+                    copied += count;
                 }
                 if (copied == 0 || (entry.getSize() >= 0 && copied != entry.getSize())) {
-                    throw new IOException("Payload TAR.XZ incompleto.");
+                    throw new IOException("Payload opcional do ZIP Java está vazio ou incompleto.");
                 }
-                if ("universal.tar.xz".equals(name)) universalBytes = copied;
-                else arm64Bytes = copied;
+                ignoredBytes += copied;
                 zip.closeEntry();
             }
         }
         if (!sawUniversal || !sawArm64 || universalBytes == 0 || arm64Bytes == 0) {
             throw new IOException("O ZIP Java " + major + " não contém o par TAR.XZ ARM64 esperado.");
         }
+    }
+
+    private static boolean isIgnoredMultiarchEntry(String name) {
+        return "bin-arm.tar.xz".equals(name)
+                || "bin-x86.tar.xz".equals(name)
+                || "bin-x86_64.tar.xz".equals(name)
+                || "version".equals(name);
     }
 
     /** Removes only abandoned temporary directories created by this installer, after taking its OS lock. */

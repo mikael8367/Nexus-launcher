@@ -4,7 +4,7 @@ O fluxo ativo do aplicativo é `RuntimeManager.installPinnedPojavAsync` → `Pin
 
 ## Verificação e instalação
 
-Para Java 8, 17, 21 e 25, o instalador baixa o pacote oficial Mojo/Pojav Android ARM64 pela URL HTTPS fixada no código e verifica o SHA-256 completo antes de extrair qualquer payload. O ZIP precisa conter `universal.tar.xz` e `bin-arm64.tar.xz`. Os dois TAR.XZ são decodificados com limites de tamanho/memória, extraídos para staging privado e validados antes do rename final.
+Para Java 8, 17, 21 e 25, o instalador baixa o pacote oficial Mojo/Pojav Android ARM64 pela URL HTTPS fixada no código e verifica o SHA-256 completo antes de extrair qualquer payload. O ZIP multi-arquitetura pode conter `universal.tar.xz`, `bin-arm64.tar.xz`, `bin-arm.tar.xz`, `bin-x86.tar.xz`, `bin-x86_64.tar.xz` e `version`. O instalador valida e descarta os payloads das outras arquiteturas (sem extraí-los), aplicando limites por arquivo e total; somente `universal.tar.xz` e `bin-arm64.tar.xz` são extraídos para staging privado. Membros desconhecidos, duplicados ou diretórios são recusados. Os dois TAR.XZ selecionados são decodificados com limites de tamanho/memória e validados antes do rename final.
 
 A validação estrutural exige `release` com a versão esperada, `bin/java` ELF64 AArch64 executável, exatamente uma `libjvm.so` ELF64 AArch64 e exatamente uma `libjli.so` ELF64 AArch64 em layouts reconhecidos. Java 8 também passa pela inspeção adicional de `Java8AndroidRuntimeInspector`.
 

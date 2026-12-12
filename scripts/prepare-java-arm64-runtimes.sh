@@ -33,6 +33,22 @@ prepare_one() {
   printf '%s  %s\n' "$digest" "$source" | sha256sum --check --status
 
   unzip -Z1 "$source" > "$WORK/zip-list-$major.txt"
+  duplicate="$(sort "$WORK/zip-list-$major.txt" | uniq -d)"
+  if [ -n "$duplicate" ]; then
+    echo "ZIP Java $major contém entradas duplicadas:" >&2
+    printf '%s\n' "$duplicate" >&2
+    exit 1
+  fi
+  while IFS= read -r member; do
+    case "$member" in
+      universal.tar.xz|bin-arm64.tar.xz|bin-arm.tar.xz|bin-x86.tar.xz|bin-x86_64.tar.xz|version)
+        ;;
+      *)
+        echo "ZIP Java $major contém membro não permitido: $member" >&2
+        exit 1
+        ;;
+    esac
+  done < "$WORK/zip-list-$major.txt"
   for required in universal.tar.xz bin-arm64.tar.xz; do
     grep -Fxq "$required" "$WORK/zip-list-$major.txt" || {
       echo "Pacote Java $major não contém $required" >&2; exit 1;
