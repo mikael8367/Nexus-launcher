@@ -259,15 +259,17 @@ public final class AndroidJliLaunchService extends Service {
             int result;
             try {
                 if (!runtimeVersionProbe) {
+                    sendLog(reply, "[Nexus natives] Preparando EGL/GL4ES e a superfície Android.");
                     AndroidGlfwRuntime.prepare(this, gameSurface, surfaceWidth, surfaceHeight);
+                    sendLog(reply, "[Nexus natives] Ponte JNI GLFW e superfície Android preparadas.");
                     // Validate the actual ARM64 payload inside :jli_runtime, not in the UI process.
-                    // This loads LWJGL through Bionic and performs an OpenAL device open/close probe.
+                    // glfwInit() itself is invoked later by Minecraft's LWJGL startup, after JLI_Launch.
+                    sendLog(reply, "[Nexus natives] Carregando LWJGL 2 e testando o dispositivo OpenAL.");
                     br.com.nexuslauncher.game.launch.AndroidNativeLaunchGate.verifyInProcess(
                             new File(getApplicationInfo().nativeLibraryDir));
                     br.com.nexuslauncher.game.launch.AndroidNativeLaunchGate.requireReady();
                     sendInputReady(reply);
-                    System.out.println("[Nexus natives] LWJGL loaded; GLFW/GL4ES surface prepared; "
-                            + "OpenAL Android device probe passed.");
+                    sendLog(reply, "[Nexus natives] Pré-requisitos nativos aprovados; iniciando a JVM.");
                 }
                 result = JliLaunchBridge.launch(jli, data.getString(KEY_DIGEST), argv);
             } finally {
@@ -277,6 +279,8 @@ public final class AndroidJliLaunchService extends Service {
             sendResult(reply, result, false);
         } catch (IOException | RuntimeException failure) {
             // Do not forward exception text: paths and command-line arguments can be sensitive.
+            sendLog(reply, "[Nexus launch] Preparação interrompida antes do JLI: "
+                    + failure.getClass().getSimpleName() + ". Consulte o log técnico do launcher.");
             sendResult(reply, -1, true);
         }
         stopSelf();
