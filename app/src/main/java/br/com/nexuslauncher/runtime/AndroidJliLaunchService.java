@@ -273,8 +273,14 @@ public final class AndroidJliLaunchService extends Service {
                 }
                 result = JliLaunchBridge.launch(jli, data.getString(KEY_DIGEST), argv);
             } finally {
-                if (!runtimeVersionProbe) AndroidGlfwRuntime.surfaceDestroyed();
-                JliOutputCapture.stop();
+                try {
+                    if (!runtimeVersionProbe) AndroidGlfwRuntime.surfaceDestroyed();
+                } finally {
+                    if (!runtimeVersionProbe) {
+                        br.com.nexuslauncher.game.launch.AndroidNativeLaunchGate.invalidate();
+                    }
+                    JliOutputCapture.stop();
+                }
             }
             sendResult(reply, result, false);
         } catch (IOException | RuntimeException failure) {
