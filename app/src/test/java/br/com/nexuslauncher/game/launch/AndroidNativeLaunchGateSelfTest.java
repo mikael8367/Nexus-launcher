@@ -18,9 +18,10 @@ public final class AndroidNativeLaunchGateSelfTest {
         check(message.contains("android/arm64") && message.contains("lwjgl")
                         && message.contains("glfw") && message.contains("openal"),
                 "blocker names the Android ARM64 native stack");
-        check(message.contains("carga real") && message.contains("metadados")
-                        && message.contains("diretório vazio"),
-                "metadata and an empty extraction directory are explicitly insufficient");
+        check(message.contains("preparados neste processo")
+                        && message.contains("carregar lwjgl")
+                        && message.contains("openal"),
+                "readiness requires real process-local native loading and device probing");
         try {
             blockers.clear();
             throw new AssertionError("status blockers must be immutable");
@@ -31,8 +32,8 @@ public final class AndroidNativeLaunchGateSelfTest {
             AndroidNativeLaunchGate.requireReady();
             throw new AssertionError("JLI handoff must remain blocked");
         } catch (IOException expected) {
-            check(expected.getMessage().contains("Nativos Android/ARM64 bloqueados"),
-                    "handoff refusal explains the unverified native stack");
+            check(expected.getMessage().contains("Nativos Android/ARM64 ainda não foram preparados"),
+                    "handoff refusal explains that process-local validation is missing");
         }
         System.out.println("PASS: " + checks + " Android native launch gate assertions");
     }
