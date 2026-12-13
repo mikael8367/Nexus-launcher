@@ -84,6 +84,11 @@ public final class AndroidNativeLaunchGate {
         return verifiedStatus;
     }
 
+    /** Invalidates readiness when the native surface or process launch session ends. */
+    public static void invalidate() {
+        verifiedStatus = null;
+    }
+
     public static void requireReady() throws IOException {
         Status status = inspect();
         if (!status.isReady()) throw new IOException(BLOCKER);
