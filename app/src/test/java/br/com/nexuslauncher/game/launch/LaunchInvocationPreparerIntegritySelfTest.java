@@ -18,6 +18,7 @@ public final class LaunchInvocationPreparerIntegritySelfTest {
     public static void main(String[] args) throws Exception {
         testVerifiedArtifactsAccepted();
         testAdditionalNativeLibraryDirectoryIncluded();
+        testLwjglNativeLookupPathIsPreparedAndProtected();
         testLegacyMetadataWithoutHashesAccepted();
         testMissingAssetRejected();
         testCorruptedLibraryRejected();
@@ -57,6 +58,27 @@ public final class LaunchInvocationPreparerIntegritySelfTest {
             check(plan.jvmArguments.contains(expected),
                     "packaged Android native libraries are appended to the checked game natives path");
         } finally { fixture.close(); }
+    }
+
+    private static void testLwjglNativeLookupPathIsPreparedAndProtected() throws Exception {
+        Fixture fixture = new Fixture(true);
+        try {
+            LaunchPlan plan = LaunchInvocationPreparer.prepare(fixture.request());
+            String expected = "-Dorg.lwjgl.librarypath="
+                    + new File(fixture.root, "natives").getCanonicalPath();
+            check(plan.jvmArguments.contains(expected),
+                    "LWJGL 2 receives the checked per-version native extraction root");
+        } finally { fixture.close(); }
+
+        final Fixture conflicting = new Fixture(true);
+        try {
+            conflicting.metadata.getJSONObject("arguments").put("jvm",
+                    new JSONArray().put("-Dorg.lwjgl.librarypath=/tmp/untrusted-natives"));
+            writeJson(conflicting.versionJson, conflicting.metadata);
+            fails(new Checked() { public void run() throws Exception {
+                LaunchInvocationPreparer.prepare(conflicting.request());
+            }}, "version metadata cannot redirect LWJGL native loading outside the verified extraction root");
+        } finally { conflicting.close(); }
     }
 
     private static void testLegacyMetadataWithoutHashesAccepted() throws Exception {
