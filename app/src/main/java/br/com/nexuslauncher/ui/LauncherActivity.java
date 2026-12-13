@@ -464,9 +464,32 @@ public final class LauncherActivity extends Activity {
         play.setMinHeight(dp(54));
         play.setContentDescription("Jogar. Inicia o fluxo experimental vanilla: valida os arquivos, seleciona o runtime verificado e despacha a JVM no processo isolado.");
         play.setOnClickListener(v -> confirmVanillaLaunch());
+        // Route touchscreen input explicitly through performClick(). This avoids
+        // relying on TextView's default touch-to-click handling on vendor Android builds.
+        play.setOnTouchListener((v, event) -> {
+            int action = event.getActionMasked();
+            if (action == android.view.MotionEvent.ACTION_DOWN) {
+                v.setPressed(true);
+                return true;
+            }
+            if (action == android.view.MotionEvent.ACTION_UP) {
+                v.setPressed(false);
+                v.performClick();
+                return true;
+            }
+            if (action == android.view.MotionEvent.ACTION_CANCEL) {
+                v.setPressed(false);
+                return true;
+            }
+            return true;
+        });
+        playColumn.setFocusable(true);
+        playColumn.setClickable(true);
+        playColumn.setOnClickListener(v -> confirmVanillaLaunch());
         playColumn.addView(play, new LinearLayout.LayoutParams(-1, dp(54)));
         TextView playNote = text("VANILLA EXPERIMENTAL", 8, MUTED, true);
         playNote.setGravity(Gravity.CENTER);
+        playNote.setOnClickListener(v -> confirmVanillaLaunch());
         playColumn.addView(playNote, new LinearLayout.LayoutParams(-1, dp(16)));
         LinearLayout.LayoutParams playParams = new LinearLayout.LayoutParams(0, dp(74), 0.88f);
         playParams.setMargins(dp(7), 0, 0, 0);
