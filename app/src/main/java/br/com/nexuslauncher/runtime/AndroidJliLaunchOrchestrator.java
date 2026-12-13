@@ -32,6 +32,7 @@ public final class AndroidJliLaunchOrchestrator {
         AndroidJliLaunchService.launch(context, registry, runtimeId,
                 request.requiredJavaMajor(), request.independentlyTrustedLibJliSha256(),
                 request.copyArgv(), request.manifest(), request.gameSurface(),
-                request.surfaceWidth(), request.surfaceHeight(), true, callbackExecutor, callback);
+                request.surfaceWidth(), request.surfaceHeight(), request.rendererId(),
+                true, callbackExecutor, callback);
     }
 }

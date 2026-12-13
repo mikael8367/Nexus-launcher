@@ -65,6 +65,7 @@ public final class AndroidJliLaunchService {
     public static int hostJavaMajor;
     public static String[] hostArgv;
     public static RuntimeDependencyManifest hostManifest;
+    public static String hostRendererId;
     public static boolean hostAllowRisk;
     public static IOException hostFailure;
     public interface Callback { void onComplete(Integer result, IOException error); }
@@ -94,6 +95,15 @@ public final class AndroidJliLaunchService {
             RuntimeDependencyManifest manifest, Surface gameSurface,
             int surfaceWidth, int surfaceHeight,
             boolean allowRiskOfProcessExit, Executor callbackExecutor, Callback callback) throws IOException {
+        launch(context, registry, runtimeId, requiredJavaMajor, independentlyTrustedLibJliSha256,
+                argv, manifest, allowRiskOfProcessExit, callbackExecutor, callback);
+    }
+    public static void launch(Context context, RuntimeRegistry registry, String runtimeId,
+            int requiredJavaMajor, String independentlyTrustedLibJliSha256, String[] argv,
+            RuntimeDependencyManifest manifest, Surface gameSurface,
+            int surfaceWidth, int surfaceHeight, String rendererId,
+            boolean allowRiskOfProcessExit, Executor callbackExecutor, Callback callback) throws IOException {
+        hostRendererId = rendererId;
         launch(context, registry, runtimeId, requiredJavaMajor, independentlyTrustedLibJliSha256,
                 argv, manifest, allowRiskOfProcessExit, callbackExecutor, callback);
     }

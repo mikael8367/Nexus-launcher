@@ -21,6 +21,7 @@ import android.view.MotionEvent;
 import android.view.Surface;
 
 import br.com.nexuslauncher.graphics.AndroidGlfwRuntime;
+import br.com.nexuslauncher.graphics.RendererBackend;
 
 import br.com.nexuslauncher.game.runtime.RuntimeDependencyManifest;
 import br.com.nexuslauncher.game.runtime.RuntimeRegistry;
@@ -52,6 +53,7 @@ public final class AndroidJliLaunchService extends Service {
     private static final String KEY_LIBJVM = "libjvm";
     private static final String KEY_JVM_DIGEST = "jvm_digest";
     private static final String KEY_GAME_SURFACE = "game_surface";
+    private static final String KEY_RENDERER = "renderer_id";
     private static final String KEY_SURFACE_WIDTH = "surface_width";
     private static final String KEY_SURFACE_HEIGHT = "surface_height";
     private static final String KEY_TOUCH_ACTION = "touch_action";
@@ -90,10 +92,21 @@ public final class AndroidJliLaunchService extends Service {
                 argv, manifest, null, 0, 0, allowRiskOfProcessExit, callbackExecutor, callback);
     }
 
-    /** Renderer-capable request. A valid Android Surface is mandatory for a game handoff. */
+    /** Renderer-capable request (default renderer). A valid Android Surface is mandatory. */
     public static void launch(Context context, RuntimeRegistry registry, String runtimeId,
             int requiredJavaMajor, String independentlyTrustedLibJliSha256, String[] argv,
             RuntimeDependencyManifest manifest, Surface gameSurface, int surfaceWidth, int surfaceHeight,
+            boolean allowRiskOfProcessExit, Executor callbackExecutor, Callback callback) throws IOException {
+        launch(context, registry, runtimeId, requiredJavaMajor, independentlyTrustedLibJliSha256,
+                argv, manifest, gameSurface, surfaceWidth, surfaceHeight, RendererBackend.AUTO,
+                allowRiskOfProcessExit, callbackExecutor, callback);
+    }
+
+    /** Renderer-capable request with an explicit renderer preference. */
+    public static void launch(Context context, RuntimeRegistry registry, String runtimeId,
+            int requiredJavaMajor, String independentlyTrustedLibJliSha256, String[] argv,
+            RuntimeDependencyManifest manifest, Surface gameSurface, int surfaceWidth, int surfaceHeight,
+            String rendererId,
             boolean allowRiskOfProcessExit, Executor callbackExecutor, Callback callback) throws IOException {
         if (context == null || registry == null || callbackExecutor == null || callback == null) {
             throw new IllegalArgumentException("Context, registry e callback são obrigatórios.");
@@ -119,6 +132,15 @@ public final class AndroidJliLaunchService extends Service {
                 && requiredJavaMajor != 25) {
             throw new IOException("É necessário selecionar um runtime Android ARM64 verificado.");
         }
+        if (!runtimeVersionProbe) {
+            // Fail fast in this process too: never bind when the selected renderer's
+            // libraries are not packaged in the APK.
+            Context rendererContext = context.getApplicationContext();
+            if (rendererContext == null) rendererContext = context;
+            RendererBackend.Plan plan = RendererBackend.resolve(rendererId,
+                    new File(rendererContext.getApplicationInfo().nativeLibraryDir));
+            if (plan.isBlocked()) throw new IOException(plan.blockedReason);
+        }
         // Fail closed before binding: only a registered runtime that passes the ELF/tree preflight
         // can reach the isolated process. The report's actual libjli path handles JDK/JRE layouts.
         RegisteredJliLaunchGate.LaunchSpec request = RegisteredJliLaunchGate.prepare(registry,
@@ -137,7 +159,7 @@ public final class AndroidJliLaunchService extends Service {
         // service. The connection serializes bind completion against onServiceConnected().
         connection.setRequest(home, request.libJli, request.digest,
                 request.libJvm, request.libJvmDigest, request.argv,
-                gameSurface, surfaceWidth, surfaceHeight);
+                gameSurface, surfaceWidth, surfaceHeight, rendererId);
         Intent intent = new Intent(appContext, AndroidJliLaunchService.class);
         final boolean bound;
         try {
@@ -222,6 +244,7 @@ public final class AndroidJliLaunchService extends Service {
             Surface gameSurface = data.getParcelable(KEY_GAME_SURFACE);
             int surfaceWidth = data.getInt(KEY_SURFACE_WIDTH, 0);
             int surfaceHeight = data.getInt(KEY_SURFACE_HEIGHT, 0);
+            String rendererId = data.getString(KEY_RENDERER, "auto");
             if (values == null || values.isEmpty()) {
                 sendResult(reply, -1, true); stopSelf(); return;
             }
@@ -265,14 +288,14 @@ public final class AndroidJliLaunchService extends Service {
             int result;
             try {
                 if (!runtimeVersionProbe) {
-                    sendLog(reply, "[Nexus natives] Preparando EGL/GL4ES e a superfície Android.");
-                    AndroidGlfwRuntime.prepare(this, gameSurface, surfaceWidth, surfaceHeight);
+                    sendLog(reply, "[Nexus natives] Preparando EGL (" + rendererId + ") e a superfície Android.");
+                    AndroidGlfwRuntime.prepare(this, gameSurface, surfaceWidth, surfaceHeight, rendererId);
                     sendLog(reply, "[Nexus natives] Ponte JNI GLFW e superfície Android preparadas.");
                     // Validate the actual ARM64 payload inside :jli_runtime, not in the UI process.
                     // glfwInit() itself is invoked later by Minecraft's LWJGL startup, after JLI_Launch.
                     sendLog(reply, "[Nexus natives] Carregando LWJGL 2 e testando o dispositivo OpenAL.");
                     br.com.nexuslauncher.game.launch.AndroidNativeLaunchGate.verifyInProcess(
-                            new File(getApplicationInfo().nativeLibraryDir));
+                            new File(getApplicationInfo().nativeLibraryDir), rendererId);
                     br.com.nexuslauncher.game.launch.AndroidNativeLaunchGate.requireReady();
                     sendInputReady(reply);
                     sendLog(reply, "[Nexus natives] Pré-requisitos nativos aprovados; iniciando a JVM.");
@@ -510,6 +533,7 @@ public final class AndroidJliLaunchService extends Service {
         private Surface gameSurface;
         private int surfaceWidth;
         private int surfaceHeight;
+        private String rendererId;
 
         RequestConnection(Context context, Executor callbackExecutor, Callback callback) {
             this.context = context; this.callbackExecutor = callbackExecutor; this.callback = callback;
@@ -526,11 +550,12 @@ public final class AndroidJliLaunchService extends Service {
         }
         synchronized void setRequest(File runtimeHome, File runtimeLibJli, String trustedDigest,
                 File runtimeLibJvm, String trustedJvmDigest, String[] arguments,
-                Surface rendererSurface, int width, int height) {
+                Surface rendererSurface, int width, int height, String rendererId) {
             home = runtimeHome; libJli = runtimeLibJli; digest = trustedDigest;
             libJvm = runtimeLibJvm; libJvmDigest = trustedJvmDigest;
             argv = Arrays.copyOf(arguments, arguments.length);
             gameSurface = rendererSurface; surfaceWidth = width; surfaceHeight = height;
+            this.rendererId = rendererId;
             response = new Messenger(new Handler(Looper.getMainLooper()) {
                 @Override public void handleMessage(Message message) {
                     if (message.what == MSG_INPUT_READY) {
@@ -668,6 +693,7 @@ public final class AndroidJliLaunchService extends Service {
             data.putParcelable(KEY_GAME_SURFACE, gameSurface);
             data.putInt(KEY_SURFACE_WIDTH, surfaceWidth);
             data.putInt(KEY_SURFACE_HEIGHT, surfaceHeight);
+            data.putString(KEY_RENDERER, rendererId);
             data.putStringArrayList(KEY_ARGV, new ArrayList<String>(Arrays.asList(argv)));
             data.putBoolean(KEY_EXPLICIT_OPT_IN, true);
             message.setData(data);
@@ -678,6 +704,7 @@ public final class AndroidJliLaunchService extends Service {
             home = null;
             libJvm = null;
             gameSurface = null;
+            rendererId = null;
         }
         @Override public void onServiceDisconnected(ComponentName name) {
             finish(null, new IOException("O processo JLI terminou sem retornar um resultado."));

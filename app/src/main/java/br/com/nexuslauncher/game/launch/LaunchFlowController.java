@@ -69,6 +69,7 @@ public final class LaunchFlowController {
         public final Surface gameSurface;
         public final int surfaceWidth;
         public final int surfaceHeight;
+        public final String rendererId;
 
         public Inputs(String versionId, File gameDirectory, RuntimeRegistry registry,
                       RuntimeSelectionSource runtimeSource, String offlinePlayerName,
@@ -84,6 +85,17 @@ public final class LaunchFlowController {
                       String pinnedLibJliSha256, boolean riskAcknowledged,
                       boolean trustMaterialAcknowledged, int memoryMb, int width, int height,
                       Surface gameSurface, int surfaceWidth, int surfaceHeight) {
+            this(versionId, gameDirectory, registry, runtimeSource, offlinePlayerName,
+                    pinnedLibJliSha256, riskAcknowledged, trustMaterialAcknowledged,
+                    memoryMb, width, height, gameSurface, surfaceWidth, surfaceHeight, "auto");
+        }
+
+        public Inputs(String versionId, File gameDirectory, RuntimeRegistry registry,
+                      RuntimeSelectionSource runtimeSource, String offlinePlayerName,
+                      String pinnedLibJliSha256, boolean riskAcknowledged,
+                      boolean trustMaterialAcknowledged, int memoryMb, int width, int height,
+                      Surface gameSurface, int surfaceWidth, int surfaceHeight,
+                      String rendererId) {
             if (versionId == null || versionId.trim().length() == 0) {
                 throw new IllegalArgumentException("A versão do Minecraft é obrigatória.");
             }
@@ -116,6 +128,8 @@ public final class LaunchFlowController {
             this.gameSurface = gameSurface;
             this.surfaceWidth = surfaceWidth;
             this.surfaceHeight = surfaceHeight;
+            this.rendererId = (rendererId == null || rendererId.trim().length() == 0)
+                    ? "auto" : rendererId.trim();
         }
     }
 
@@ -341,7 +355,7 @@ public final class LaunchFlowController {
         reportStage(callbackExecutor, listener, stage);
         JliLaunchRequest jliRequest = JliLaunchRequest.prepare(plan, entry.id, trustedLibJli,
                 manifest, inputs.riskAcknowledged, inputs.trustMaterialAcknowledged,
-                inputs.gameSurface, inputs.surfaceWidth, inputs.surfaceHeight);
+                inputs.gameSurface, inputs.surfaceWidth, inputs.surfaceHeight, inputs.rendererId);
         JliOutputCapture.clearTail();
         final Integer[] exitCode = new Integer[] { null };
         final IOException[] failure = new IOException[] { null };

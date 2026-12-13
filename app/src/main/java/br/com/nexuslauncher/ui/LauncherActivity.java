@@ -1248,9 +1248,9 @@ public final class LauncherActivity extends Activity {
         box.addView(rendererChoice, margin(matchWrap(), 0, 5, 0, 0));
 
         addText(box, "RENDERIZADORES INCLUÍDOS", 10, ACCENT, true);
-        addText(box, "Holy GL4ES — biblioteca ARM64 incluída. É o backend gráfico usado atualmente pelo GLFW Android.", 10, WHITE, false);
-        addText(box, "LTW — ainda não instalado. Zink — ainda não instalado. MobileGlues — ainda não instalado. Essas opções ficam visíveis, mas não podem ser ativadas até os componentes nativos e a integração serem adicionados.", 10, MUTED, false);
-        addText(box, "Automático usa o backend disponível (Holy GL4ES). A seleção explícita de Holy GL4ES também é aplicada ao caminho de inicialização atual.", 10, MUTED, false);
+        addText(box, "Holy GL4ES, MobileGlues e Zink (Mesa/Kopper) — bibliotecas ARM64 empacotadas no APK e conectadas ao backend GLFW Android.", 10, WHITE, false);
+        addText(box, "LTW não se aplica ao pipeline LWJGL2 atual (ele requer LWJGL3); por isso permanece indisponível para esta versão do jogo.", 10, MUTED, false);
+        addText(box, "Automático usa Holy GL4ES. A seleção explícita é aplicada ao caminho de inicialização atual e falha de forma controlada se a biblioteca do renderer não estiver presente.", 10, MUTED, false);
     }
 
     private String runtimePreferenceLabel() {
@@ -1308,18 +1308,18 @@ public final class LauncherActivity extends Activity {
         final String[] labels = {
                 "Automático — usa Holy GL4ES disponível",
                 "Holy GL4ES — INSTALADO (ARM64)",
-                "LTW — NÃO INSTALADO",
-                "Zink (Vulkan/Mesa) — NÃO INSTALADO",
-                "MobileGlues — NÃO INSTALADO"
+                "LTW — requer LWJGL3 (não aplicável ao pipeline atual)",
+                "Zink (Vulkan/Mesa/Kopper) — INSTALADO (empacotado)",
+                "MobileGlues — INSTALADO (empacotado)"
         };
         int selected = Math.max(0, java.util.Arrays.asList(ids).indexOf(selectedRendererId));
         new AlertDialog.Builder(this).setTitle("Renderizador do Minecraft")
                 .setSingleChoiceItems(labels, selected, (dialog, which) -> {
                     String requested = ids[which];
-                    if (!"auto".equals(requested) && !"holy_gl4es".equals(requested)) {
+                    if ("ltw".equals(requested)) {
                         Toast.makeText(this,
-                                rendererLabel(requested)
-                                        + " ainda não está instalado com integração Android. A preferência atual foi mantida.",
+                                "LTW requer LWJGL3 e não se aplica ao pipeline LWJGL2 atual"
+                                        + " (Minecraft 1.12.2). A preferência atual foi mantida.",
                                 Toast.LENGTH_LONG).show();
                         return;
                     }
@@ -1349,9 +1349,11 @@ public final class LauncherActivity extends Activity {
     }
 
     private static String normalizeRendererPreference(String value) {
-        // Only these choices have a complete launch path in this revision.
+        // Only packaged renderers have a complete launch path in this revision.
         // Unsupported legacy preferences must never silently appear as active.
-        if ("holy_gl4es".equals(value)) return "holy_gl4es";
+        if ("holy_gl4es".equals(value) || "mobileglues".equals(value) || "zink".equals(value)) {
+            return value;
+        }
         return "auto";
     }
 
@@ -2600,12 +2602,12 @@ public final class LauncherActivity extends Activity {
                     .setPositiveButton("Entendi", null).create());
             return;
         }
-        if (!"auto".equals(selectedRendererId) && !"holy_gl4es".equals(selectedRendererId)) {
+        if ("ltw".equals(selectedRendererId)) {
             showStyledDialog(new AlertDialog.Builder(this)
-                    .setTitle("Renderizador ainda não suportado")
-                    .setMessage("O backend GLFW Android está sendo integrado com GL4ES. "
-                            + rendererLabel(selectedRendererId)
-                            + " ainda não está conectado; selecione Automático ou Holy GL4ES.")
+                    .setTitle("Renderizador não aplicável")
+                    .setMessage("LTW requer a pilha LWJGL3 e não se aplica ao pipeline"
+                            + " LWJGL2 atual (Minecraft 1.12.2). Selecione Automático,"
+                            + " Holy GL4ES, MobileGlues ou Zink.")
                     .setPositiveButton("Entendi", null).create());
             return;
         }
@@ -2713,7 +2715,8 @@ public final class LauncherActivity extends Activity {
                     null,
                     riskAcknowledged,
                     trustMaterialAcknowledged,
-                    1024, surfaceWidth, surfaceHeight, surface, surfaceWidth, surfaceHeight);
+                    1024, surfaceWidth, surfaceHeight, surface, surfaceWidth, surfaceHeight,
+                    selectedRendererId);
             LaunchFlowController.Handle createdHandle = LaunchFlowController.launch(
                     this, inputs, worker, mainExecutor, new LaunchFlowController.Listener() {
                         @Override public void onStage(String stage) {

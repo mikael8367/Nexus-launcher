@@ -18,7 +18,7 @@ Launcher Android para Minecraft: Java Edition, com foco inicial em Android ARM64
 | Java ARM64 | Pacotes de Java 8, 17, 21 e 25 estão versionados em third_party/mojolauncher-runtimes/; isso não significa que estejam embutidos no APK |
 | JLI/JVM | Serviço Android isolado e ponte JNI/JLI implementados; execução real depende de runtime válido e das verificações de integridade |
 | GLFW Android / MojoExec | Integração de preparação da superfície e callbacks presente; não equivale a comprovar uma sessão Minecraft renderizada |
-| GL4ES / EGL | Biblioteca GL4ES e código de preparação/probe presentes; renderização completa do Minecraft ainda não validada |
+| GL4ES / EGL / renderizadores | Seletor com Holy GL4ES, MobileGlues e Zink (Mesa/Kopper) empacotados e conectados ao backend GLFW via `MojoExec.prepareEgl`; LTW não se aplica ao pipeline LWJGL2 atual. Renderização completa do Minecraft ainda não validada em dispositivo |
 | LWJGL ARM64 | Workflow e script de compilação para gerar pacote ARM64; o artefato precisa ser produzido e integrado ao pacote de execução |
 | OpenAL | Build nativo configurado com OpenAL Soft/OpenSL ES e teste de abertura do dispositivo; áudio do Minecraft ainda depende da integração LWJGL |
 | Entrada por toque/teclado | Classes de ponte de entrada, fila de eventos e overlay presentes; validação ponta a ponta no jogo pendente |
@@ -40,7 +40,7 @@ Launcher Android para Minecraft: Java Edition, com foco inicial em Android ARM64
 
 1. **Fechar a integração dos binários nativos:** garantir que os arquivos corretos de LWJGL, GLFW/MojoExec, GL4ES, OpenAL e dependências estejam disponíveis no diretório nativo esperado no dispositivo.
 2. **Validar a JVM no Android real:** confirmar carregamento de libjli.so e libjvm.so, ABI, dependências ELF, argumentos e encerramento controlado para cada runtime suportado.
-3. **Concluir a cadeia Minecraft → LWJGL → GLFW → EGL/GL4ES:** a preparação da superfície e os probes não provam que o Minecraft consiga criar a janela, o contexto gráfico e desenhar os frames.
+3. **Concluir a cadeia Minecraft → LWJGL → GLFW → EGL (GL4ES/MobileGlues/Zink):** a preparação da superfície e os probes não provam que o Minecraft consiga criar a janela, o contexto gráfico e desenhar os frames.
 4. **Validar áudio e controles dentro do jogo:** o teste do dispositivo OpenAL não comprova reprodução pelo binding LWJGL; os eventos de toque/teclado precisam ser testados ponta a ponta.
 5. **Executar testes em dispositivo ARM64:** instalação limpa, download de versão, seleção de Java, inicialização, troca de superfície, rotação/configurações, logs, encerramento e recuperação de falhas.
 6. **Confirmar compatibilidade por versão:** Forge, Fabric, OptiFine e outras combinações exigem testes individuais; a presença de instaladores não significa suporte universal.

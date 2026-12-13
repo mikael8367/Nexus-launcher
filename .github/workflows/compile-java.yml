@@ -57,6 +57,11 @@ jobs:
             liblwjgl64.so \
             libjawt.so \
             libgl4es_114.so \
+            libmobileglues.so \
+            libEGL_mesa.so \
+            libglapi.so \
+            libglxshim.so \
+            libzink_dri.so \
             libawt_headless.so \
             libawt_xawt.so; do
             test -s "$NATIVE_DIR/$NAME" || { echo "Biblioteca não foi empacotada: $NAME" >&2; exit 1; }
@@ -113,6 +118,13 @@ jobs:
           readelf -h app/src/main/jniLibs/arm64-v8a/libjawt.so | grep -F 'ELF64'
           readelf -h app/src/main/jniLibs/arm64-v8a/libjawt.so | grep -F 'AArch64'
           echo "Verificados LWJGL2 JNI e jawt ARM64: $LWJGL2"
+          MOBILGLUES_LIB="app/src/main/jniLibs/arm64-v8a/libmobileglues.so"
+          MESA_EGL_LIB="app/src/main/jniLibs/arm64-v8a/libEGL_mesa.so"
+          for SYM in eglGetDisplay eglCreateContext eglCreateWindowSurface eglMakeCurrent eglSwapBuffers eglTerminate; do
+            nm -D "$MOBILGLUES_LIB" | grep -Fq " T $SYM" || { echo "Missing EGL symbol in libmobileglues.so: $SYM" >&2; exit 1; }
+            nm -D "$MESA_EGL_LIB" | grep -Fq " T $SYM" || { echo "Missing EGL symbol in libEGL_mesa.so: $SYM" >&2; exit 1; }
+          done
+          echo "Verificados provedores EGL MobileGlues e Mesa/Zink"
           # Full JNI surface the game depends on, cross-checked against the pinned
           # Mojo liblwjgl64.so exports and the dnbootstrap/MojoExec declarations.
           for SYM in \

@@ -1,6 +1,7 @@
 package br.com.nexuslauncher.game.launch;
 
 import br.com.nexuslauncher.graphics.AndroidGlfwRuntime;
+import br.com.nexuslauncher.graphics.RendererBackend;
 import br.com.nexuslauncher.runtime.OpenALRuntime;
 
 import java.io.File;
@@ -47,10 +48,21 @@ public final class AndroidNativeLaunchGate {
      * Bionic can load it or resolve its transitive dependencies.
      */
     public static synchronized Status verifyInProcess(File nativeLibraryDirectory) throws IOException {
+        return verifyInProcess(nativeLibraryDirectory, RendererBackend.AUTO);
+    }
+
+    public static synchronized Status verifyInProcess(File nativeLibraryDirectory,
+            String rendererId) throws IOException {
         verifiedStatus = null;
         File root = validateNativeDirectory(nativeLibraryDirectory);
 
-        requirePackaged(root, "libgl4es_114.so");
+        RendererBackend.Plan plan = RendererBackend.resolve(rendererId, root);
+        if (plan.isBlocked()) {
+            throw new IOException(plan.blockedReason);
+        }
+        for (String required : plan.requiredLibraries) {
+            requirePackaged(root, required);
+        }
         requirePackaged(root, "libmojoexec.so");
         requirePackaged(root, "libglfw.so");
         requirePackaged(root, "liblwjgl64.so");

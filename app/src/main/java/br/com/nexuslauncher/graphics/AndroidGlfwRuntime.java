@@ -2,6 +2,7 @@ package br.com.nexuslauncher.graphics;
 
 import android.content.Context;
 import android.graphics.SurfaceTexture;
+import android.system.ErrnoException;
 import android.system.Os;
 import android.view.MotionEvent;
 import android.view.Surface;
@@ -35,11 +36,18 @@ public final class AndroidGlfwRuntime {
 
     private AndroidGlfwRuntime() { }
 
-    /**
-     * Configures the Android GLES provider, installs all JNI callbacks, and transfers a valid
-     * Surface to GLFW. Must be called in the :jli_runtime process before JLI_Launch.
-     */
+    /** Prepares with the default (auto -> Holy GL4ES) renderer. */
     public static void prepare(Context context, Surface surface, int width, int height) throws IOException {
+        prepare(context, surface, width, height, RendererBackend.AUTO);
+    }
+
+    /**
+     * Configures the selected renderer's EGL provider, installs all JNI callbacks, and
+     * transfers a valid Surface to GLFW. Must be called in the :jli_runtime process
+     * before JLI_Launch. Fails closed when the selected renderer is not packaged.
+     */
+    public static void prepare(Context context, Surface surface, int width, int height,
+            String rendererId) throws IOException {
         if (context == null || surface == null || !surface.isValid()) {
             throw new IOException("A superfície Android do jogo não está válida.");
         }
@@ -60,27 +68,40 @@ public final class AndroidGlfwRuntime {
             Context app = context.getApplicationContext();
             if (app == null) app = context;
             File nativeDir = new File(app.getApplicationInfo().nativeLibraryDir).getCanonicalFile();
-            File gl4es = new File(nativeDir, GL4ES_LIBRARY).getCanonicalFile();
-            if (!gl4es.isFile() || !gl4es.canRead()
-                    || !gl4es.getParentFile().equals(nativeDir)) {
-                throw new IOException("A biblioteca GL4ES ARM64 não está instalada no diretório nativo do app.");
+            RendererBackend.Plan plan = RendererBackend.resolve(rendererId, nativeDir);
+            if (plan.isBlocked()) {
+                throw new IOException(plan.blockedReason);
             }
 
             // MojoExec is the pinned Android loader bridge required by Mojo's GLFW platform.
             System.loadLibrary("mojoexec");
             MojoExec.setNativeLibraryDir(nativeDir.getAbsolutePath());
 
-            // These are the same GLES provider variables used by MojoLauncher for GL4ES.
-            Os.setenv("LIBGL_EGL", "libEGL.so", true);
-            Os.setenv("LIBGL_GLES", "libGLESv2.so", true);
-            Os.setenv("LIBGL_NOERROR", "1", true);
-            Os.setenv("force_glsl_extensions_warn", "true", true);
-            Os.setenv("allow_higher_compat_version", "true", true);
-            Os.setenv("allow_glsl_extension_directive_midshader", "true", true);
+            // Zink additionally needs its glX shim loaded so LWJGL's GL entry-point
+            // lookup resolves through Mesa/Zink instead of the system GL.
+            if (plan.glShimLibrary != null) {
+                String stem = plan.glShimLibrary;
+                if (stem.startsWith("lib")) stem = stem.substring(3);
+                if (stem.endsWith(".so")) stem = stem.substring(0, stem.length() - 3);
+                System.loadLibrary(stem);
+            }
 
-            // GL4ES provides the OpenGL compatibility layer; GLFW requests an OpenGL ES 2 context.
-            if (!MojoExec.prepareEgl(gl4es.getAbsolutePath(), false, true, 2)) {
-                throw new IOException("MojoExec não conseguiu preparar o EGL/GL4ES.");
+            for (java.util.Map.Entry<String, String> env : plan.environment.entrySet()) {
+                try {
+                    Os.setenv(env.getKey(), env.getValue(), true);
+                } catch (ErrnoException failure) {
+                    throw new IOException("Não foi possível configurar o ambiente do renderizador "
+                            + RendererBackend.label(plan.effectiveId) + ".", failure);
+                }
+            }
+
+            // The selected renderer provides the EGL implementation GLFW creates
+            // its context through (GL4ES, MobileGlues or Mesa/Zink).
+            File eglProvider = new File(nativeDir, plan.eglProviderLibrary).getCanonicalFile();
+            if (!MojoExec.prepareEgl(eglProvider.getAbsolutePath(), false,
+                    plan.useGles, plan.glesMajor)) {
+                throw new IOException("MojoExec não conseguiu preparar o EGL via "
+                        + RendererBackend.label(plan.effectiveId) + ".");
             }
             MojoExec.setDisplayParams(width, height, 60.0f);
 
@@ -98,7 +119,7 @@ public final class AndroidGlfwRuntime {
         } catch (IOException error) {
             throw error;
         } catch (Throwable error) {
-            throw new IOException("Falha ao preparar o backend GLFW/GL4ES Android.", error);
+            throw new IOException("Falha ao preparar o backend GLFW/renderizador Android.", error);
         } finally {
             if (!success) {
                 // If attachment succeeded but a later JNI call failed, release the

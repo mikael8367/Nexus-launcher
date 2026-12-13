@@ -37,6 +37,8 @@ javac -source 1.8 -target 1.8 -encoding UTF-8 -d "$CLASSES" \
     "$ROOT/app/src/test/java/br/com/nexuslauncher/game/launch/GameNativeLibraryPathSelfTest.java" \
     "$ROOT/app/src/main/java/br/com/nexuslauncher/graphics/RendererCacheManager.java" \
     "$ROOT/app/src/test/java/br/com/nexuslauncher/graphics/RendererCacheManagerSelfTest.java" \
+    "$ROOT/app/src/main/java/br/com/nexuslauncher/graphics/RendererBackend.java" \
+    "$ROOT/app/src/test/java/br/com/nexuslauncher/graphics/RendererBackendSelfTest.java" \
     "$ROOT/app/src/main/java/br/com/nexuslauncher/graphics/GameInputSink.java" \
     "$ROOT/app/src/main/java/br/com/nexuslauncher/graphics/GameInputQueue.java" \
     "$ROOT/app/src/test/java/br/com/nexuslauncher/graphics/GameInputQueueSelfTest.java" \
@@ -80,6 +82,7 @@ java -cp "$CLASSES" br.com.nexuslauncher.game.launch.GameNativeLibraryPathSelfTe
 java -cp "$CLASSES" br.com.nexuslauncher.graphics.GameInputQueueSelfTest
 java -cp "$CLASSES" br.com.nexuslauncher.graphics.GameTouchInputSelfTest
 java -cp "$CLASSES" br.com.nexuslauncher.graphics.RendererCacheManagerSelfTest
+java -cp "$CLASSES" br.com.nexuslauncher.graphics.RendererBackendSelfTest
 java -cp "$CLASSES" br.com.nexuslauncher.runtime.AndroidRuntimeArchitectureSelfTest
 java -cp "$CLASSES" br.com.nexuslauncher.graphics.EglSurfaceStateMachineSelfTest
 java -cp "$CLASSES" br.com.nexuslauncher.graphics.GraphicsPreflightSelfTest
