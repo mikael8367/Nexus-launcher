@@ -78,7 +78,8 @@ public final class AndroidNativeLaunchGate {
         }
 
         // The GLFW preparation path returns only after MojoExec has loaded GL4ES,
-        // configured EGL, initialized GLFW, and attached the Android Surface.
+        // configured EGL, initialized the GLFW JNI bridge, and attached the Android Surface.
+        // Minecraft performs the actual glfwInit() later through LWJGL.
         verifiedStatus = new Status(Collections.<String>emptyList());
         return verifiedStatus;
     }
