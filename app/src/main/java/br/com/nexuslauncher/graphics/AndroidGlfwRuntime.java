@@ -55,6 +55,7 @@ public final class AndroidGlfwRuntime {
         GLFW_INITIALIZED.set(false);
 
         boolean success = false;
+        boolean surfaceAttached = false;
         try {
             Context app = context.getApplicationContext();
             if (app == null) app = context;
@@ -91,6 +92,7 @@ public final class AndroidGlfwRuntime {
             // The native backend acquires an ANativeWindow reference from this Surface. It later
             // creates the EGLSurface from the GLFW render thread; no EGL context is shared with ART.
             GLFW.nativeSurfaceCreated(surface);
+            surfaceAttached = true;
             GLFW.nativeSurfaceUpdated();
             success = true;
         } catch (IOException error) {
@@ -98,7 +100,15 @@ public final class AndroidGlfwRuntime {
         } catch (Throwable error) {
             throw new IOException("Falha ao preparar o backend GLFW/GL4ES Android.", error);
         } finally {
-            if (!success) PREPARED.set(false);
+            if (!success) {
+                // If attachment succeeded but a later JNI call failed, release the
+                // ANativeWindow reference rather than leaving a stale native surface.
+                if (surfaceAttached) {
+                    try { GLFW.nativeSurfaceDestroyed(); }
+                    catch (Throwable ignored) { }
+                }
+                PREPARED.set(false);
+            }
         }
     }
 
