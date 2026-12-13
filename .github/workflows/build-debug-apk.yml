@@ -1,9 +1,7 @@
 name: Build Android APK (artifact only)
 
 on:
-  push:
-    branches:
-      - mobile-version
+  # APK builds are manual only. A normal code push must never generate an APK.
   workflow_dispatch:
 
 permissions:
