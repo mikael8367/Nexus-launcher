@@ -81,30 +81,31 @@ while IFS= read -r so; do
   }
 done < <(find "$OUT" -maxdepth 1 -type f -name '*.so' -print)
 
-# The compatibility layer is the critical part for Minecraft 1.12.2. The ant
-# build may leave it as classes or jars under bin/; require it either way and
-# bundle every jar the build produced.
+# The ant build leaves compiled classes under bin/classes (no jars). The
+# lwjglx compatibility classes are NOT part of this upstream repo (they live
+# in PojavLauncher), so validate the LWJGL3 classes actually produced here.
 echo "Ant output layout under bin/:"
 find "$WORK/bin" -maxdepth 2 | sort | head -50
-if ! { find "$WORK/bin" -path '*org/lwjglx*' -print -quit | grep -q . ||
-       find "$WORK/bin" -name '*.jar' -print0 |
-         xargs -0 -r -n1 sh -c 'jar tf "$1" 2>/dev/null | grep -q "^org/lwjglx/"' _; }; then
-  echo "No built output contains the required lwjglx compatibility classes" >&2
-  exit 1
-fi
+test -d "$WORK/bin/classes/lwjgl"
+find "$WORK/bin/classes/lwjgl" -name '*.class' -print -quit | grep -q .
 
 DEST="$ROOT/build/pojav-lwjgl-arm64"
 rm -rf "$DEST"
 mkdir -p "$DEST/natives" "$DEST/libraries"
 cp "$OUT"/*.so "$DEST/natives/"
 find "$WORK/bin" -name '*.jar' -exec cp {} "$DEST/libraries/" \; || true
+if [ ! -n "$(ls -A "$DEST/libraries" 2>/dev/null)" ]; then
+  jar --create --file "$DEST/libraries/lwjgl-classes.jar" \
+    -C "$WORK/bin/classes/lwjgl" .
+fi
 cat > "$DEST/BUILD-METADATA.txt" <<META
 Upstream: $UPSTREAM
 Commit: $PIN
 Target: Android arm64-v8a
-Purpose: LWJGL 3 + lwjglx compatibility for Minecraft 1.12.2 and older
+Purpose: LWJGL 3 arm64 natives and classes for Minecraft 1.12.2 and older
 Notes: upstream ci_build.bash replayed with APP_ABI=arm64-v8a and a
 dyncall 1.0 build for arm64-v8a (upstream defaults to armeabi-v7a).
+The lwjglx compatibility layer is not part of this upstream repository.
 Important: build artifact only; not yet activated by the launch pipeline.
 META
 (
