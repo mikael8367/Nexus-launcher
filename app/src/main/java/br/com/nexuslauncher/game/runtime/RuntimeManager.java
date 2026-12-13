@@ -51,6 +51,11 @@ public final class RuntimeManager implements AutoCloseable {
 
     public RuntimeRegistry registry() { return registry; }
 
+    /** Keystore receipt protection failure detail, or null when receipts persist normally. */
+    public String receiptProtectionError() {
+        return receiptStore == null ? null : receiptStore.protectionError();
+    }
+
     public Operation refreshAsync(Executor callbackExecutor, Callback<List<RuntimeRegistry.Entry>> callback) {
         return submit(callbackExecutor, callback, new Work<List<RuntimeRegistry.Entry>>() {
             @Override public List<RuntimeRegistry.Entry> run(Operation operation) throws Exception {

@@ -54,7 +54,9 @@ import java.io.IOException;
 /** Host-test stub for Android Keystore receipt persistence. */
 public final class PinnedRuntimeReceiptStore {
     public PinnedRuntimeReceiptStore(Context context) { }
-    public void ensureReady() throws IOException { }
+    public void ensureReady() { }
+    public boolean isAvailable() { return true; }
+    public String protectionError() { return null; }
     void save(RuntimeRegistry.Entry entry) throws IOException { }
     public void restore(RuntimeRegistry registry) { }
 }

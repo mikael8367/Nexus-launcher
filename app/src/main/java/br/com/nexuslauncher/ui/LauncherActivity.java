@@ -1505,6 +1505,14 @@ public final class LauncherActivity extends Activity {
 
     private String runtimeStatusText() {
         StringBuilder status = new StringBuilder(runtimeDiagnostics());
+        String receiptError = runtimeManager == null ? null : runtimeManager.receiptProtectionError();
+        if (receiptError != null) {
+            String detail = receiptError.replace('\n', ' ').replace('\r', ' ').trim();
+            if (detail.length() > 180) detail = detail.substring(0, 177) + "…";
+            status.append("\n\nRECIBOS: proteção do Android Keystore indisponível (")
+                    .append(detail)
+                    .append("); os runtimes valem somente nesta sessão e precisarão ser recuperados/reinstalados na próxima abertura.");
+        }
         if (runtimeInstallMessage != null && runtimeInstallMessage.length() > 0) {
             status.append("\n\nINSTALAÇÃO: ").append(runtimeInstallMessage);
         }
