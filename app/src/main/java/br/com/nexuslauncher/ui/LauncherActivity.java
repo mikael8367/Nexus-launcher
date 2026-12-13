@@ -472,6 +472,39 @@ public final class LauncherActivity extends Activity {
         playParams.setMargins(dp(7), 0, 0, 0);
         playRow.addView(playColumn, playParams);
         col.addView(playRow, margin(matchWrap(), 0, 0, 0, 11));
+
+        // Resumo das preferências: não indica que runtimes/renderizadores já estejam instalados.
+        LinearLayout environment = card(col);
+        environment.setFocusable(true);
+        environment.setClickable(true);
+        environment.setContentDescription("Preferências de execução. Toque para abrir configurações.");
+        TextView environmentTitle = text("AMBIENTE DE EXECUÇÃO", 9, MUTED, true);
+        environmentTitle.setLetterSpacing(0.11f);
+        environment.addView(environmentTitle, matchWrap());
+        LinearLayout environmentRow = new LinearLayout(this);
+        environmentRow.setOrientation(LinearLayout.HORIZONTAL);
+        environmentRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout runtimeInfo = new LinearLayout(this);
+        runtimeInfo.setOrientation(LinearLayout.VERTICAL);
+        TextView runtimeCaption = text("PREFERÊNCIA JAVA", 8, MUTED, true);
+        runtimeInfo.addView(runtimeCaption, matchWrap());
+        TextView runtimeValue = text("auto".equals(selectedRuntimeId) ? "Automático" : valueOr(selectedRuntimeId, "Automático"), 12, WHITE, true);
+        runtimeValue.setSingleLine(true);
+        runtimeValue.setEllipsize(TextUtils.TruncateAt.END);
+        runtimeInfo.addView(runtimeValue, matchWrap());
+        environmentRow.addView(runtimeInfo, new LinearLayout.LayoutParams(0, -2, 1));
+        LinearLayout rendererInfo = new LinearLayout(this);
+        rendererInfo.setOrientation(LinearLayout.VERTICAL);
+        TextView rendererCaption = text("PREFERÊNCIA DE VÍDEO", 8, MUTED, true);
+        rendererInfo.addView(rendererCaption, matchWrap());
+        TextView rendererValue = text("auto".equals(selectedRendererId) ? "Automático" : valueOr(selectedRendererId, "Automático"), 12, WHITE, true);
+        rendererValue.setSingleLine(true);
+        rendererValue.setEllipsize(TextUtils.TruncateAt.END);
+        rendererInfo.addView(rendererValue, matchWrap());
+        environmentRow.addView(rendererInfo, new LinearLayout.LayoutParams(0, -2, 1));
+        environment.addView(environmentRow, margin(matchWrap(), 0, 5, 0, 0));
+        environment.setOnClickListener(v -> showPage(4, true));
+
         TextView setupHeading = text("PREPARAÇÃO DO JOGO", 10, MUTED, true);
         setupHeading.setLetterSpacing(0.12f);
         setupHeading.setPadding(dp(2), dp(2), 0, dp(7));
