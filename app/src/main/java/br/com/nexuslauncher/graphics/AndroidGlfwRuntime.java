@@ -185,7 +185,11 @@ public final class AndroidGlfwRuntime {
         if (!PREPARED.get()) return;
         releaseTouchButton();
         if (!PREPARED.compareAndSet(true, false)) return;
-        GLFW.nativeSurfaceDestroyed();
+        try {
+            GLFW.nativeSurfaceDestroyed();
+        } finally {
+            GLFW_INITIALIZED.set(false);
+        }
     }
 
     private static void releaseTouchButton() {
