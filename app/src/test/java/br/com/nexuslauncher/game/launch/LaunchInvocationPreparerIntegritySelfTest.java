@@ -57,6 +57,8 @@ public final class LaunchInvocationPreparerIntegritySelfTest {
                     + File.pathSeparator + new File(fixture.root, "natives").getCanonicalPath();
             check(plan.jvmArguments.contains(expected),
                     "packaged Android native libraries are appended to the checked game natives path");
+            check(plan.jvmArguments.contains("-Dorg.lwjgl.librarypath=" + expected.substring("-Djava.library.path=".length())),
+                    "LWJGL 2 receives the same verified app-first native search path");
         } finally { fixture.close(); }
     }
 
