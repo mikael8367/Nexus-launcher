@@ -65,9 +65,9 @@ public final class LaunchInvocationPreparerIntegritySelfTest {
         try {
             LaunchPlan plan = LaunchInvocationPreparer.prepare(fixture.request());
             String expected = "-Dorg.lwjgl.librarypath="
-                    + new File(fixture.root, "natives").getCanonicalPath();
+                    + GameNativeLibraryPath.compose(new File(fixture.root, "natives"), null);
             check(plan.jvmArguments.contains(expected),
-                    "LWJGL 2 receives the checked per-version native extraction root");
+                    "LWJGL 2 receives the checked native lookup path");
         } finally { fixture.close(); }
 
         final Fixture conflicting = new Fixture(true);
