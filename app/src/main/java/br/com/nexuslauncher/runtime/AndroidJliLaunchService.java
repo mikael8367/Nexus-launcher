@@ -260,13 +260,14 @@ public final class AndroidJliLaunchService extends Service {
             try {
                 if (!runtimeVersionProbe) {
                     AndroidGlfwRuntime.prepare(this, gameSurface, surfaceWidth, surfaceHeight);
+                    // Validate the actual ARM64 payload inside :jli_runtime, not in the UI process.
+                    // This loads LWJGL through Bionic and performs an OpenAL device open/close probe.
+                    br.com.nexuslauncher.game.launch.AndroidNativeLaunchGate.verifyInProcess(
+                            new File(getApplicationInfo().nativeLibraryDir));
+                    br.com.nexuslauncher.game.launch.AndroidNativeLaunchGate.requireReady();
                     sendInputReady(reply);
-                    boolean openAlLoaded = OpenALRuntime.load();
-                    boolean openAlDeviceReady = openAlLoaded
-                            && OpenALRuntime.probeDevice(new File(getApplicationInfo().nativeLibraryDir));
-                    System.out.println("[Nexus audio] OpenAL library=" + openAlLoaded
-                            + ", Android device open/close=" + openAlDeviceReady
-                            + (openAlDeviceReady ? "" : ": " + OpenALRuntime.getFailure()));
+                    System.out.println("[Nexus natives] LWJGL loaded; GLFW/GL4ES surface prepared; "
+                            + "OpenAL Android device probe passed.");
                 }
                 result = JliLaunchBridge.launch(jli, data.getString(KEY_DIGEST), argv);
             } finally {
