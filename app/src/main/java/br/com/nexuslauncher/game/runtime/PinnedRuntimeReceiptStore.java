@@ -69,7 +69,7 @@ public final class PinnedRuntimeReceiptStore {
             boolean saved = preferences.edit().putString(receiptKey(entry.javaMajor), record).commit();
             if (!saved) throw new IOException("Não foi possível gravar o recibo protegido do runtime.");
         } catch (GeneralSecurityException e) {
-            throw new IOException("Não foi possível autenticar o recibo do runtime.", e);
+            throw new IOException("Não foi possível autenticar o recibo do runtime ("\n                    + e.getClass().getSimpleName() + ": " + String.valueOf(e.getMessage()) + ").", e);
         }
     }
 
@@ -121,16 +121,44 @@ public final class PinnedRuntimeReceiptStore {
         KeyStore store = KeyStore.getInstance(ANDROID_KEY_STORE);
         try {
             store.load(null);
-            java.security.Key key = store.getKey(KEY_ALIAS, null);
-            if (key instanceof SecretKey) return (SecretKey) key;
+
+            // Android Keystore entries can survive an app update while the underlying key becomes
+            // unusable (for example after a device credential/Keystore reset). Probe the key before
+            // returning it. Only this app-owned receipt key may be rotated; runtime files are never
+            // touched, and old receipts naturally fail closed until a verified install is recovered.
+            java.security.Key existing = store.getKey(KEY_ALIAS, null);
+            if (existing instanceof SecretKey) {
+                SecretKey secret = (SecretKey) existing;
+                try {
+                    Mac probe = Mac.getInstance(KeyProperties.KEY_ALGORITHM_HMAC_SHA256,
+                            ANDROID_KEY_STORE);
+                    probe.init(secret);
+                    probe.doFinal(new byte[] { 0x4e, 0x58, 0x52, 0x31 });
+                    return secret;
+                } catch (java.security.InvalidKeyException unusableKey) {
+                    store.deleteEntry(KEY_ALIAS);
+                }
+            } else if (existing != null) {
+                store.deleteEntry(KEY_ALIAS);
+            }
+
             KeyGenerator generator = KeyGenerator.getInstance(
                     KeyProperties.KEY_ALGORITHM_HMAC_SHA256, ANDROID_KEY_STORE);
             KeyGenParameterSpec spec = new KeyGenParameterSpec.Builder(KEY_ALIAS,
                     KeyProperties.PURPOSE_SIGN | KeyProperties.PURPOSE_VERIFY)
+                    .setKeySize(256)
                     .setDigests(KeyProperties.DIGEST_SHA256)
+                    .setUserAuthenticationRequired(false)
                     .build();
             generator.init(spec);
-            return generator.generateKey();
+            SecretKey generated = generator.generateKey();
+
+            // Verify the newly generated key with the same provider before accepting it.
+            Mac probe = Mac.getInstance(KeyProperties.KEY_ALGORITHM_HMAC_SHA256,
+                    ANDROID_KEY_STORE);
+            probe.init(generated);
+            probe.doFinal(new byte[] { 0x4e, 0x58, 0x52, 0x31 });
+            return generated;
         } catch (IOException e) {
             throw new GeneralSecurityException("Não foi possível acessar Android Keystore.", e);
         }
