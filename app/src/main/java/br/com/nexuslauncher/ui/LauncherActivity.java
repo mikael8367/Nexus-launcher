@@ -1313,11 +1313,10 @@ public final class LauncherActivity extends Activity {
                 .setSingleChoiceItems(labels, selected, (dialog, which) -> {
                     String requested = ids[which];
                     if (!"auto".equals(requested) && !"holy_gl4es".equals(requested)) {
-                        String name = rendererLabel(requested);
-                        showStyledDialog(new AlertDialog.Builder(this)
-                                .setTitle(name + " ainda não instalado")
-                                .setMessage("Esse renderizador ainda não possui todos os arquivos nativos ARM64 e a integração Android necessários neste launcher. A preferência atual foi mantida.")
-                                .setPositiveButton("Entendi", null).create());
+                        Toast.makeText(this,
+                                rendererLabel(requested)
+                                        + " ainda não está instalado com integração Android. A preferência atual foi mantida.",
+                                Toast.LENGTH_LONG).show();
                         return;
                     }
                     selectedRendererId = requested;
