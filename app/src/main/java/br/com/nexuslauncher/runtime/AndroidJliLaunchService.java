@@ -15,6 +15,8 @@ import android.os.Looper;
 import android.os.Message;
 import android.os.Messenger;
 import android.os.RemoteException;
+import android.system.ErrnoException;
+import android.system.Os;
 import android.view.MotionEvent;
 import android.view.Surface;
 
@@ -241,6 +243,9 @@ public final class AndroidJliLaunchService extends Service {
             String runtimeLibraryPath = AndroidRuntimeLibraryPath.compose(home,
                     new File(getApplicationInfo().nativeLibraryDir));
             AndroidJvmLibraryProbe.configureLibrarySearchPath(runtimeLibraryPath, Build.VERSION.SDK_INT);
+            if (!runtimeVersionProbe) {
+                configureGameProcessEnvironment(home, argv, runtimeLibraryPath);
+            }
             AndroidJvmLibraryProbe.ProbeSession verifiedJvm =
                     AndroidJvmLibraryProbe.loadValidatedLibrary(jvm, data.getString(KEY_JVM_DIGEST));
             if (!verifiedJvm.isOpen()) throw new IOException("libjvm não permaneceu carregada.");
@@ -290,6 +295,64 @@ public final class AndroidJliLaunchService extends Service {
             sendResult(reply, -1, true);
         }
         stopSelf();
+    }
+
+    /**
+     * Mirrors the Android runtime environment used by Mojo's JavaRunner. Paths are not accepted
+     * from arbitrary UI input: they must resolve to this app's registered runtime, game folder
+     * and cache directory before the process working directory or environment is changed.
+     */
+    private void configureGameProcessEnvironment(File runtimeHome, String[] argv,
+            String runtimeLibraryPath) throws IOException {
+        File files = getFilesDir().getCanonicalFile();
+        File expectedGame = new File(files, "minecraft").getCanonicalFile();
+        File game = canonicalArgumentDirectory(argv, "user.dir");
+        File userHome = canonicalArgumentDirectory(argv, "user.home");
+        File javaHome = canonicalArgumentDirectory(argv, "java.home");
+        File temporary = canonicalArgumentDirectory(argv, "java.io.tmpdir");
+        File cache = getCacheDir().getCanonicalFile();
+
+        if (!runtimeHome.getCanonicalFile().equals(javaHome)
+                || !expectedGame.equals(game) || !expectedGame.equals(userHome)
+                || !cache.equals(temporary) || !game.isDirectory() || !cache.isDirectory()) {
+            throw new IOException("As propriedades de diretório da JVM não correspondem aos caminhos privados verificados.");
+        }
+        File bin = new File(runtimeHome, "bin").getCanonicalFile();
+        if (!isInside(runtimeHome.getCanonicalFile(), bin) || !bin.isDirectory()) {
+            throw new IOException("O diretório bin do runtime não é válido.");
+        }
+        try {
+            Os.chdir(game.getPath());
+            Os.setenv("JAVA_HOME", runtimeHome.getCanonicalPath(), true);
+            Os.setenv("HOME", game.getPath(), true);
+            Os.setenv("TMPDIR", cache.getPath(), true);
+            Os.setenv("PATH", bin.getPath() + ":/system/bin:/system/xbin", true);
+            Os.setenv("LD_LIBRARY_PATH", runtimeLibraryPath, true);
+            Os.setenv("ALSOFT_DRIVERS", "opensl", true);
+        } catch (ErrnoException failure) {
+            throw new IOException("Não foi possível configurar o ambiente Android do processo Minecraft.", failure);
+        }
+    }
+
+    private static File canonicalArgumentDirectory(String[] argv, String property) throws IOException {
+        String prefix = "-D" + property + "=";
+        String value = null;
+        for (String argument : argv) {
+            if (argument != null && argument.startsWith(prefix)) {
+                if (value != null) throw new IOException("Propriedade de diretório duplicada: " + property);
+                value = argument.substring(prefix.length());
+            }
+        }
+        if (value == null || value.length() == 0) {
+            throw new IOException("Propriedade de diretório ausente: " + property);
+        }
+        File requested = new File(value);
+        File canonical = requested.getCanonicalFile();
+        if (!requested.isAbsolute() || !requested.getAbsoluteFile().equals(canonical)
+                || !canonical.isDirectory()) {
+            throw new IOException("Propriedade de diretório não canônica: " + property);
+        }
+        return canonical;
     }
 
     private void handleTouch(Message message) {

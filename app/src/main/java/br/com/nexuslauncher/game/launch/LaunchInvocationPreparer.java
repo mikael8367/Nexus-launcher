@@ -24,6 +24,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.TimeZone;
 import java.util.Set;
 import java.util.Enumeration;
 import java.util.zip.ZipEntry;
@@ -151,6 +152,41 @@ public final class LaunchInvocationPreparer {
             if ("-Djava.library.path".equals(arg))
                 throw new IOException("Metadata attempted to replace the checked native directory");
             finalJvm.add(arg);
+        }
+
+        // Java 8 on Android needs explicit homes and process settings. These values are derived
+        // from canonical app-private paths, never accepted blindly from version metadata.
+        File javaExecutable = r.runtime.javaExecutable.getCanonicalFile();
+        File javaBin = javaExecutable.getParentFile();
+        File javaHome = javaBin == null ? null : javaBin.getParentFile();
+        if (javaHome == null || !javaHome.isDirectory()
+                || !r.runtime.javaExecutable.getAbsoluteFile().equals(javaExecutable)) {
+            throw new IOException("JAVA_HOME não pôde ser derivado do bin/java verificado.");
+        }
+        if (r.temporaryDirectory == null) throw new IOException("A pasta temporária do aplicativo não foi informada.");
+        File temporaryDirectory = r.temporaryDirectory.getCanonicalFile();
+        if (!r.temporaryDirectory.getAbsoluteFile().equals(temporaryDirectory)
+                || !temporaryDirectory.isDirectory() || !temporaryDirectory.canWrite()) {
+            throw new IOException("A pasta temporária do aplicativo é inválida ou não permite escrita.");
+        }
+        addProtectedRuntimeProperty(finalJvm, "java.home", javaHome.getPath());
+        addProtectedRuntimeProperty(finalJvm, "java.io.tmpdir", temporaryDirectory.getPath());
+        addProtectedRuntimeProperty(finalJvm, "user.home", game.getCanonicalPath());
+        addProtectedRuntimeProperty(finalJvm, "user.dir", game.getCanonicalPath());
+        addProtectedRuntimeProperty(finalJvm, "user.language", "en");
+        addProtectedRuntimeProperty(finalJvm, "user.country", "US");
+        addProtectedRuntimeProperty(finalJvm, "os.name", "Linux");
+        addProtectedRuntimeProperty(finalJvm, "os.version", r.platform.osVersion);
+        addProtectedRuntimeProperty(finalJvm, "user.timezone", TimeZone.getDefault().getID());
+        addProtectedRuntimeProperty(finalJvm, "log4j2.formatMsgNoLookups", "true");
+        addProtectedRuntimeProperty(finalJvm, "jdk.lang.Process.launchMechanism", "FORK");
+        if (r.additionalNativeLibraryDirectory != null) {
+            File appNatives = r.additionalNativeLibraryDirectory.getCanonicalFile();
+            if (!r.additionalNativeLibraryDirectory.getAbsoluteFile().equals(appNatives)
+                    || !appNatives.isDirectory()) {
+                throw new IOException("O diretório nativo Android do aplicativo é inválido.");
+            }
+            addProtectedRuntimeProperty(finalJvm, "jna.boot.library.path", appNatives.getPath());
         }
         noPlaceholders(finalJvm); noPlaceholders(gameArgs);
         validateJniArgumentVector(finalJvm, main, gameArgs);
@@ -611,6 +647,31 @@ public final class LaunchInvocationPreparer {
         return result;
     }
 
+    /** Adds one launcher-owned -D property, rejecting metadata that tries to override it. */
+    private static void addProtectedRuntimeProperty(List<String> arguments, String name, String value)
+            throws IOException {
+        if (name == null || !name.matches("[A-Za-z0-9_.-]{1,128}")
+                || value == null || value.length() == 0 || value.length() > MAX_ARGUMENT_LENGTH
+                || value.indexOf('\u0000') >= 0 || value.contains("${")) {
+            throw new IOException("Propriedade Android da JVM inválida: " + name);
+        }
+        String property = "-D" + name;
+        String expected = property + "=" + value;
+        boolean alreadyPresent = false;
+        for (String argument : arguments) {
+            if (property.equals(argument)) {
+                throw new IOException("Metadados tentaram separar uma propriedade protegida da JVM: " + name);
+            }
+            if (argument.startsWith(property + "=")) {
+                if (!expected.equals(argument)) {
+                    throw new IOException("Metadados tentaram substituir uma propriedade protegida da JVM: " + name);
+                }
+                alreadyPresent = true;
+            }
+        }
+        if (!alreadyPresent) arguments.add(expected);
+    }
+
     private static void rejectUnsafeJvm(List<String> args, String classpath) throws IOException {
         for(int i=0;i<args.size();i++) { String a=args.get(i), low=a.toLowerCase(Locale.US);
             if(a.startsWith("@")||low.startsWith("-javaagent")||low.startsWith("-agentlib")||low.startsWith("-agentpath")
@@ -810,17 +871,27 @@ public final class LaunchInvocationPreparer {
         public final Map<String,Boolean> features; public final List<File> extractedNativeFiles;
         public final int memoryMb,width,height; public final String versionType;
         public final File additionalNativeLibraryDirectory;
+        public final File temporaryDirectory;
         public Request(File versionJson,File versionsDirectory,File librariesDirectory,File assetsDirectory,
                 File gameDirectory,File nativesDirectory,RuntimeInfo runtime,Platform platform,Identity identity,
                 Map<String,Boolean> features,List<File> extractedNativeFiles,int memoryMb,int width,int height,String versionType){
             this(versionJson, versionsDirectory, librariesDirectory, assetsDirectory, gameDirectory,
                     nativesDirectory, runtime, platform, identity, features, extractedNativeFiles,
-                    memoryMb, width, height, versionType, null);
+                    memoryMb, width, height, versionType, null, defaultTemporaryDirectory());
         }
         public Request(File versionJson,File versionsDirectory,File librariesDirectory,File assetsDirectory,
                 File gameDirectory,File nativesDirectory,RuntimeInfo runtime,Platform platform,Identity identity,
                 Map<String,Boolean> features,List<File> extractedNativeFiles,int memoryMb,int width,int height,
                 String versionType, File additionalNativeLibraryDirectory){
+            this(versionJson, versionsDirectory, librariesDirectory, assetsDirectory, gameDirectory,
+                    nativesDirectory, runtime, platform, identity, features, extractedNativeFiles,
+                    memoryMb, width, height, versionType, additionalNativeLibraryDirectory,
+                    defaultTemporaryDirectory());
+        }
+        public Request(File versionJson,File versionsDirectory,File librariesDirectory,File assetsDirectory,
+                File gameDirectory,File nativesDirectory,RuntimeInfo runtime,Platform platform,Identity identity,
+                Map<String,Boolean> features,List<File> extractedNativeFiles,int memoryMb,int width,int height,
+                String versionType, File additionalNativeLibraryDirectory, File temporaryDirectory){
             if(platform==null||identity==null)throw new IllegalArgumentException("Platform and identity are required");
             if(width<1||width>16384||height<1||height>16384)throw new IllegalArgumentException("Resolution must be 1–16384 pixels");
             this.versionJson=versionJson;this.versionsDirectory=versionsDirectory;this.librariesDirectory=librariesDirectory;
@@ -831,13 +902,19 @@ public final class LaunchInvocationPreparer {
             this.memoryMb=memoryMb;this.width=width;this.height=height;
             this.versionType=versionType==null?"release":versionType;
             this.additionalNativeLibraryDirectory=additionalNativeLibraryDirectory;
+            this.temporaryDirectory=temporaryDirectory;
             if(this.versionType.length()>64||this.versionType.contains("${"))throw new IllegalArgumentException("Invalid versionType");
+        }
+        private static File defaultTemporaryDirectory() {
+            String path = System.getProperty("java.io.tmpdir");
+            return path == null || path.length() == 0 ? null : new File(path);
         }
         public Request withNativeExtraction(NativeExtractionResult result) {
             if (result == null) throw new IllegalArgumentException("Native extraction result is required");
             return new Request(versionJson, versionsDirectory, librariesDirectory, assetsDirectory,
                     gameDirectory, result.nativesDirectory, runtime, platform, identity, features,
-                    result.files, memoryMb, width, height, versionType, additionalNativeLibraryDirectory);
+                    result.files, memoryMb, width, height, versionType,
+                    additionalNativeLibraryDirectory, temporaryDirectory);
         }
     }
     /** Runtime manager provides a verified executable, exact major and ARM64 verification result. */

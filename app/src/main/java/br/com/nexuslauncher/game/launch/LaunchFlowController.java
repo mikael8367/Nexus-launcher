@@ -1,6 +1,7 @@
 package br.com.nexuslauncher.game.launch;
 
 import android.content.Context;
+import android.os.Build;
 import android.view.Surface;
 
 import org.json.JSONObject;
@@ -22,7 +23,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 import br.com.nexuslauncher.game.runtime.RuntimeDependencyManifest;
-import br.com.nexuslauncher.game.runtime.RuntimeManifestCapture;
 import br.com.nexuslauncher.game.runtime.RuntimeRegistry;
 import br.com.nexuslauncher.runtime.AndroidJliLaunchOrchestrator;
 import br.com.nexuslauncher.runtime.AndroidJliLaunchService;
@@ -298,11 +298,15 @@ public final class LaunchFlowController {
         File javaExecutable = new File(entry.javaHome, "bin/java");
         if (cancelRequested.get()) throw cancelled(stage);
 
-        // 3) Trust material for the gated JLI path: inventory manifest + libjli digest.
-        String manifestText = RuntimeManifestCapture.capture(entry.javaHome, entry.id, entry.javaMajor);
-        RuntimeDependencyManifest manifest = RuntimeDependencyManifest.parse(manifestText);
-        String trustedLibJli = inputs.pinnedLibJliSha256 != null
-                ? inputs.pinnedLibJliSha256 : libJliDigest(entry.javaHome);
+        // 3) Resolve trust from the pinned Pojav archive and this session's Keystore receipt.
+        RuntimeTrustMaterial.PinnedMaterial trust =
+                RuntimeTrustMaterial.capturePinnedMaterial(entry);
+        if (inputs.pinnedLibJliSha256 != null
+                && !inputs.pinnedLibJliSha256.equalsIgnoreCase(trust.libJliSha256)) {
+            throw new IOException("O SHA-256 externo de libjli não corresponde ao runtime fixado.");
+        }
+        RuntimeDependencyManifest manifest = trust.manifest;
+        String trustedLibJli = trust.libJliSha256;
         if (cancelRequested.get()) throw cancelled(stage);
 
         // 4) Extract only metadata-pinned ARM64 natives before preparing the invocation.
@@ -310,12 +314,13 @@ public final class LaunchFlowController {
                 versionJson, versions, libraries, assets, gameDirectory, natives,
                 new LaunchInvocationPreparer.RuntimeInfo(javaExecutable, entry.javaMajor, true),
                 new LaunchInvocationPreparer.Platform("linux", "aarch64",
-                        System.getProperty("os.version", "Linux"), "64", ":"),
+                        "Android-" + (Build.VERSION.RELEASE == null ? "unknown" : Build.VERSION.RELEASE),
+                        "64", ":"),
                 offlineIdentity(inputs.offlinePlayerName),
                 Collections.<String, Boolean>emptyMap(),
                 Collections.<File>emptyList(),
                 inputs.memoryMb, inputs.width, inputs.height, "release",
-                new File(context.getApplicationInfo().nativeLibraryDir));
+                new File(context.getApplicationInfo().nativeLibraryDir), context.getCacheDir());
         stage = LaunchDiagnostics.STAGE_NATIVES;
         currentStage.set(stage);
         reportStage(callbackExecutor, listener, stage);
@@ -409,11 +414,6 @@ public final class LaunchFlowController {
         } finally {
             input.close();
         }
-    }
-
-    /** Digest of the libjli.so inside the verified tree, used when no independent pin exists. */
-    private static String libJliDigest(File javaHome) throws IOException {
-        return RuntimeTrustMaterial.libJliDigest(javaHome);
     }
 
     private static File requireDirectory(File directory) throws IOException {

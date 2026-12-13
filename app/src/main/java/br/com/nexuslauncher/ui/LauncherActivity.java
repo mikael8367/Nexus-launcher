@@ -28,6 +28,8 @@ import android.view.animation.DecelerateInterpolator;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ArrayAdapter;
+import android.widget.CheckBox;
+import android.widget.CompoundButton;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.text.InputType;
@@ -2522,14 +2524,58 @@ public final class LauncherActivity extends Activity {
                     .setPositiveButton("Entendi", null).create());
             return;
         }
-        showStyledDialog(new AlertDialog.Builder(this).setTitle("Iniciar Minecraft (experimental)")
-                .setMessage("O fluxo vanilla vai validar os arquivos instalados, selecionar o runtime verificado e despachar a JVM no processo isolado. A execução é experimental: uma falha pode encerrar o processo de execução (a interface continua). Continuar?")
-                .setPositiveButton("Iniciar", (dialog, which) -> startVanillaLaunch())
-                .setNegativeButton("Cancelar", null).create());
+        LinearLayout consent = new LinearLayout(this);
+        consent.setOrientation(LinearLayout.VERTICAL);
+        consent.setPadding(dp(20), dp(8), dp(20), dp(4));
+        TextView explanation = text(
+                "O Nexus vai validar o pacote Java ARM64 fixado no aplicativo, preparar GLFW/GL4ES e chamar JLI em um processo separado. A inicialização ainda é experimental e pode falhar neste aparelho.",
+                13, MUTED, false);
+        consent.addView(explanation, matchWrap());
+
+        CheckBox riskConsent = new CheckBox(this);
+        riskConsent.setText("Entendo que o processo isolado do jogo pode encerrar inesperadamente; a interface do launcher permanece separada.");
+        riskConsent.setTextColor(WHITE);
+        riskConsent.setTextSize(13);
+        consent.addView(riskConsent, margin(matchWrap(), 0, 12, 0, 0));
+
+        CheckBox trustConsent = new CheckBox(this);
+        trustConsent.setText("Confio no runtime ARM64 Pojav/Mojo cujo SHA-256 está fixado no Nexus e cuja instalação é autenticada pelo Android Keystore.");
+        trustConsent.setTextColor(WHITE);
+        trustConsent.setTextSize(13);
+        consent.addView(trustConsent, margin(matchWrap(), 0, 8, 0, 0));
+
+        AlertDialog consentDialog = new AlertDialog.Builder(this)
+                .setTitle("Confirmar inicialização experimental")
+                .setView(consent)
+                .setPositiveButton("Iniciar", null)
+                .setNegativeButton("Cancelar", null)
+                .create();
+        consentDialog.setOnShowListener(ignored -> {
+            styleDialog(consentDialog);
+            android.widget.Button start = consentDialog.getButton(AlertDialog.BUTTON_POSITIVE);
+            start.setEnabled(false);
+            CompoundButton.OnCheckedChangeListener gate = (button, checked) ->
+                    start.setEnabled(riskConsent.isChecked() && trustConsent.isChecked());
+            riskConsent.setOnCheckedChangeListener(gate);
+            trustConsent.setOnCheckedChangeListener(gate);
+            start.setOnClickListener(view -> {
+                if (!riskConsent.isChecked() || !trustConsent.isChecked()) return;
+                consentDialog.dismiss();
+                startVanillaLaunch(true, true);
+            });
+        });
+        consentDialog.show();
     }
 
-    private void startVanillaLaunch() {
-        if (launchInProgress || runtimeManager == null) return;
+    private void startVanillaLaunch(boolean riskAcknowledged, boolean trustMaterialAcknowledged) {
+        if (launchInProgress) return;
+        if (runtimeManager == null) {
+            showStyledDialog(new AlertDialog.Builder(this)
+                    .setTitle("Runtime ainda não preparado")
+                    .setMessage("Atualize o diagnóstico e conclua a instalação verificada do Java 8 ARM64 antes de iniciar o Minecraft 1.12.2.")
+                    .setPositiveButton("Entendi", null).create());
+            return;
+        }
         if (!"auto".equals(selectedRendererId) && !"holy_gl4es".equals(selectedRendererId)) {
             showStyledDialog(new AlertDialog.Builder(this)
                     .setTitle("Renderizador ainda não suportado")
@@ -2639,8 +2685,8 @@ public final class LauncherActivity extends Activity {
                     },
                     offlineAccounts.getSelectedProfile().name,
                     null,
-                    false, // No explicit process-exit risk acknowledgement collected here.
-                    false, // No independent trust material or acknowledgement collected here.
+                    riskAcknowledged,
+                    trustMaterialAcknowledged,
                     1024, surfaceWidth, surfaceHeight, surface, surfaceWidth, surfaceHeight);
             LaunchFlowController.Handle createdHandle = LaunchFlowController.launch(
                     this, inputs, worker, mainExecutor, new LaunchFlowController.Listener() {
