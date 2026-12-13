@@ -322,7 +322,7 @@ public final class AndroidJliLaunchService extends Service {
             throw new IOException("O diretório bin do runtime não é válido.");
         }
         try {
-            Os.chdir(game.getPath());
+            JliLaunchBridge.changeWorkingDirectory(game);
             Os.setenv("JAVA_HOME", runtimeHome.getCanonicalPath(), true);
             Os.setenv("HOME", game.getPath(), true);
             Os.setenv("TMPDIR", cache.getPath(), true);

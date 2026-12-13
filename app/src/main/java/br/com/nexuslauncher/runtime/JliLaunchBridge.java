@@ -132,6 +132,27 @@ final class JliLaunchBridge {
         return difference == 0;
     }
 
+    /**
+     * Changes the current working directory of the isolated JLI process. Android's Os wrapper
+     * does not expose chdir() on all supported SDK stubs, so use the JNI library already loaded
+     * for JLI.
+     */
+    static void changeWorkingDirectory(File directory) throws IOException {
+        if (directory == null) throw new IOException("Diretório de trabalho ausente.");
+        File canonical = directory.getCanonicalFile();
+        if (!directory.isAbsolute() || !directory.getAbsoluteFile().equals(canonical)
+                || !canonical.isDirectory()) {
+            throw new IOException("Diretório de trabalho não canônico ou indisponível.");
+        }
+        ensureNativeLoaded();
+        int error = nativeChangeWorkingDirectory(canonical.getPath());
+        if (error != 0) {
+            throw new IOException("Não foi possível alterar o diretório de trabalho do Minecraft (errno "
+                    + error + ").");
+        }
+    }
+
+    private static native int nativeChangeWorkingDirectory(String canonicalPath);
     private static native long nativeLaunch(String path, java.io.FileDescriptor verifiedFile,
             String[] argv);
 }

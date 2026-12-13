@@ -4,6 +4,7 @@
 #include <android/dlext.h>
 #endif
 #include <limits.h>
+#include <cerrno>
 #include <sys/stat.h>
 #include <unistd.h>
 #include <atomic>
@@ -200,4 +201,26 @@ Java_br_com_nexuslauncher_runtime_JliLaunchBridge_nativeLaunch(
     } catch (...) {
         return errorResult(kInternal);
     }
+}
+
+
+extern "C" JNIEXPORT jint JNICALL
+Java_br_com_nexuslauncher_runtime_JliLaunchBridge_nativeChangeWorkingDirectory(
+        JNIEnv* env, jclass, jstring java_path) {
+    if (java_path == nullptr) return EINVAL;
+    const jsize utf8_length = env->GetStringUTFLength(java_path);
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+        return EINVAL;
+    }
+    if (utf8_length <= 0 || utf8_length >= PATH_MAX) return ENAMETOOLONG;
+    const char* path = env->GetStringUTFChars(java_path, nullptr);
+    if (path == nullptr) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        return ENOMEM;
+    }
+    const int result = chdir(path);
+    const int error = result == 0 ? 0 : errno;
+    env->ReleaseStringUTFChars(java_path, path);
+    return static_cast<jint>(error);
 }

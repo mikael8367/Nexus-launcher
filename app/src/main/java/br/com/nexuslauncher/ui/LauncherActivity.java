@@ -2609,7 +2609,8 @@ public final class LauncherActivity extends Activity {
 
         gameSurfaceView = new GlfwGameSurfaceView(this, new GlfwGameSurfaceView.Listener() {
             @Override public void onSurfaceAvailable(android.view.Surface surface, int width, int height) {
-                startVanillaLaunchAfterSurface(surface, width, height, worker, handleRef);
+                startVanillaLaunchAfterSurface(surface, width, height, worker, handleRef,
+                        riskAcknowledged, trustMaterialAcknowledged);
             }
 
             @Override public void onSurfaceSizeChanged(android.view.Surface surface, int width, int height) {
@@ -2666,7 +2667,8 @@ public final class LauncherActivity extends Activity {
 
     private void startVanillaLaunchAfterSurface(android.view.Surface surface, int surfaceWidth,
             int surfaceHeight, ExecutorService worker,
-            java.util.concurrent.atomic.AtomicReference<LaunchFlowController.Handle> handleRef) {
+            java.util.concurrent.atomic.AtomicReference<LaunchFlowController.Handle> handleRef,
+            boolean riskAcknowledged, boolean trustMaterialAcknowledged) {
         if (!launchInProgress || launchFlowStarted || surface == null || !surface.isValid()) return;
         launchFlowStarted = true;
         if (launchDialog != null) { launchDialog.dismiss(); launchDialog = null; }
