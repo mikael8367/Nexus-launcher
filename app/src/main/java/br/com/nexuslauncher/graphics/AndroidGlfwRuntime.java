@@ -49,6 +49,10 @@ public final class AndroidGlfwRuntime {
         if (!PREPARED.compareAndSet(false, true)) {
             throw new IOException("O backend GLFW Android já foi inicializado neste processo.");
         }
+        // GLFW's real glfwInit() is called later by Minecraft/LWJGL inside JLI.
+        // Reset this diagnostic for every preparation attempt; do not use it as
+        // a pre-JLI readiness condition.
+        GLFW_INITIALIZED.set(false);
 
         boolean success = false;
         try {
@@ -187,7 +191,10 @@ public final class AndroidGlfwRuntime {
         // The actual cursor/clipboard/gamepad UI bridge is supplied by the host Activity later.
         // Non-null callbacks prevent native GLFW callbacks from dereferencing uninitialized fields.
         GLFW.setInitCallback(new Runnable() {
-            @Override public void run() { GLFW_INITIALIZED.set(true); }
+            @Override public void run() {
+                GLFW_INITIALIZED.set(true);
+                System.out.println("[Nexus GLFW] glfwInit() foi chamado pelo Minecraft/LWJGL.");
+            }
         });
         GLFW.setGrabListener(new GrabListener() {
             @Override public void onGrabState(boolean isGrabbing) { }
