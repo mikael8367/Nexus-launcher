@@ -1,45 +1,105 @@
 package br.com.nexuslauncher.game.launch;
 
+import br.com.nexuslauncher.graphics.AndroidGlfwRuntime;
+import br.com.nexuslauncher.runtime.OpenALRuntime;
+
+import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
 /**
- * Fail-closed readiness status for the Android native launch stack.
+ * Process-local readiness gate for the Android ARM64 game-native stack.
  *
- * <p>This branch has no verified Android/ARM64 LWJGL, GLFW and OpenAL payload or
- * device-side load proof. Version metadata, a successful launch-plan build, or an
- * empty natives directory are deliberately not accepted as readiness evidence.
- * There is no caller-supplied boolean or public constructor that can turn this
- * status green. Replace this fixed blocker only when a real Android native
- * preparer and load validation have been integrated and tested on-device.
+ * <p>Readiness is granted only inside the isolated JLI process after the packaged
+ * ELF files are present, LWJGL is actually loaded by Android's linker, GLFW has
+ * initialized and accepted the Android surface, GL4ES/EGL preparation succeeded,
+ * and OpenAL opened and closed the Android audio device. Static metadata alone
+ * never grants readiness. The UI process cannot pre-authorize the isolated process.
  */
 public final class AndroidNativeLaunchGate {
-    private static final String BLOCKER = "Nativos Android/ARM64 bloqueados: os artefatos LWJGL, GLFW e OpenAL e a carga real no dispositivo ainda não foram verificados; metadados ou diretório vazio não comprovam preparo.";
+    private static final String BLOCKER = "Nativos Android/ARM64 ainda não foram preparados neste processo: é necessário carregar LWJGL, inicializar GLFW/GL4ES e validar o dispositivo OpenAL.";
+    private static volatile Status verifiedStatus;
 
-    /** Immutable display state; currently cannot be constructed as ready. */
     public static final class Status {
         private final List<String> blockers;
-
         private Status(List<String> blockers) {
             this.blockers = Collections.unmodifiableList(new ArrayList<String>(blockers));
         }
-
         public boolean isReady() { return blockers.isEmpty(); }
         public List<String> getBlockers() { return blockers; }
     }
 
     private AndroidNativeLaunchGate() { }
 
-    /** Returns the explicit, read-only blocker for future UI/preparer integration. */
+    /** Returns only evidence established in the current process. */
     public static Status inspect() {
-        return new Status(Collections.singletonList(BLOCKER));
+        Status current = verifiedStatus;
+        return current == null ? new Status(Collections.singletonList(BLOCKER)) : current;
     }
 
-    /** Refuses the JLI handoff until verified Android native preparation exists. */
+    /**
+     * Runs in :jli_runtime after AndroidGlfwRuntime.prepare().
+     * System.loadLibrary is intentional: a file existing on disk is not proof that
+     * Bionic can load it or resolve its transitive dependencies.
+     */
+    public static synchronized Status verifyInProcess(File nativeLibraryDirectory) throws IOException {
+        verifiedStatus = null;
+        File root = validateNativeDirectory(nativeLibraryDirectory);
+
+        requirePackaged(root, "libgl4es_114.so");
+        requirePackaged(root, "libmojoexec.so");
+        requirePackaged(root, "libglfw.so");
+        requirePackaged(root, "liblwjgl64.so");
+        requirePackaged(root, "libopenal.so");
+        requirePackaged(root, "libjawt.so");
+
+        if (!AndroidGlfwRuntime.isPrepared()) {
+            throw new IOException("GLFW Android não concluiu a preparação da superfície.");
+        }
+        if (!AndroidGlfwRuntime.isGlfwInitialized()) {
+            throw new IOException("A inicialização nativa do GLFW não foi confirmada.");
+        }
+
+        try {
+            System.loadLibrary("lwjgl64");
+        } catch (UnsatisfiedLinkError | SecurityException error) {
+            throw new IOException("O Android não conseguiu carregar liblwjgl64.so e suas dependências.", error);
+        }
+
+        if (!OpenALRuntime.probeDevice(root)) {
+            String detail = OpenALRuntime.getFailure();
+            throw new IOException("OpenAL ARM64 não passou no teste real do dispositivo."
+                    + (detail == null ? "" : " " + detail));
+        }
+
+        // The GLFW preparation path returns only after MojoExec has loaded GL4ES,
+        // configured EGL, initialized GLFW, and attached the Android Surface.
+        verifiedStatus = new Status(Collections.<String>emptyList());
+        return verifiedStatus;
+    }
+
     public static void requireReady() throws IOException {
         Status status = inspect();
-        if (!status.isReady()) throw new IOException(status.getBlockers().get(0));
+        if (!status.isReady()) throw new IOException(BLOCKER);
+    }
+
+    private static File validateNativeDirectory(File directory) throws IOException {
+        if (directory == null || !directory.isDirectory()) {
+            throw new IOException("O diretório de bibliotecas nativas do aplicativo não existe.");
+        }
+        File root = directory.getCanonicalFile();
+        if (!root.equals(directory.getAbsoluteFile())) {
+            throw new IOException("O diretório nativo do aplicativo não é canônico.");
+        }
+        return root;
+    }
+
+    private static void requirePackaged(File root, String name) throws IOException {
+        File file = new File(root, name).getCanonicalFile();
+        if (!root.equals(file.getParentFile()) || !file.isFile() || !file.canRead() || file.length() < 64) {
+            throw new IOException("Biblioteca Android/ARM64 ausente ou inválida: " + name);
+        }
     }
 }
