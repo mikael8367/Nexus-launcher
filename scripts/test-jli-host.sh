@@ -58,8 +58,15 @@ test -n "$JLI_LIB" && test -s "$JLI_LIB"
 mkdir -p "$TMP/real-jli-classes"
 cat > "$TMP/NexusRealJvmSmoke.java" <<'JAVA'
 public final class NexusRealJvmSmoke {
-    public static void main(String[] args) {
+    public static void main(String[] args) throws Exception {
         System.out.println("NEXUS_REAL_JLI_VM_STARTED");
+        // Prove the VM keeps executing main (not just that JLI_Launch returned):
+        // stay alive across heartbeats, then complete normally.
+        for (int i = 1; i <= 2; i++) {
+            Thread.sleep(1000);
+            System.out.println("NEXUS_REAL_JLI_VM_TICK=" + i);
+        }
+        System.out.println("NEXUS_REAL_JLI_VM_COMPLETED");
     }
 }
 JAVA
@@ -73,13 +80,18 @@ REAL_JLI_HELPER="$JAVA_EXEC_DIR/nexus-jli-host-smoke"
     -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux" \
     "$ROOT/app/src/test/cpp/real_jli_host_launch.cpp" -ldl \
     -o "$REAL_JLI_HELPER"
-RUNTIME_SO_PATH=$(find "$JAVA_HOME" -type f -name '*.so' -printf '%h\n' | sort -u | paste -sd: -)
-test -n "$RUNTIME_SO_PATH"
-if ! NEXUS_TEST_JLI_PATH="$JLI_LIB" \
-    LD_LIBRARY_PATH="$RUNTIME_SO_PATH${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+# Do not export a broad LD_LIBRARY_PATH: pointing it at the JDK lib dirs makes
+# JLI_Launch hang on JDK 17 (verified locally), while the launcher resolves
+# libjvm relative to the executable home on its own. Bound the run so a
+# launcher hang fails fast instead of consuming the whole CI job timeout.
+if ! timeout 120 env NEXUS_TEST_JLI_PATH="$JLI_LIB" \
     "$REAL_JLI_HELPER" -cp "$TMP/real-jli-classes" NexusRealJvmSmoke \
     > "$TMP/real-jli.log" 2>&1; then
     cat "$TMP/real-jli.log" >&2
     exit 1
 fi
 grep -F "NEXUS_REAL_JLI_VM_STARTED" "$TMP/real-jli.log"
+grep -F "NEXUS_REAL_JLI_VM_TICK=1" "$TMP/real-jli.log"
+grep -F "NEXUS_REAL_JLI_VM_TICK=2" "$TMP/real-jli.log"
+grep -F "NEXUS_REAL_JLI_VM_COMPLETED" "$TMP/real-jli.log"
+grep -F "HOST_JLI_RETURN=0" "$TMP/real-jli.log"
