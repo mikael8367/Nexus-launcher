@@ -417,6 +417,16 @@ public final class LaunchInvocationPreparer {
     }
 
     /**
+     * Optional native classifiers the installer deliberately does not download.
+     * Mojang's text2speech ships only desktop (x86) natives; its Java jar stays
+     * on the classpath and the narrator fails soft when the native is absent,
+     * so requiring its classifier would block every otherwise-valid launch.
+     */
+    private static boolean isOptionalNativeClassifier(String coordinate) {
+        return coordinate != null && coordinate.startsWith("com.mojang:text2speech:");
+    }
+
+    /**
      * Verify native classifier JARs against the installed version metadata, then extract
      * their ARM64 ELF shared objects into content-addressed private cache directories.
      */
@@ -439,6 +449,7 @@ public final class LaunchInvocationPreparer {
             if (!rules(library.optJSONArray("rules"), request.platform, request.features)) continue;
             String classifier = nativeClassifier(library, request.platform);
             if (classifier == null) continue;
+            if (isOptionalNativeClassifier(library.optString("name", null))) continue;
             JSONObject downloads = library.optJSONObject("downloads");
             if (library.has("downloads") && downloads == null)
                 throw new IOException("Malformed native downloads metadata.");
@@ -487,7 +498,9 @@ public final class LaunchInvocationPreparer {
         long totalNativeArchiveBytes = 0;
         for(int i=0;list!=null && i<list.length();i++) {
             JSONObject lib=list.optJSONObject(i); if(lib==null || !rules(lib.optJSONArray("rules"),p,features)) continue;
-            String classifier=nativeClassifier(lib,p); if(classifier==null) continue; required=true;
+            String classifier=nativeClassifier(lib,p); if(classifier==null) continue;
+            if (isOptionalNativeClassifier(lib.optString("name", null))) continue;
+            required=true;
             JSONObject dl=lib.optJSONObject("downloads");
             if (lib.has("downloads") && dl == null) throw new IOException("Malformed native downloads metadata");
             JSONObject cls=dl==null?null:dl.optJSONObject("classifiers");

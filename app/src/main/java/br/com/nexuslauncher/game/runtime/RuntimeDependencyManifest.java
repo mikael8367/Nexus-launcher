@@ -22,7 +22,10 @@ public final class RuntimeDependencyManifest {
     private static final Pattern SAFE_ID = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._-]{0,79}");
     private static final Pattern COMPONENT_ID = Pattern.compile("[a-z0-9][a-z0-9._-]{0,63}");
     private static final Pattern SHA256 = Pattern.compile("(?i)[0-9a-f]{64}");
-    private static final Pattern SEGMENT = Pattern.compile("[A-Za-z0-9._+@-]{1,255}");
+    // Space is allowed inside a segment: real OpenJDK trees ship files such as
+    // "lib/fontconfig.Mac OS X.bfc". Traversal is still rejected segment-exactly
+    // ("." / "..") and separators/backslash/colon stay forbidden above.
+    private static final Pattern SEGMENT = Pattern.compile("[A-Za-z0-9._+@ -]{1,255}");
 
     public final String runtimeId;
     public final int javaMajor;

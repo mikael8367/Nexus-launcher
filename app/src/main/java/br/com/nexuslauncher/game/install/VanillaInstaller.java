@@ -96,6 +96,7 @@ public final class VanillaInstaller {
         report(reporter, Stage.CLIENT, versionId, clientResult.bytes, clientSize);
         List<String> libraryPaths = installLibraries(launchVersion, versionId, token, reporter);
         AssetInstall assets = installAssets(launchVersion, versionId, token, reporter);
+        installLoggingConfig(launchVersion, token);
         String mainClass = launchVersion.optString("mainClass", "");
         if (mainClass.length() == 0) throw new IOException("Version JSON has no mainClass");
         JSONObject java = launchVersion.optJSONObject("javaVersion");
@@ -112,6 +113,28 @@ public final class VanillaInstaller {
                 mainClass, javaMajor, modernArgs, legacyArgs, libraryPaths,
                 unsupportedNatives, assets != null && assets.virtualAssets,
                 assets != null && assets.mapToResources);
+    }
+
+    /**
+     * Downloads the client logging configuration declared by the version metadata.
+     * The launch preparer requires this file (assets/log_configs/<id>) and passes
+     * it as -Dlog4j.configurationFile; versions without logging metadata skip it.
+     */
+    private void installLoggingConfig(JSONObject version, CancellationToken token) throws IOException {
+        JSONObject logging = version.optJSONObject("logging");
+        if (logging == null) return;
+        JSONObject client = logging.optJSONObject("client");
+        if (client == null) return;
+        JSONObject file = client.optJSONObject("file");
+        if (file == null) return;
+        String id = file.optString("id", null);
+        if (id == null || !ID.matcher(id).matches())
+            throw new IOException("Invalid logging configuration id");
+        String url = requiredUrl(file.optString("url", null), "logging configuration");
+        String sha1 = requiredHash(file.optString("sha1", null), "logging configuration");
+        long size = requiredSize(file, "logging configuration");
+        downloader.download("assets/log_configs/" + id, new URL(url), size,
+                MAX_VERSION_JSON, sha1, null, token);
     }
 
     /**
