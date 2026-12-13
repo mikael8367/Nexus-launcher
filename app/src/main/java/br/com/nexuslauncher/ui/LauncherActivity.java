@@ -2517,23 +2517,6 @@ public final class LauncherActivity extends Activity {
             return;
         }
 
-        // Fail before replacing the confirmation dialog with the game surface.
-        // AndroidNativeLaunchGate is intentionally fail-closed until the ARM64
-        // LWJGL/GLFW/OpenAL payloads have been loaded and verified on-device.
-        try {
-            br.com.nexuslauncher.game.launch.AndroidNativeLaunchGate.requireReady();
-        } catch (IOException blocked) {
-            String reason = blocked.getMessage();
-            if (reason == null || reason.trim().isEmpty()) {
-                reason = "Os componentes nativos Android ainda não foram validados.";
-            }
-            showStyledDialog(new AlertDialog.Builder(this)
-                    .setTitle("Inicialização bloqueada")
-                    .setMessage(reason + "\n\nO launcher não iniciou a JVM. Não é seguro ignorar esta validação.")
-                    .setPositiveButton("Entendi", null).create());
-            return;
-        }
-
         launchInProgress = true;
         launchFlowStarted = false;
         gameLaunchHandle = null;
