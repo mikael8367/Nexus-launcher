@@ -69,7 +69,8 @@ public final class PinnedRuntimeReceiptStore {
             boolean saved = preferences.edit().putString(receiptKey(entry.javaMajor), record).commit();
             if (!saved) throw new IOException("Não foi possível gravar o recibo protegido do runtime.");
         } catch (GeneralSecurityException e) {
-            throw new IOException("Não foi possível autenticar o recibo do runtime ("\n                    + e.getClass().getSimpleName() + ": " + String.valueOf(e.getMessage()) + ").", e);
+            throw new IOException("Não foi possível autenticar o recibo do runtime ("
+                    + e.getClass().getSimpleName() + ": " + String.valueOf(e.getMessage()) + ").", e);
         }
     }
 
