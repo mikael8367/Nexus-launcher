@@ -1243,7 +1243,10 @@ public final class LauncherActivity extends Activity {
         rendererChoice.setOnClickListener(v -> showRendererPreferenceDialog());
         box.addView(rendererChoice, margin(matchWrap(), 0, 5, 0, 0));
 
-        addText(box, "A escolha do renderizador fica salva como preferência, mas ainda não é aplicada ao processo do Minecraft: a ponte real de LTW, Zink, MobileGlues e Holy GL4ES está em integração. Não será exibido como ativo até existir validação real.", 10, MUTED, false);
+        addText(box, "RENDERIZADORES INCLUÍDOS", 10, ACCENT, true);
+        addText(box, "Holy GL4ES — biblioteca ARM64 incluída. É o backend gráfico usado atualmente pelo GLFW Android.", 10, WHITE, false);
+        addText(box, "LTW — ainda não instalado. Zink — ainda não instalado. MobileGlues — ainda não instalado. Essas opções ficam visíveis, mas não podem ser ativadas até os componentes nativos e a integração serem adicionados.", 10, MUTED, false);
+        addText(box, "Automático usa o backend disponível (Holy GL4ES). A seleção explícita de Holy GL4ES também é aplicada ao caminho de inicialização atual.", 10, MUTED, false);
     }
 
     private String runtimePreferenceLabel() {
@@ -1299,21 +1302,32 @@ public final class LauncherActivity extends Activity {
     private void showRendererPreferenceDialog() {
         final String[] ids = {"auto", "holy_gl4es", "ltw", "zink", "mobileglues"};
         final String[] labels = {
-                "Automático (sem backend fixado)",
-                "Holy GL4ES",
-                "LTW — Large Thin Wrapper",
-                "Zink (Vulkan/Mesa)",
-                "MobileGlues"
+                "Automático — usa Holy GL4ES disponível",
+                "Holy GL4ES — INSTALADO (ARM64)",
+                "LTW — NÃO INSTALADO",
+                "Zink (Vulkan/Mesa) — NÃO INSTALADO",
+                "MobileGlues — NÃO INSTALADO"
         };
-        int selected = 0;
-        for (int i = 0; i < ids.length; i++) if (ids[i].equals(selectedRendererId)) selected = i;
-        new AlertDialog.Builder(this).setTitle("Selecionar renderizador preferido")
+        int selected = Math.max(0, java.util.Arrays.asList(ids).indexOf(selectedRendererId));
+        new AlertDialog.Builder(this).setTitle("Renderizador do Minecraft")
                 .setSingleChoiceItems(labels, selected, (dialog, which) -> {
-                    selectedRendererId = ids[which];
+                    String requested = ids[which];
+                    if (!"auto".equals(requested) && !"holy_gl4es".equals(requested)) {
+                        String name = rendererLabel(requested);
+                        showStyledDialog(new AlertDialog.Builder(this)
+                                .setTitle(name + " ainda não instalado")
+                                .setMessage("Esse renderizador ainda não possui todos os arquivos nativos ARM64 e a integração Android necessários neste launcher. A preferência atual foi mantida.")
+                                .setPositiveButton("Entendi", null).create());
+                        return;
+                    }
+                    selectedRendererId = requested;
                     savePreferences();
                     dialog.dismiss();
                     drawSettings();
-                    Toast.makeText(this, "Preferência salva. A ativação no Minecraft depende da integração do backend.", Toast.LENGTH_LONG).show();
+                    Toast.makeText(this,
+                            "Renderizador selecionado: " + rendererLabel(requested)
+                                    + ("auto".equals(requested) ? " (Holy GL4ES disponível)." : "."),
+                            Toast.LENGTH_SHORT).show();
                 }).setNegativeButton("Cancelar", null).show();
     }
 
@@ -1332,8 +1346,9 @@ public final class LauncherActivity extends Activity {
     }
 
     private static String normalizeRendererPreference(String value) {
-        if ("holy_gl4es".equals(value) || "ltw".equals(value)
-                || "zink".equals(value) || "mobileglues".equals(value)) return value;
+        // Only these choices have a complete launch path in this revision.
+        // Unsupported legacy preferences must never silently appear as active.
+        if ("holy_gl4es".equals(value)) return "holy_gl4es";
         return "auto";
     }
 
