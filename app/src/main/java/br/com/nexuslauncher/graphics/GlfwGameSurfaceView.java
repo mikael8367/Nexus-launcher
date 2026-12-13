@@ -104,7 +104,8 @@ public final class GlfwGameSurfaceView extends SurfaceView implements SurfaceHol
         int index = event.getActionIndex();
         switch (action) {
             case MotionEvent.ACTION_DOWN:
-                touchInput.onDown(event.getPointerId(index), event.getX(index), event.getY(index));
+                touchInput.onDown(event.getPointerId(index),
+                        scaledTouchX(event.getX(index)), scaledTouchY(event.getY(index)));
                 return true;
             case MotionEvent.ACTION_POINTER_DOWN:
                 // Only the first finger is mapped until a multitouch layout is implemented.
@@ -113,7 +114,8 @@ public final class GlfwGameSurfaceView extends SurfaceView implements SurfaceHol
                 int pointerId = touchInput.getActivePointerId();
                 int pointerIndex = pointerId < 0 ? -1 : event.findPointerIndex(pointerId);
                 if (pointerIndex >= 0) {
-                    touchInput.onMove(pointerId, event.getX(pointerIndex), event.getY(pointerIndex));
+                    touchInput.onMove(pointerId,
+                            scaledTouchX(event.getX(pointerIndex)), scaledTouchY(event.getY(pointerIndex)));
                 } else if (pointerId >= 0) {
                     touchInput.cancel();
                 }
@@ -123,7 +125,8 @@ public final class GlfwGameSurfaceView extends SurfaceView implements SurfaceHol
             case MotionEvent.ACTION_UP:
                 int active = touchInput.getActivePointerId();
                 boolean handled = active >= 0
-                        && touchInput.onUp(event.getPointerId(index), event.getX(index), event.getY(index));
+                        && touchInput.onUp(event.getPointerId(index),
+                                scaledTouchX(event.getX(index)), scaledTouchY(event.getY(index)));
                 if (handled) performClick();
                 return handled;
             case MotionEvent.ACTION_CANCEL:
@@ -133,6 +136,22 @@ public final class GlfwGameSurfaceView extends SurfaceView implements SurfaceHol
             default:
                 return touchInput.isPressed();
         }
+    }
+
+    // MotionEvent coordinates are in view pixels; GLFW expects surface-buffer
+    // pixels. They differ only when a fixed buffer size is set (resolution <100%).
+    private float scaledTouchX(float x) {
+        int viewW = getWidth();
+        android.graphics.Rect frame = getHolder().getSurfaceFrame();
+        if (viewW <= 0 || frame == null || frame.width() <= 0 || frame.width() == viewW) return x;
+        return x * frame.width() / (float) viewW;
+    }
+
+    private float scaledTouchY(float y) {
+        int viewH = getHeight();
+        android.graphics.Rect frame = getHolder().getSurfaceFrame();
+        if (viewH <= 0 || frame == null || frame.height() <= 0 || frame.height() == viewH) return y;
+        return y * frame.height() / (float) viewH;
     }
 
     @Override public boolean performClick() {

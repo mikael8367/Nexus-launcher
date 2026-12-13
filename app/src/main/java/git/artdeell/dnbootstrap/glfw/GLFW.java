@@ -123,6 +123,7 @@ public class GLFW {
     public static native void nativeSurfaceCreated(Surface surface);
     public static native void nativeSurfaceDestroyed();
     public static native void nativeSurfaceUpdated();
-    public static native void nativeNotifyGamepadConnected();
+    // No nativeNotifyGamepadConnected declaration: the pinned upstream GLFW
+    // backend exports no such symbol, and nothing in this app calls it.
     public static native void nativeSetWindowAttribs(int attrib, boolean value);
 }
