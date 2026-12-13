@@ -19,7 +19,8 @@ jobs:
       - name: Checkout Nexus Launcher
         uses: actions/checkout@v4
 
-      # Android's current sdkmanager requires JDK 17. The upstream LWJGL build itself uses JDK 8.
+      # Android's current sdkmanager requires JDK 17. The upstream LWJGL template
+      # generation needs Nashorn, so the build itself runs on JDK 11.
       - name: Install Java 17 for Android SDK tools
         uses: actions/setup-java@v4
         with:
@@ -36,17 +37,14 @@ jobs:
           yes | sdkmanager --licenses
           sdkmanager "ndk;26.1.10909125"
           sudo apt-get update
-          sudo apt-get install -y ant
+          sudo apt-get install -y ant cmake
           echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/26.1.10909125" >> "$GITHUB_ENV"
 
-      - name: Switch to Java 8 for LWJGL-Pojav
+      - name: Switch to Java 11 for LWJGL-Pojav
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "8"
-
-      - name: Export Java 8 home for upstream build
-        run: echo "JAVA8_HOME=$JAVA_HOME" >> "$GITHUB_ENV"
+          java-version: "11"
 
       - name: Build and validate pinned LWJGL-Pojav
         run: bash scripts/build-lwjgl-pojav-arm64.sh
