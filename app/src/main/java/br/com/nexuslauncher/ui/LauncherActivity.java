@@ -472,12 +472,16 @@ public final class LauncherActivity extends Activity {
         playParams.setMargins(dp(7), 0, 0, 0);
         playRow.addView(playColumn, playParams);
         col.addView(playRow, margin(matchWrap(), 0, 0, 0, 11));
-        TextView quickHeading = text("COMECE POR AQUI", 10, MUTED, true);
+        TextView setupHeading = text("PREPARAÇÃO DO JOGO", 10, MUTED, true);
+        setupHeading.setLetterSpacing(0.12f);
+        setupHeading.setPadding(dp(2), dp(2), 0, dp(7));
+        col.addView(setupHeading, matchWrap());
+        addInstallControls(col, false);
+
+        TextView quickHeading = text("ACESSO RÁPIDO", 10, MUTED, true);
         quickHeading.setLetterSpacing(0.12f);
         quickHeading.setPadding(dp(2), dp(2), 0, dp(7));
         col.addView(quickHeading, matchWrap());
-        addInstallControls(col, false);
-
         LinearLayout quickRow = new LinearLayout(this);
         quickRow.setOrientation(LinearLayout.HORIZONTAL);
         quickRow.addView(quickTile("▤", "VERSÕES", "Catálogo do jogo", 1), new LinearLayout.LayoutParams(0, dp(76), 1));
