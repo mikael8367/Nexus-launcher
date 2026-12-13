@@ -135,9 +135,9 @@ public final class LaunchInvocationPreparer {
         finalJvm.add("-Xms256M"); finalJvm.add("-Xmx" + r.memoryMb + "M");
         finalJvm.add("-Djava.library.path=" + javaLibraryPath);
         // LWJGL 2 uses its own extraction/lookup property for platform natives. Keep it
-        // pointed at the verified per-version extraction root, while java.library.path
-        // continues to include app-packaged ARM64 libraries first.
-        addProtectedRuntimeProperty(finalJvm, "org.lwjgl.librarypath", natives.getCanonicalPath());
+        // pointed at the complete checked search path (including content-addressed extraction
+        // subdirectories), while java.library.path uses the same app-first ordering.
+        addProtectedRuntimeProperty(finalJvm, "org.lwjgl.librarypath", javaLibraryPath);
         finalJvm.add("-cp"); finalJvm.add(classpath);
         for (int i = 0; i < jvm.size(); i++) {
             String arg = jvm.get(i);
