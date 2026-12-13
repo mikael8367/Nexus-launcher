@@ -292,11 +292,22 @@ public final class LauncherActivity extends Activity {
 
         LinearLayout header = new LinearLayout(this);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        TextView brand = text("NEXUS  /  JAVA EDITION", 12, ACCENT, true);
-        header.addView(brand, new LinearLayout.LayoutParams(0, dp(24), 1));
-        pageTitle = text("INÍCIO", 11, MUTED, true);
+        LinearLayout brandGroup = new LinearLayout(this);
+        brandGroup.setOrientation(LinearLayout.VERTICAL);
+        brandGroup.setGravity(Gravity.CENTER_VERTICAL);
+        TextView brand = text("NEXUS", 15, ACCENT, true);
+        brand.setLetterSpacing(0.08f);
+        brandGroup.addView(brand, matchWrap());
+        TextView edition = text("JAVA EDITION  ·  ANDROID", 8, MUTED, true);
+        edition.setLetterSpacing(0.10f);
+        brandGroup.addView(edition, matchWrap());
+        header.addView(brandGroup, new LinearLayout.LayoutParams(0, dp(34), 1));
+        pageTitle = text("INÍCIO", 9, WHITE, true);
+        pageTitle.setLetterSpacing(0.08f);
+        pageTitle.setPadding(dp(11), dp(7), dp(11), dp(7));
+        pageTitle.setBackground(round(Color.rgb(31, 43, 52), 14));
         header.addView(pageTitle);
-        root.addView(header, new LinearLayout.LayoutParams(-1, dp(30)));
+        root.addView(header, new LinearLayout.LayoutParams(-1, dp(40)));
 
         content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
@@ -305,16 +316,19 @@ public final class LauncherActivity extends Activity {
         nav = new LinearLayout(this);
         nav.setOrientation(LinearLayout.HORIZONTAL);
         nav.setGravity(Gravity.CENTER);
-        nav.setPadding(dp(4), dp(3), dp(4), dp(3));
-        nav.setBackground(round(CARD, 18));
+        nav.setPadding(dp(5), dp(4), dp(5), dp(4));
+        GradientDrawable navBackground = round(Color.rgb(20, 23, 30), 19);
+        navBackground.setStroke(dp(1), Color.rgb(42, 49, 59));
+        nav.setBackground(navBackground);
         String[] names = {"⌂\nInício", "▤\nVersões", "◇\nLoaders", "●\nContas", "⚙\nConfig.", "✦\nMods"};
         String[] descriptions = {"Início", "Versões", "Mod loaders", "Contas", "Configurações", "Mods"};
         for (int i = 0; i < names.length; i++) {
             final int target = i;
-            TextView item = text(names[i], 10, MUTED, true);
+            TextView item = text(names[i], 9, MUTED, true);
             item.setGravity(Gravity.CENTER);
-            item.setLineSpacing(0f, 0.92f);
-            item.setPadding(dp(2), 0, dp(2), 0);
+            item.setLineSpacing(0f, 0.96f);
+            item.setPadding(dp(1), dp(2), dp(1), dp(2));
+            item.setLetterSpacing(0.01f);
             item.setContentDescription(descriptions[i]);
             item.setMinHeight(dp(48));
             item.setOnClickListener(v -> showPage(target, true));
@@ -398,23 +412,24 @@ public final class LauncherActivity extends Activity {
         heroCopy.setOrientation(LinearLayout.VERTICAL);
         heroCopy.setGravity(Gravity.BOTTOM);
         heroCopy.setPadding(dp(17), dp(13), dp(17), dp(13));
-        TextView eyebrow = text("NEXUS LAUNCHER", 9, ACCENT, true);
+        TextView eyebrow = text("SEU CENTRO DE JOGO", 9, ACCENT, true);
+        eyebrow.setLetterSpacing(0.13f);
         heroCopy.addView(eyebrow, matchWrap());
-        TextView headline = text("UM NOVO MUNDO\nCOMEÇA AQUI", 20, WHITE, true);
-        headline.setLineSpacing(0f, 0.94f);
+        TextView headline = text("NEXUS\nLAUNCHER", 23, WHITE, true);
+        headline.setLineSpacing(0f, 0.92f);
         heroCopy.addView(headline, matchWrap());
-        TextView tagline = text("Organize sua experiência Java no Android", 11, Color.rgb(215, 225, 232), false);
+        TextView tagline = text("Minecraft Java no Android, em um só lugar.", 11, Color.rgb(220, 231, 237), false);
         heroCopy.addView(tagline, matchWrap());
         FrameLayout.LayoutParams copyParams = new FrameLayout.LayoutParams(-1, -1, Gravity.BOTTOM | Gravity.START);
         hero.addView(heroCopy, copyParams);
 
-        TextView prototype = text("PRÉVIA  ·  SEM EXECUÇÃO", 9, WHITE, true);
+        TextView prototype = text("BUILD EXPERIMENTAL", 8, WHITE, true);
         prototype.setPadding(dp(10), dp(7), dp(10), dp(7));
         prototype.setBackground(round(Color.rgb(28, 42, 49), 16));
         FrameLayout.LayoutParams badgeParams = new FrameLayout.LayoutParams(-2, -2, Gravity.RIGHT | Gravity.TOP);
         badgeParams.setMargins(0, dp(10), dp(10), 0);
         hero.addView(prototype, badgeParams);
-        col.addView(hero, margin(new LinearLayout.LayoutParams(-1, dp(108)), 0, 0, 0, 7));
+        col.addView(hero, margin(new LinearLayout.LayoutParams(-1, dp(132)), 0, 0, 0, 10));
 
         LinearLayout playRow = new LinearLayout(this);
         playRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -456,7 +471,11 @@ public final class LauncherActivity extends Activity {
         LinearLayout.LayoutParams playParams = new LinearLayout.LayoutParams(0, dp(74), 0.88f);
         playParams.setMargins(dp(7), 0, 0, 0);
         playRow.addView(playColumn, playParams);
-        col.addView(playRow, margin(matchWrap(), 0, 0, 0, 7));
+        col.addView(playRow, margin(matchWrap(), 0, 0, 0, 11));
+        TextView quickHeading = text("COMECE POR AQUI", 10, MUTED, true);
+        quickHeading.setLetterSpacing(0.12f);
+        quickHeading.setPadding(dp(2), dp(2), 0, dp(7));
+        col.addView(quickHeading, matchWrap());
         addInstallControls(col, false);
 
         LinearLayout quickRow = new LinearLayout(this);
@@ -2718,7 +2737,9 @@ public final class LauncherActivity extends Activity {
     private LinearLayout newSurface() {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setBackground(round(CARD, 17));
+        GradientDrawable surface = round(Color.rgb(23, 27, 35), 17);
+        surface.setStroke(dp(1), Color.rgb(42, 49, 60));
+        box.setBackground(surface);
         return box;
     }
     private LinearLayout card(ViewGroup parent) {
