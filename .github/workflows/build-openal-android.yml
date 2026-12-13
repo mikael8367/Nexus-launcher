@@ -3,7 +3,7 @@ name: Build OpenAL Android ARM64
 on:
   push:
     branches:
-      - main
+      - mobile-version
   workflow_dispatch:
 
 permissions:

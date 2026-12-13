@@ -155,6 +155,15 @@ public final class LaunchInvocationPreparer {
             }
             if ("-Djava.library.path".equals(arg))
                 throw new IOException("Metadata attempted to replace the checked native directory");
+            if (arg.startsWith("-Dorg.lwjgl.librarypath=")) {
+                // Same protection as java.library.path: metadata may name only the checked
+                // instance natives directory; our app-first path above always wins.
+                if (!("-Dorg.lwjgl.librarypath=" + natives.getCanonicalPath()).equals(arg))
+                    throw new IOException("Metadata attempted to replace the checked LWJGL native directory");
+                continue;
+            }
+            if ("-Dorg.lwjgl.librarypath".equals(arg))
+                throw new IOException("Metadata attempted to replace the checked LWJGL native directory");
             finalJvm.add(arg);
         }
 
@@ -361,7 +370,7 @@ public final class LaunchInvocationPreparer {
         JSONObject j=m.optJSONObject("javaVersion"); Object raw=j==null?null:j.opt("majorVersion");
         if (!(raw instanceof Number) || !raw.toString().matches("[0-9]{1,3}")) throw new IOException("Malformed Java version requirement");
         int n; try { n=Integer.parseInt(raw.toString()); } catch(NumberFormatException e) { throw new IOException("Invalid Java requirement",e); }
-        if(n!=8 && n!=17 && n!=21) throw new IOException("Unsupported Android runtime requirement: Java "+n);
+        if(n!=8 && n!=17 && n!=21 && n!=25) throw new IOException("Unsupported Android runtime requirement: Java "+n);
         return n;
     }
     private static void validateRuntime(RuntimeInfo r,int required,Platform p) throws IOException {

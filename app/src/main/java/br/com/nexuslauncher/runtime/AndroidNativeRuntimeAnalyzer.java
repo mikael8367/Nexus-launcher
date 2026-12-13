@@ -50,10 +50,10 @@ public final class AndroidNativeRuntimeAnalyzer {
             problems.add("O dispositivo não anuncia a ABI arm64-v8a.");
         }
         if (!isSupportedJavaMajor(declaredJavaMajor)) {
-            problems.add("Versão Java declarada inválida: são aceitos Java 8, 17 ou 21.");
+            problems.add("Versão Java declarada inválida: são aceitos Java 8, 17, 21 ou 25.");
         }
         if (!isSupportedJavaMajor(requirements.requiredJavaMajor)) {
-            problems.add("Versão Java exigida inválida: são aceitos Java 8, 17 ou 21.");
+            problems.add("Versão Java exigida inválida: são aceitos Java 8, 17, 21 ou 25.");
         } else if (declaredJavaMajor != requirements.requiredJavaMajor) {
             problems.add("Java " + requirements.requiredJavaMajor + " é exigido, mas foi declarado Java "
                     + declaredJavaMajor + ".");
@@ -411,7 +411,7 @@ public final class AndroidNativeRuntimeAnalyzer {
     }
 
     private static boolean isSupportedJavaMajor(int major) {
-        return major == 8 || major == 17 || major == 21;
+        return major == 8 || major == 17 || major == 21 || major == 25;
     }
 
     private static String relative(File root, File file) {

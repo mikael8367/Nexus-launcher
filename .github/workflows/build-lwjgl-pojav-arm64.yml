@@ -3,7 +3,7 @@ name: Build LWJGL-Pojav ARM64 (Minecraft 1.12.2)
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [mobile-version]
     paths:
       - "scripts/build-lwjgl-pojav-arm64.sh"
       - ".github/workflows/build-lwjgl-pojav-arm64.yml"

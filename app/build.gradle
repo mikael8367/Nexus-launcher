@@ -14,8 +14,8 @@ android {
         applicationId 'br.com.nexuslauncher'
         minSdk 23
         targetSdk 28
-        versionCode 1
-        versionName '0.1.0'
+        versionCode 2
+        versionName '0.1.2'
 
         // The launcher/runtime target is Android ARM64. This filters packaged JNI
         // libraries only; it does not provide or validate a Java runtime.

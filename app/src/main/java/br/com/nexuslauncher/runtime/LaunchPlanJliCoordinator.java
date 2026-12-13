@@ -24,7 +24,7 @@ final class LaunchPlanJliCoordinator {
     static String[] composeArgv(LaunchPlan plan) throws IOException {
         if (plan == null) throw new IOException("Plano de invocação ausente.");
         if (plan.requiredJavaMajor != 8 && plan.requiredJavaMajor != 17
-                && plan.requiredJavaMajor != 21) {
+                && plan.requiredJavaMajor != 21 && plan.requiredJavaMajor != 25) {
             throw new IOException("A versão Java do plano não é permitida.");
         }
         if (plan.javaExecutable == null || !plan.javaExecutable.isAbsolute()) {

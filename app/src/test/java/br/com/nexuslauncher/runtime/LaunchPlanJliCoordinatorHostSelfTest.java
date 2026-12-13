@@ -28,6 +28,7 @@ public final class LaunchPlanJliCoordinatorHostSelfTest {
                 throw new IOException("Host could not mark inert fixture executable");
 
             testExactArgumentComposition(java);
+            testJava25PlanComposes(java);
             testMalformedPlanArgumentsRejected(java);
             testManifestRemainsMandatory(java, scratch);
         } finally {
@@ -50,6 +51,14 @@ public final class LaunchPlanJliCoordinatorHostSelfTest {
         argv[1] = "caller-mutation";
         check("-Xms256M".equals(LaunchPlanJliCoordinator.composeArgv(plan)[1]),
                 "each handoff gets a fresh argv array; plan remains unchanged");
+    }
+
+    private static void testJava25PlanComposes(File executable) throws Exception {
+        LaunchPlan plan = plan(executable, 25,
+                Arrays.asList("-Xms256M"), Collections.<String>emptyList());
+        String[] argv = LaunchPlanJliCoordinator.composeArgv(plan);
+        check(argv.length == 3 && executable.getCanonicalPath().equals(argv[0]),
+                "Java 25 plans compose like the other supported majors");
     }
 
     private static void testMalformedPlanArgumentsRejected(File executable) throws Exception {

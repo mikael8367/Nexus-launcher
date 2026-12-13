@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches:
-      - main
+      - mobile-version
     paths:
       - '.runtime-import-java25'
 
@@ -17,14 +17,14 @@ concurrency:
 
 jobs:
   import-java25:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/mobile-version'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - name: Check out main
+      - name: Check out mobile-version
         uses: actions/checkout@v4
         with:
-          ref: main
+          ref: mobile-version
           fetch-depth: 0
 
       - name: Download, authenticate, and validate upstream Java 25 ARM64 pair
@@ -112,7 +112,7 @@ jobs:
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git commit -m "Add signed Mojo Java 25 ARM64 runtime packages"
-            git push origin HEAD:main
+            git push origin HEAD:mobile-version
           else
             echo "Java 25 runtime pair is already present and identical."
           fi

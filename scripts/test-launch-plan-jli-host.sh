@@ -19,8 +19,16 @@ trap 'exit 1' HUP INT TERM
 
 STUB_DIR="$BUILD_DIR/stub"
 CLASSES="$BUILD_DIR/classes"
-mkdir -p "$STUB_DIR/android/os" "$STUB_DIR/android/content" \
+mkdir -p "$STUB_DIR/android/os" "$STUB_DIR/android/content" "$STUB_DIR/android/view" \
     "$STUB_DIR/br/com/nexuslauncher/runtime" "$CLASSES"
+cat > "$STUB_DIR/android/view/Surface.java" <<'JAVA'
+package android.view;
+
+/** Test-only type stub; no Android operations are modeled. */
+public class Surface {
+    public boolean isValid() { return false; }
+}
+JAVA
 cat > "$STUB_DIR/android/os/Build.java" <<'JAVA'
 package android.os;
 
@@ -44,6 +52,7 @@ cat > "$STUB_DIR/br/com/nexuslauncher/runtime/AndroidJliLaunchService.java" <<'J
 package br.com.nexuslauncher.runtime;
 
 import android.content.Context;
+import android.view.Surface;
 import br.com.nexuslauncher.game.runtime.RuntimeDependencyManifest;
 import br.com.nexuslauncher.game.runtime.RuntimeRegistry;
 import java.io.IOException;
@@ -63,6 +72,13 @@ public final class AndroidJliLaunchService {
         hostCallCount = 0; hostRuntimeId = null; hostJavaMajor = -1; hostArgv = null;
         hostManifest = null; hostAllowRisk = false; hostFailure = null;
     }
+    static boolean isRuntimeVersionProbe(String[] argv) {
+        return argv != null && argv.length == 2 && "-version".equals(argv[1]);
+    }
+    static boolean isRuntimeVersionProbe(String[] argv, String expectedJavaPath) {
+        return expectedJavaPath != null && isRuntimeVersionProbe(argv)
+                && expectedJavaPath.equals(argv[0]);
+    }
     public static void launch(Context context, RuntimeRegistry registry, String runtimeId,
             int requiredJavaMajor, String independentlyTrustedLibJliSha256, String[] argv,
             RuntimeDependencyManifest manifest, boolean allowRiskOfProcessExit,
@@ -72,6 +88,14 @@ public final class AndroidJliLaunchService {
         hostArgv = argv == null ? null : argv.clone(); hostManifest = manifest;
         hostAllowRisk = allowRiskOfProcessExit;
         if (hostFailure != null) throw hostFailure;
+    }
+    public static void launch(Context context, RuntimeRegistry registry, String runtimeId,
+            int requiredJavaMajor, String independentlyTrustedLibJliSha256, String[] argv,
+            RuntimeDependencyManifest manifest, Surface gameSurface,
+            int surfaceWidth, int surfaceHeight,
+            boolean allowRiskOfProcessExit, Executor callbackExecutor, Callback callback) throws IOException {
+        launch(context, registry, runtimeId, requiredJavaMajor, independentlyTrustedLibJliSha256,
+                argv, manifest, allowRiskOfProcessExit, callbackExecutor, callback);
     }
 }
 JAVA
@@ -84,9 +108,12 @@ fi
     "$@" \
     "$STUB_DIR/android/os/Build.java" \
     "$STUB_DIR/android/content/Context.java" \
+    "$STUB_DIR/android/view/Surface.java" \
     "$STUB_DIR/br/com/nexuslauncher/runtime/AndroidJliLaunchService.java" \
     "$ROOT/app/src/main/java/br/com/nexuslauncher/game/launch/LaunchPlan.java" \
     "$ROOT/app/src/main/java/br/com/nexuslauncher/game/runtime/VerifiedRuntimeInstaller.java" \
+    "$ROOT/app/src/main/java/br/com/nexuslauncher/game/runtime/Java8AndroidRuntimeInspector.java" \
+    "$ROOT/app/src/main/java/br/com/nexuslauncher/game/runtime/PojavRuntimeSourceCatalog.java" \
     "$ROOT/app/src/main/java/br/com/nexuslauncher/game/runtime/RuntimeRegistry.java" \
     "$ROOT/app/src/main/java/br/com/nexuslauncher/game/runtime/RuntimeDependencyManifest.java" \
     "$ROOT/app/src/main/java/br/com/nexuslauncher/game/runtime/RuntimeDependencyManifestPreflight.java" \

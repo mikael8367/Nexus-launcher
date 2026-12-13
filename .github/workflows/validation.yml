@@ -57,5 +57,30 @@ jobs:
         env:
           XZ_JAR: ${{ runner.temp }}/xz-1.12.jar
         run: sh scripts/test-mojo-verified-pair-installer-host.sh
+      - name: Download pinned org.json host dependency
+        run: |
+          set -euo pipefail
+          DEST="${RUNNER_TEMP}/json-20240303.jar"
+          URLS=(
+            "https://maven-central.storage-download.googleapis.com/maven2/org/json/json/20240303/json-20240303.jar"
+            "https://repo.maven.apache.org/maven2/org/json/json/20240303/json-20240303.jar"
+            "https://repo1.maven.org/maven2/org/json/json/20240303/json-20240303.jar"
+          )
+          downloaded=false
+          for URL in "${URLS[@]}"; do
+            if curl --fail --location --retry 2 --retry-all-errors --silent --show-error \
+                "$URL" -o "$DEST"; then
+              downloaded=true
+              break
+            fi
+          done
+          test "$downloaded" = true
+          printf '%s  %s\n' \
+            3cf6cd6892e32e2b4c1c39e0f52f5248a2f5b37646fdfbb79a66b46b618414ed \
+            "$DEST" | sha256sum --check -
+      - name: Run launch invocation preparer integrity host test
+        env:
+          JSON_JAR: ${{ runner.temp }}/json-20240303.jar
+        run: sh scripts/test-launch-invocation-preparer-host.sh
       - name: Run JLI host tests with fakes and real host JVM
         run: sh scripts/test-jli-host.sh

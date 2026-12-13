@@ -235,6 +235,10 @@ public final class LauncherActivity extends Activity {
         buildShell();
         showPage(page, false);
         refreshCatalog();
+        // Restore Keystore-authenticated runtime receipts into this session's registry.
+        // Without this, a cold start left the registry empty and JOGAR always failed
+        // until the user manually re-scanned in Settings.
+        refreshRuntimeDiagnostics();
         accountSignInUi.handleMicrosoftCallback(getIntent());
     }
 
@@ -2538,6 +2542,12 @@ public final class LauncherActivity extends Activity {
                     .setPositiveButton("Entendi", null).create());
             return;
         }
+        if (!runtimeScanComplete) {
+            // The registry is session-scoped: never dispatch against an unscanned registry.
+            if (!runtimeScanInProgress) refreshRuntimeDiagnostics();
+            Toast.makeText(this, "Verificando os runtimes instalados… aguarde terminar e toque em JOGAR novamente.", Toast.LENGTH_LONG).show();
+            return;
+        }
         LinearLayout consent = new LinearLayout(this);
         consent.setOrientation(LinearLayout.VERTICAL);
         consent.setPadding(dp(20), dp(8), dp(20), dp(4));
@@ -2813,12 +2823,6 @@ public final class LauncherActivity extends Activity {
         launchFlowStarted = false;
         if (launchDialog != null) { launchDialog.dismiss(); launchDialog = null; }
         if (launchWorker != null) { launchWorker.shutdownNow(); launchWorker = null; }
-    }
-
-    private void showNotImplemented() {
-        showStyledDialog(new AlertDialog.Builder(this).setTitle("Ainda não é possível jogar")
-                .setMessage("A preparação de arquivos vanilla não inicia o jogo. Este app ainda não inclui runtime Java ARM64, ponte de execução Android nem renderizador compatível configurado; o login também não está validado. Nenhum jogo será iniciado ou baixado ao tocar em Jogar.")
-                .setPositiveButton("Entendi", null).create());
     }
 
     private String normalizeLoader(String value) {

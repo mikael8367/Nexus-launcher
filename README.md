@@ -1,8 +1,8 @@
 # Nexus Launcher
 
-Launcher nativo para Android ARM64, em desenvolvimento, com foco em preparar e futuramente executar Minecraft Java Edition. O projeto ainda **não inicia o Minecraft**: a interface, os instaladores, os validadores de runtime e a ponte JNI estão em diferentes níveis de implementação e ainda precisam ser conectados e validados em conjunto.
+Launcher nativo para Android ARM64, em desenvolvimento, que prepara Minecraft Java Edition (catálogo, downloads verificados, instalação de runtimes Java ARM64) e possui um pipeline experimental de inicialização até `JLI_Launch`. A renderização do jogo em dispositivo real **ainda não foi validada**: despacho concluído não comprova jogo visível.
 
-> **Estado atual:** o botão **Jogar** permanece desativado. Nenhuma versão do Minecraft, mod loader ou runtime está declarada como funcional no dispositivo.
+> **Estado atual:** o botão **Jogar** inicia o fluxo experimental vanilla somente após consentimentos explícitos e com um runtime verificado restaurado nesta sessão. Nenhuma versão do Minecraft, mod loader ou runtime está declarada como funcional no dispositivo.
 
 ## Funcionalidades presentes
 
@@ -18,20 +18,20 @@ Launcher nativo para Android ARM64, em desenvolvimento, com foco em preparar e f
 
 ### Runtime Java Android ARM64
 
-Os pares oficiais MojoLauncher ARM64 de Java 17, Java 21 e Java 25 estão preservados em `third_party/mojolauncher-runtimes/java17/`, `java21/` e `java25/`. Cada runtime usa dois arquivos: `universal.tar.xz` e `bin-arm64.tar.xz`, além do manifesto de assinaturas `version`. Os pares Java 17 e 21 já existentes eram byte a byte iguais aos recebidos no ZIP; os dois binários Java 25 foram importados para `main` depois de conferir SHA-256, assinatura RSA/SHA-256 com o certificado MojoLauncher fixado, integridade XZ e estrutura ARM64.
+Os pares oficiais MojoLauncher ARM64 de Java 17, Java 21 e Java 25 estão preservados em `third_party/mojolauncher-runtimes/java17/`, `java21/` e `java25/`. Cada runtime usa dois arquivos: `universal.tar.xz` e `bin-arm64.tar.xz`, além do manifesto de assinaturas `version`. Os pares Java 17 e 21 já existentes eram byte a byte iguais aos recebidos no ZIP; os dois binários Java 25 foram importados para `mobile-version` depois de conferir SHA-256, assinatura RSA/SHA-256 com o certificado MojoLauncher fixado, integridade XZ e estrutura ARM64.
 
 O verificador `MojoRuntimePackageVerifier` aceita os manifestos fixados de Java 17, 21 e 25. O instalador experimental `MojoVerifiedPairRuntimeInstaller` também aceita as três versões e usa staging TAR.XZ/TAR limitado, caminhos confinados, rejeição de arquivos especiais, resolução adiada de links simbólicos como cópias regulares, validação do layout e promoção por rename no mesmo diretório. Os testes cobrem referências futuras, cadeias, ciclos, links ausentes e colisões.
 
-**Limites importantes:** esse instalador experimental recebe os quatro arquivos já disponíveis localmente; não faz download nem está ligado ao `RuntimeManager`, à interface ou ao botão Jogar. O resultado não é registrado como selecionável e permanece `launchable=false`. A existência dos pacotes e a validação de cabeçalhos ELF não comprovam que a JVM carregue no Android. A inicialização real ainda exige integração e teste em dispositivo ARM64.
+**Limites importantes:** esse instalador experimental de pares recebe os quatro arquivos já disponíveis localmente; não faz download nem está ligado ao `RuntimeManager`, à interface ou ao botão Jogar, e seu resultado permanece `launchable=false`. O caminho ativo de instalação é o `PinnedPojavRuntimeInstaller` via `RuntimeManager` (ver `RUNTIME-INSTALLER.md`), com recibo autenticado pelo Android Keystore. A existência dos pacotes e a validação de cabeçalhos ELF não comprovam que a JVM carregue no Android; a execução/renderização real ainda exige teste em dispositivo ARM64.
 
 O pacote Java 8 não faz parte destes arquivos Mojo Java 17/21/25; o projeto mantém um fluxo separado para Java 8.
 
 ### Execução da JVM e Minecraft
 
-- Existe uma base JNI/JLI e serviços de pré-voo, mas a ponte ainda não está habilitada como um caminho de lançamento completo e validado.
+- Existe uma base JNI/JLI e serviços de pré-voo conectados num pipeline (`LaunchFlowController` → serviço isolado `:jli_runtime` → `JLI_Launch`), mas esse caminho ainda **não foi validado em dispositivo real**.
 - `RuntimeRegistry.Entry.isLaunchable()` retorna `false` intencionalmente. Encontrar ou inspecionar arquivos de runtime não autoriza sua execução.
-- `LaunchInvocationPreparer` prepara e valida argumentos e classpath; não inicia a JVM.
-- O botão **Jogar** mostra que o lançamento ainda não está disponível e não tenta iniciar o jogo.
+- `LaunchInvocationPreparer` prepara e valida argumentos e classpath; quem despacha é o serviço isolado, após pré-voos repetidos (registro, manifesto, SHA-256 de `libjli.so`, ELF, ABI).
+- O botão **Jogar** exige perfil offline, versão instalada, runtime verificado nesta sessão, Surface Android válida e dois consentimentos explícitos; falhas de qualquer gate encerram o fluxo antes do `JLI_Launch`.
 
 ### Gráficos, áudio e entrada
 
@@ -85,10 +85,10 @@ A compilação ou aprovação de testes host não substitui testes em Android re
 
 ## Próximas etapas
 
-1. Concluir e testar o fluxo seguro de instalação e registro de um runtime Android ARM64.
-2. Integrar uma estratégia JNI/JVM real, com isolamento de falhas e pré-voos obrigatórios.
-3. Integrar renderer, bibliotecas gráficas, áudio, janela e entrada Android.
-4. Conectar catálogo, versão instalada, loader, conta, runtime e plano de lançamento em um fluxo único.
-5. Fazer testes de ponta a ponta em dispositivos reais, começando por uma combinação específica de Minecraft, Java e mod loader, antes de declarar suporte.
+1. Testar em dispositivo real o fluxo de instalação/registro de runtime (Pojav pinado + recibo Keystore), hoje validado apenas em host/CI.
+2. Validar em dispositivo a estratégia JNI/JVM do pipeline experimental, com isolamento de falhas e pré-voos obrigatórios.
+3. Validar renderer, bibliotecas gráficas, áudio, janela e entrada Android no mesmo teste de dispositivo.
+4. Conectar loader e conta (Microsoft/Ely.by) ao plano de lançamento; hoje o despacho é vanilla + perfil offline.
+5. Fazer testes de ponta a ponta em dispositivos reais, começando por uma combinação específica (Minecraft 1.12.2 + Java 8), antes de declarar suporte.
 
 **Não há promessa de compatibilidade até que cada combinação seja efetivamente testada.**

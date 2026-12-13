@@ -4,7 +4,7 @@ on:
     types: [closed]
   push:
     branches:
-      - main
+      - mobile-version
 permissions:
   contents: write
   pull-requests: read
@@ -17,15 +17,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: main
+          ref: mobile-version
           fetch-depth: 0
-      - name: Apagar somente se o commit da branch estiver na main
+      - name: Apagar somente se o commit da branch estiver na mobile-version
         env:
           BRANCH: ${{ github.event.pull_request.head.ref }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
-          if [ -z "$BRANCH" ] || [ "$BRANCH" = "main" ]; then
+          if [ -z "$BRANCH" ] || [ "$BRANCH" = "mobile-version" ]; then
             echo "Branch protegida; nada a apagar."
             exit 0
           fi
@@ -33,11 +33,11 @@ jobs:
             echo "Branch já não existe; nada a fazer."
             exit 0
           fi
-          if git merge-base --is-ancestor "$HEAD_SHA" origin/main; then
+          if git merge-base --is-ancestor "$HEAD_SHA" origin/mobile-version; then
             gh api --method DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/$BRANCH"
-            echo "Branch $BRANCH apagada: o commit já está integrado na main."
+            echo "Branch $BRANCH apagada: o commit já está integrado na mobile-version."
           else
-            echo "Branch $BRANCH preservada: o commit ainda não está integrado na main."
+            echo "Branch $BRANCH preservada: o commit ainda não está integrado na mobile-version."
           fi
 
   delete-previously-merged-branches:
@@ -48,7 +48,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: main
+          ref: mobile-version
           fetch-depth: 0
       - name: Limpar branches de integrações anteriores
         run: |
@@ -63,7 +63,7 @@ jobs:
               continue
             fi
             HEAD_SHA=$(git rev-parse "refs/remotes/origin/cleanup-$SAFE_NAME")
-            if git merge-base --is-ancestor "$HEAD_SHA" origin/main; then
+            if git merge-base --is-ancestor "$HEAD_SHA" origin/mobile-version; then
               gh api --method DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/$BRANCH"
               echo "Branch integrada apagada: $BRANCH"
             else

@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches:
-      - main
+      - mobile-version
     paths:
       - '.runtime-import-java8'
 
@@ -17,14 +17,14 @@ concurrency:
 
 jobs:
   import-java8:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/mobile-version'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - name: Check out main
+      - name: Check out mobile-version
         uses: actions/checkout@v4
         with:
-          ref: main
+          ref: mobile-version
           fetch-depth: 0
 
       - name: Set up JDK 8 host tests
@@ -55,7 +55,7 @@ jobs:
       - name: Run runtime package metadata and real Java 8 package host tests
         run: sh scripts/test-runtime-package-metadata-host.sh
 
-      - name: Commit only the three Java 8 package files to main
+      - name: Commit only the three Java 8 package files to mobile-version
         run: |
           set -euo pipefail
           git add -- \
@@ -78,7 +78,7 @@ jobs:
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git commit -m "Add verified Java 8 ARM64 runtime package"
-            git push origin HEAD:main
+            git push origin HEAD:mobile-version
           else
             echo "Java 8 runtime package is already present and identical."
           fi

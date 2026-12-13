@@ -115,7 +115,8 @@ public final class AndroidJliLaunchService extends Service {
         if (Build.VERSION.SDK_INT < 23 || !Arm64Support.deviceSupportsArm64()) {
             throw new IOException("A execução JLI exige Android API 23+ e arm64-v8a.");
         }
-        if (requiredJavaMajor != 8 && requiredJavaMajor != 17 && requiredJavaMajor != 21) {
+        if (requiredJavaMajor != 8 && requiredJavaMajor != 17 && requiredJavaMajor != 21
+                && requiredJavaMajor != 25) {
             throw new IOException("É necessário selecionar um runtime Android ARM64 verificado.");
         }
         // Fail closed before binding: only a registered runtime that passes the ELF/tree preflight
@@ -288,10 +289,19 @@ public final class AndroidJliLaunchService extends Service {
                 }
             }
             sendResult(reply, result, false);
-        } catch (IOException | RuntimeException failure) {
-            // Do not forward exception text: paths and command-line arguments can be sensitive.
+        } catch (IOException | RuntimeException | LinkageError failure) {
+            // Gate messages in this pipeline are curated, single-line status strings (library
+            // or property names, never tokens); forwarding them to the on-device session log
+            // is what makes a failed dispatch diagnosable. Keep it bounded and single-line.
+            String detail = failure.getMessage();
+            if (detail != null) {
+                detail = detail.replace('\n', ' ').replace('\r', ' ').trim();
+                if (detail.length() > 300) detail = detail.substring(0, 300) + "…";
+                if (detail.length() == 0) detail = null;
+            }
             sendLog(reply, "[Nexus launch] Preparação interrompida antes do JLI: "
-                    + failure.getClass().getSimpleName() + ". Consulte o log técnico do launcher.");
+                    + failure.getClass().getSimpleName()
+                    + (detail == null ? "." : ": " + detail));
             sendResult(reply, -1, true);
         }
         stopSelf();
