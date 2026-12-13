@@ -13,10 +13,12 @@ import java.util.List;
  * Process-local readiness gate for the Android ARM64 game-native stack.
  *
  * <p>Readiness is granted only inside the isolated JLI process after the packaged
- * ELF files are present, LWJGL is actually loaded by Android's linker, GLFW has
- * initialized and accepted the Android surface, GL4ES/EGL preparation succeeded,
- * and OpenAL opened and closed the Android audio device. Static metadata alone
- * never grants readiness. The UI process cannot pre-authorize the isolated process.
+ * ELF files are present, LWJGL is actually loaded by Android's linker, the GLFW
+ * JNI bridge has initialized and accepted the Android surface, GL4ES/EGL preparation
+ * succeeded, and OpenAL opened and closed the Android audio device. The actual
+ * glfwInit() call is made later by Minecraft through LWJGL, after JLI_Launch starts;
+ * it cannot be required before launching the JVM. Static metadata alone never grants
+ * readiness. The UI process cannot pre-authorize the isolated process.
  */
 public final class AndroidNativeLaunchGate {
     private static final String BLOCKER = "Nativos Android/ARM64 ainda não foram preparados neste processo: é necessário carregar LWJGL, inicializar GLFW/GL4ES e validar o dispositivo OpenAL.";
@@ -58,9 +60,10 @@ public final class AndroidNativeLaunchGate {
         if (!AndroidGlfwRuntime.isPrepared()) {
             throw new IOException("GLFW Android não concluiu a preparação da superfície.");
         }
-        if (!AndroidGlfwRuntime.isGlfwInitialized()) {
-            throw new IOException("A inicialização nativa do GLFW não foi confirmada.");
-        }
+        // GLFW.initialize() only registers the JNI bridge callbacks. The actual
+        // glfwInit() happens inside Minecraft's LWJGL startup, after JLI_Launch.
+        // Requiring isGlfwInitialized() here would deadlock startup by rejecting
+        // the JVM before Minecraft gets a chance to call glfwInit().
 
         try {
             System.loadLibrary("lwjgl64");
